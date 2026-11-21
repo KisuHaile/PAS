@@ -19,12 +19,19 @@
 
 .export-btn {
   padding: 0.5rem 1rem;
-  background: var(--primary-color);
+  background: var(--primary-color, #0284c7);
   color: white;
   border: none;
   border-radius: 6px;
   cursor: pointer;
   font-weight: 600;
+  transition: opacity 0.2s ease;
+}
+
+.disabled-btn {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: #64748b;
 }
 
 .filters-section {
@@ -35,35 +42,60 @@
   display: flex;
   gap: 0.75rem;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.search-box {
+  flex: 1;
+  min-width: 220px;
 }
 
 .filter-row input,
 .filter-row select {
   padding: 0.5rem 1rem;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 6px;
-  background: var(--surface-card);
-  color: var(--text-color);
+  background: var(--surface-card, #ffffff);
+  color: var(--text-color, #1e293b);
   min-width: 150px;
+  font-size: 0.9rem;
 }
 
-.filters-btn {
+.filter-row input:focus,
+.filter-row select:focus {
+  outline: none;
+  border-color: var(--primary-color, #0284c7);
+}
+
+.custom-dates {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.date-sep {
+  font-size: 0.85rem;
+  color: var(--text-color-muted, #64748b);
+}
+
+.reset-filter-btn {
   padding: 0.5rem 1rem;
-  background: var(--surface-card);
-  border: 1px solid var(--border-color);
+  background: transparent;
+  border: 1px solid var(--border-color, #cbd5e1);
   border-radius: 6px;
   cursor: pointer;
-  font-weight: 600;
+  color: var(--text-color-muted, #64748b);
+  font-weight: 500;
+  transition: background 0.15s ease;
+}
+
+.reset-filter-btn:hover {
+  background: var(--surface-background, #f1f5f9);
+  color: var(--text-color, #0f172a);
 }
 
 .summary-section,
-.activity-section,
-.user-actions-section,
-.property-section,
-.stock-section,
-.requisition-section,
-.login-section,
-.export-log-section {
+.activity-section {
   margin-bottom: 2rem;
 }
 
@@ -80,38 +112,47 @@ h2 {
 }
 
 .summary-card {
-  background: var(--surface-card);
+  background: var(--surface-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 8px;
-  padding: 1.5rem;
+  padding: 1.25rem;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .summary-label {
   font-weight: 600;
   margin-bottom: 0.5rem;
-  color: var(--text-color-muted);
+  font-size: 0.85rem;
+  color: var(--text-color-muted, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .summary-value {
-  font-size: 1.75rem;
+  font-size: 1.6rem;
   font-weight: 700;
-  margin-bottom: 0.5rem;
-  color: var(--primary-color);
+  margin-bottom: 0.4rem;
+  color: var(--primary-color, #0284c7);
+}
+
+.summary-value.not-available {
+  font-size: 1.1rem;
+  color: var(--text-color-muted, #94a3b8);
+  font-weight: 600;
 }
 
 .summary-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-color-muted);
+  font-size: 0.8rem;
+  color: var(--text-color-muted, #64748b);
+  line-height: 1.3;
 }
 
-.activity-table,
-.user-actions-table,
-.property-table,
-.stock-table,
-.requisition-table,
-.login-table,
-.export-log-table {
-  background: var(--surface-card);
+.activity-table {
+  background: var(--surface-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 8px;
   overflow-x: auto;
 }
@@ -119,77 +160,221 @@ h2 {
 table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 800px;
+  min-width: 900px;
 }
 
 thead {
-  background: var(--surface-background);
+  background: var(--surface-background, #f8fafc);
 }
 
 th {
-  padding: 1rem;
+  padding: 0.85rem 1rem;
   text-align: left;
   font-weight: 600;
-  border-bottom: 2px solid var(--border-color);
-  font-size: 0.9rem;
+  border-bottom: 2px solid var(--border-color, #e2e8f0);
+  font-size: 0.85rem;
+  color: var(--text-color, #334155);
 }
 
 td {
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color, #f1f5f9);
+  font-size: 0.875rem;
+  color: var(--text-color, #1e293b);
+  vertical-align: middle;
+}
+
+tr:hover td {
+  background: var(--surface-hover, #f8fafc);
+}
+
+.timestamp-col {
+  white-space: nowrap;
+  color: var(--text-color-muted, #475569);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.825rem;
+}
+
+.user-col {
+  white-space: nowrap;
+}
+
+.action-badge {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.action-create {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.action-update {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.action-delete {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.action-export {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.entity-id-col {
+  font-family: monospace;
+  font-size: 0.8rem;
+  color: var(--text-color-muted, #64748b);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.details-col {
+  max-width: 320px;
+  word-break: break-word;
+}
+
+/* State Containers: Loading, Error, Empty */
+.state-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 1.5rem;
+  background: var(--surface-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.state-icon {
+  font-size: 2.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.state-container h3 {
+  margin: 0 0 0.5rem 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.state-container p {
+  margin: 0 0 1rem 0;
+  color: var(--text-color-muted, #64748b);
   font-size: 0.9rem;
 }
 
-tr:last-child td {
-  border-bottom: none;
+.retry-btn,
+.clear-filters-btn {
+  padding: 0.5rem 1.25rem;
+  background: var(--primary-color, #0284c7);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.875rem;
+  transition: opacity 0.15s ease;
+}
+
+.retry-btn:hover,
+.clear-filters-btn:hover {
+  opacity: 0.9;
+}
+
+.spinner {
+  width: 2rem;
+  height: 2rem;
+  border: 3px solid #e2e8f0;
+  border-top-color: var(--primary-color, #0284c7);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-bottom: 0.75rem;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .pagination {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1rem;
-  background: var(--surface-card);
-  border-radius: 8px;
-  margin-top: 0.5rem;
+  padding: 0.85rem 1rem;
+  background: var(--surface-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-top: none;
+  border-radius: 0 0 8px 8px;
+  font-size: 0.875rem;
+  color: var(--text-color-muted, #64748b);
 }
 
 .pagination-controls {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.35rem;
 }
 
-.pagination-controls span {
-  padding: 0.25rem 0.75rem;
-  background: var(--surface-background);
-  border-radius: 4px;
+.page-btn {
+  padding: 0.35rem 0.75rem;
+  background: var(--surface-background, #f1f5f9);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 5px;
+  color: var(--text-color, #1e293b);
   cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 500;
+  transition: all 0.15s ease;
 }
 
-.pagination-controls span:hover {
-  background: var(--primary-color-soft);
+.page-btn:hover:not(:disabled) {
+  background: var(--primary-color, #0284c7);
+  border-color: var(--primary-color, #0284c7);
+  color: white;
+}
+
+.page-btn.active {
+  background: var(--primary-color, #0284c7);
+  border-color: var(--primary-color, #0284c7);
+  color: white;
+  font-weight: 700;
+}
+
+.page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 @media (max-width: 768px) {
   .filter-row {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .filter-row input,
   .filter-row select {
     width: 100%;
+    min-width: 0;
   }
 
   .summary-cards {
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   }
 
-  table {
-    font-size: 0.8rem;
-  }
-
-  th,
-  td {
-    padding: 0.5rem;
+  .pagination {
+    flex-direction: column;
+    gap: 0.75rem;
   }
 }

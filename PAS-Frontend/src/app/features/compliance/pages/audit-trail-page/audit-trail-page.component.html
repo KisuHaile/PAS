@@ -1,29 +1,71 @@
 <div class="audit-trail-page">
   <div class="page-header">
     <h1>Audit Trail</h1>
-    <button class="export-btn" (click)="exportAuditLogs()">Export All</button>
+    <button class="export-btn disabled-btn" disabled title="Export feature coming in Phase 5">
+      Export (Coming Soon)
+    </button>
   </div>
 
-  <!-- Filters -->
+  <!-- Filters Section -->
   <div class="filters-section">
     <div class="filter-row">
-      <input type="text" placeholder="Search by user, action, entity..." />
-      <select>
-        <option>Date: [Dec 01, 2024] to [Dec 15, 2024]</option>
+      <!-- Search Input (User Filter) -->
+      <div class="search-box">
+        <input
+          type="text"
+          [value]="searchQuery()"
+          (input)="onSearchInput($event)"
+          placeholder="Filter by user name..."
+        />
+      </div>
+
+      <!-- Action Filter -->
+      <select [ngModel]="selectedAction()" (ngModelChange)="onActionChange($event)">
+        <option value="All">All Actions</option>
+        @for (act of availableActions(); track act) {
+          <option [value]="act">{{ act }}</option>
+        }
       </select>
-      <select>
-        <option>User: [All Users ▼]</option>
+
+      <!-- Entity Filter -->
+      <select [ngModel]="selectedEntity()" (ngModelChange)="onEntityChange($event)">
+        <option value="All">All Entities</option>
+        @for (ent of availableEntities(); track ent) {
+          <option [value]="ent">{{ ent }}</option>
+        }
       </select>
-      <select>
-        <option>Action: [All Actions ▼]</option>
+
+      <!-- Date Filter Presets -->
+      <select [ngModel]="selectedDatePreset()" (ngModelChange)="onDatePresetChange($event)">
+        <option value="all">Date: All Time</option>
+        <option value="today">Date: Today</option>
+        <option value="7days">Date: Last 7 Days</option>
+        <option value="month">Date: This Month</option>
+        <option value="custom">Date: Custom Range...</option>
       </select>
-      <select>
-        <option>Entity: [All Entities ▼]</option>
-      </select>
-      <select>
-        <option>Status: [All ▼]</option>
-      </select>
-      <button class="filters-btn">Advanced Filters ▼</button>
+
+      <!-- Custom Date Range Inputs -->
+      @if (selectedDatePreset() === 'custom') {
+        <div class="custom-dates">
+          <input
+            type="date"
+            [ngModel]="customStartDate()"
+            (ngModelChange)="customStartDate.set($event); onCustomDateChange()"
+            title="Start date"
+          />
+          <span class="date-sep">to</span>
+          <input
+            type="date"
+            [ngModel]="customEndDate()"
+            (ngModelChange)="customEndDate.set($event); onCustomDateChange()"
+            title="End date"
+          />
+        </div>
+      }
+
+      @if (searchQuery() || selectedAction() !== 'All' || selectedEntity() !== 'All' || selectedDatePreset() !== 'all') {
+        <button class="reset-filter-btn" (click)="clearFilters()">Reset Filters</button>
+      }
     </div>
   </div>
 
@@ -31,244 +73,122 @@
   <div class="summary-section">
     <h2>📊 AUDIT SUMMARY</h2>
     <div class="summary-cards">
-      @for (summary of auditSummaries; track summary.label) {
-        <div class="summary-card">
-          <div class="summary-label">{{ summary.label }}</div>
-          <div class="summary-value">{{ summary.value }}</div>
-          <div class="summary-subtitle">{{ summary.subtitle }}</div>
+      <div class="summary-card">
+        <div class="summary-label">Total Events</div>
+        <div class="summary-value">
+          {{ summary()?.totalEvents?.toLocaleString() ?? (summaryLoading() ? '...' : '0') }}
         </div>
-      }
+        <div class="summary-subtitle">All recorded actions</div>
+      </div>
+
+      <div class="summary-card">
+        <div class="summary-label">Today's Events</div>
+        <div class="summary-value">
+          {{ summary()?.todayEvents?.toLocaleString() ?? (summaryLoading() ? '...' : '0') }}
+        </div>
+        <div class="summary-subtitle">Since 00:00 (EAT)</div>
+      </div>
+
+      <div class="summary-card">
+        <div class="summary-label">This Week's Events</div>
+        <div class="summary-value">
+          {{ summary()?.thisWeekEvents?.toLocaleString() ?? (summaryLoading() ? '...' : '0') }}
+        </div>
+        <div class="summary-subtitle">Since Monday (EAT)</div>
+      </div>
+
+      <div class="summary-card">
+        <div class="summary-label">Most Active User</div>
+        <div class="summary-value">
+          {{ summary()?.mostActiveUser?.userName || (summaryLoading() ? '...' : 'None') }}
+        </div>
+        <div class="summary-subtitle">
+          {{ summary()?.mostActiveUser ? '(' + summary()!.mostActiveUser!.actionCount.toLocaleString() + ' actions)' : 'No user activity' }}
+        </div>
+      </div>
+
+      <div class="summary-card suspicious-card">
+        <div class="summary-label">Suspicious Activities</div>
+        <div class="summary-value not-available">Not available yet</div>
+        <div class="summary-subtitle">
+          {{ summary()?.suspiciousActivityNote || 'Suspicious activity detection is not implemented yet.' }}
+        </div>
+      </div>
     </div>
   </div>
 
   <!-- System Activity Log -->
   <div class="activity-section">
     <h2>📋 SYSTEM ACTIVITY LOG</h2>
-    <div class="activity-table">
-      <table>
-        <thead>
-          <tr>
-            <th>Timestamp</th>
-            <th>User</th>
-            <th>Action</th>
-            <th>Entity</th>
-            <th>Entity ID</th>
-            <th>Details</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (activity of systemActivities; track activity.timestamp) {
-            <tr>
-              <td>{{ activity.timestamp }}</td>
-              <td>{{ activity.user }}</td>
-              <td>{{ activity.action }}</td>
-              <td>{{ activity.entity }}</td>
-              <td>{{ activity.entityId }}</td>
-              <td>{{ activity.details }}</td>
-              <td>{{ activity.status }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-    <div class="pagination">
-      <span>Showing 1-25 of 45,678 entries</span>
-      <span class="pagination-controls">1  2  3  →  1,828</span>
-    </div>
-  </div>
 
-  <!-- User Actions Summary -->
-  <div class="user-actions-section">
-    <h2>👤 USER ACTIONS SUMMARY</h2>
-    <div class="user-actions-table">
-      <table>
-        <thead>
-          <tr>
-            <th>User</th>
-            <th>Create</th>
-            <th>Update</th>
-            <th>Delete</th>
-            <th>View</th>
-            <th>Export</th>
-            <th>Login</th>
-            <th>Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (summary of userActionSummaries; track summary.user) {
-            <tr>
-              <td>{{ summary.user }}</td>
-              <td>{{ summary.create }}</td>
-              <td>{{ summary.update }}</td>
-              <td>{{ summary.delete }}</td>
-              <td>{{ summary.view }}</td>
-              <td>{{ summary.export }}</td>
-              <td>{{ summary.login }}</td>
-              <td>{{ summary.total }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  </div>
+    <!-- Loading State -->
+    @if (loading()) {
+      <div class="state-container loading-state">
+        <div class="spinner"></div>
+        <p>Loading audit records...</p>
+      </div>
+    }
 
-  <!-- Property Changes -->
-  <div class="property-section">
-    <h2>🏢 PROPERTY CHANGES</h2>
-    <div class="property-table">
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Property</th>
-            <th>Change Type</th>
-            <th>Old Value</th>
-            <th>New Value</th>
-            <th>User</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (change of propertyChanges; track change.property) {
-            <tr>
-              <td>{{ change.date }}</td>
-              <td>{{ change.property }}</td>
-              <td>{{ change.changeType }}</td>
-              <td>{{ change.oldValue }}</td>
-              <td>{{ change.newValue }}</td>
-              <td>{{ change.user }}</td>
-              <td>{{ change.status }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  </div>
+    <!-- Error State -->
+    @else if (error()) {
+      <div class="state-container error-state">
+        <div class="state-icon">⚠️</div>
+        <p>{{ error() }}</p>
+        <button class="retry-btn" (click)="loadAuditTrails()">Retry</button>
+      </div>
+    }
 
-  <!-- Stock Movements -->
-  <div class="stock-section">
-    <h2>📦 STOCK MOVEMENTS</h2>
-    <div class="stock-table">
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Item</th>
-            <th>Type</th>
-            <th>Quantity</th>
-            <th>Reference</th>
-            <th>User</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (movement of stockMovements; track movement.item) {
-            <tr>
-              <td>{{ movement.date }}</td>
-              <td>{{ movement.item }}</td>
-              <td>{{ movement.type }}</td>
-              <td>{{ movement.quantity }}</td>
-              <td>{{ movement.reference }}</td>
-              <td>{{ movement.user }}</td>
-              <td>{{ movement.status }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  </div>
+    <!-- Empty State -->
+    @else if (auditTrails().length === 0) {
+      <div class="state-container empty-state">
+        <div class="state-icon">🔍</div>
+        <h3>No audit records found</h3>
+        <p>No records match your selected filters.</p>
+        <button class="clear-filters-btn" (click)="clearFilters()">Reset Filters</button>
+      </div>
+    }
 
-  <!-- Requisition Audit -->
-  <div class="requisition-section">
-    <h2>📝 REQUISITION AUDIT</h2>
-    <div class="requisition-table">
-      <table>
-        <thead>
-          <tr>
-            <th>SR #</th>
-            <th>Requester</th>
-            <th>Value</th>
-            <th>Approver</th>
-            <th>Status</th>
-            <th>Approval Chain</th>
-            <th>Compliance</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (audit of requisitionAudits; track audit.srNumber) {
+    <!-- Data Table -->
+    @else {
+      <div class="activity-table">
+        <table>
+          <thead>
             <tr>
-              <td>{{ audit.srNumber }}</td>
-              <td>{{ audit.requester }}</td>
-              <td>{{ audit.value }}</td>
-              <td>{{ audit.approver }}</td>
-              <td>{{ audit.status }}</td>
-              <td>{{ audit.approvalChain }}</td>
-              <td>{{ audit.compliance }}</td>
+              <th>Timestamp (EAT)</th>
+              <th>User</th>
+              <th>Action</th>
+              <th>Entity</th>
+              <th>Entity ID</th>
+              <th>Details</th>
             </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  </div>
+          </thead>
+          <tbody>
+            @for (activity of auditTrails(); track activity.id) {
+              <tr>
+                <td class="timestamp-col">{{ activity.actionDate | date:'MMM d, y, h:mm:ss a':'+0300' }}</td>
+                <td class="user-col"><strong>{{ activity.userName || 'System' }}</strong></td>
+                <td><span class="action-badge action-{{ activity.action.toLowerCase() }}">{{ activity.action }}</span></td>
+                <td>{{ activity.entityName }}</td>
+                <td class="entity-id-col" [title]="activity.entityId">{{ activity.entityId }}</td>
+                <td class="details-col">{{ activity.details }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
 
-  <!-- User Login History -->
-  <div class="login-section">
-    <h2>🔐 USER LOGIN HISTORY</h2>
-    <div class="login-table">
-      <table>
-        <thead>
-          <tr>
-            <th>Date/Time</th>
-            <th>User</th>
-            <th>IP Address</th>
-            <th>Status</th>
-            <th>Location</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (login of userLoginHistory; track login.dateTime) {
-            <tr>
-              <td>{{ login.dateTime }}</td>
-              <td>{{ login.user }}</td>
-              <td>{{ login.ipAddress }}</td>
-              <td>{{ login.status }}</td>
-              <td>{{ login.location }}</td>
-            </tr>
+      <div class="pagination">
+        <span>Showing {{ displayRange().start }}-{{ displayRange().end }} of {{ totalCount().toLocaleString() }} entries</span>
+        <div class="pagination-controls">
+          <button class="page-btn" [disabled]="currentPage() <= 1" (click)="prevPage()">← Prev</button>
+          @for (p of visiblePages(); track p) {
+            <button class="page-btn" [class.active]="p === currentPage()" (click)="goToPage(p)">
+              {{ p }}
+            </button>
           }
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <!-- Data Export Log -->
-  <div class="export-log-section">
-    <h2>📊 DATA EXPORT LOG</h2>
-    <div class="export-log-table">
-      <table>
-        <thead>
-          <tr>
-            <th>Date/Time</th>
-            <th>User</th>
-            <th>Export Type</th>
-            <th>Records</th>
-            <th>Format</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (log of dataExportLogs; track log.dateTime) {
-            <tr>
-              <td>{{ log.dateTime }}</td>
-              <td>{{ log.user }}</td>
-              <td>{{ log.exportType }}</td>
-              <td>{{ log.records }}</td>
-              <td>{{ log.format }}</td>
-              <td>{{ log.status }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
+          <button class="page-btn" [disabled]="currentPage() >= totalPages()" (click)="nextPage()">Next →</button>
+        </div>
+      </div>
+    }
   </div>
 </div>

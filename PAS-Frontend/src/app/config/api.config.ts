@@ -224,7 +224,9 @@ export const API_ENDPOINTS = {
 
   AUDIT_TRAILS: {
     GET_ALL: 'AuditTrails',
-    BY_ENTITY: 'AuditTrails/by-entity'
+    BY_ENTITY: 'AuditTrails/by-entity',
+    SUMMARY: 'AuditTrails/summary',
+    FILTERS: 'AuditTrails/filters'
   },
 
   // Administration

@@ -1,12 +1,16 @@
-import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, signal, computed, inject, OnInit, DestroyRef } from '@angular/core';
+import { CommonModule, DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { Subject } from 'rxjs';
+import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AuditTrailService } from '../../../common/audit-trail/services/audit-trail.service';
+import {
+  AuditSummary,
+  AuditTrail,
+} from '../../../common/audit-trail/models/audit-trail.model';
 
-export interface AuditSummary {
-  label: string;
-  value: string;
-  subtitle: string;
-}
-
+// Preserved interfaces for backward compatibility
 export interface SystemActivity {
   timestamp: string;
   user: string;
@@ -78,90 +82,285 @@ export interface DataExportLog {
 @Component({
   selector: 'app-audit-trail-page',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule, DatePipe],
   templateUrl: './audit-trail-page.component.html',
   styleUrl: './audit-trail-page.component.scss',
 })
-export class AuditTrailPageComponent {
-  auditSummaries: AuditSummary[] = [
-    { label: 'Total Events', value: '45,678', subtitle: 'this month' },
-    { label: "Today's Events", value: '1,234', subtitle: '▲ +15%' },
-    { label: "This Week's Events", value: '8,567', subtitle: '● Same' },
-    { label: 'Most Active User', value: 'John Doe', subtitle: '(1,234 actions)' },
-    { label: 'Suspicious Activities', value: '23', subtitle: '⚠️ Flagged' },
-  ];
+export class AuditTrailPageComponent implements OnInit {
+  private readonly auditTrailService = inject(AuditTrailService);
+  private readonly destroyRef = inject(DestroyRef);
 
-  systemActivities: SystemActivity[] = [
-    { timestamp: 'Dec 15, 10:30:25', user: 'John Doe', action: '➕ Create', entity: 'Property', entityId: 'TAG-001', details: 'Added', status: '✅' },
-    { timestamp: 'Dec 15, 09:45:12', user: 'Sarah Smith', action: '✏️ Update', entity: 'Requisition', entityId: 'SR-123', details: 'Status', status: '✅' },
-    { timestamp: 'Dec 15, 09:30:02', user: 'System', action: '⚠️ Alert', entity: 'Stock', entityId: 'LAP-001', details: 'Low', status: '⚠️' },
-    { timestamp: 'Dec 15, 08:45:33', user: 'Mike Wilson', action: '📥 Export', entity: 'Report', entityId: 'N/A', details: 'Stock', status: '✅' },
-    { timestamp: 'Dec 15, 08:15:21', user: 'Unknown', action: '❌ Login', entity: 'User', entityId: 'admin', details: 'Failed', status: '❌' },
-  ];
+  // Search debounce stream
+  private readonly searchSubject = new Subject<string>();
 
-  userActionSummaries: UserActionSummary[] = [
-    { user: 'John Doe', create: 234, update: 156, delete: 12, view: 567, export: 45, login: 89, total: 1103 },
-    { user: 'Sarah Smith', create: 89, update: 234, delete: 5, view: 890, export: 23, login: 67, total: 1308 },
-    { user: 'Mike Wilson', create: 45, update: 67, delete: 2, view: 234, export: 89, login: 45, total: 482 },
-  ];
+  // Filter signals
+  readonly searchQuery = signal('');
+  readonly selectedAction = signal('All');
+  readonly selectedEntity = signal('All');
+  readonly selectedDatePreset = signal<'all' | 'today' | '7days' | 'month' | 'custom'>('all');
+  readonly customStartDate = signal('');
+  readonly customEndDate = signal('');
 
-  propertyChanges: PropertyChange[] = [
-    { date: 'Dec 15', property: 'TAG-001', changeType: 'Location', oldValue: 'IT Dept', newValue: 'Warehouse', user: 'John Doe', status: '✅' },
-    { date: 'Dec 14', property: 'TAG-002', changeType: 'Status', oldValue: 'Active', newValue: 'Inactive', user: 'Sarah Smith', status: '✅' },
-  ];
+  // Pagination signals
+  readonly currentPage = signal(1);
+  readonly pageSize = signal(20);
+  readonly totalPages = signal(1);
+  readonly totalCount = signal(0);
 
-  stockMovements: StockMovement[] = [
-    { date: 'Dec 15', item: 'Dell Laptop', type: 'Receiving', quantity: '+10', reference: 'GRN-045', user: 'John Doe', status: '✅' },
-    { date: 'Dec 14', item: 'HP Monitor', type: 'Issue', quantity: '-3', reference: 'SIV-012', user: 'Sarah Smith', status: '✅' },
-  ];
+  // Data signals
+  readonly auditTrails = signal<AuditTrail[]>([]);
+  readonly summary = signal<AuditSummary | null>(null);
+  readonly availableActions = signal<string[]>([]);
+  readonly availableEntities = signal<string[]>([]);
 
-  requisitionAudits: RequisitionAudit[] = [
-    { srNumber: 'SR-2024-123', requester: 'John Doe', value: '$5,348', approver: 'Sarah Smith', status: '✅', approvalChain: 'Complete', compliance: '✅ Compliant' },
-    { srNumber: 'SR-2024-122', requester: 'Peter Chen', value: '$2,800', approver: 'Pending', status: '🟡', approvalChain: 'Incomplete', compliance: '⚠️ Violation' },
-  ];
+  // UI state signals
+  readonly loading = signal(false);
+  readonly summaryLoading = signal(false);
+  readonly error = signal<string | null>(null);
 
-  userLoginHistory: UserLoginHistory[] = [
-    { dateTime: 'Dec 15, 09:30 AM', user: 'John Doe', ipAddress: '192.168.1.100', status: '✅', location: 'Office' },
-    { dateTime: 'Dec 15, 08:15 AM', user: 'Unknown', ipAddress: '10.0.0.45', status: '❌ Failed', location: 'Unknown' },
-  ];
+  // Preserved mock arrays to avoid breaking any callers/tests that might reference them
+  systemActivities: SystemActivity[] = [];
+  userActionSummaries: UserActionSummary[] = [];
+  propertyChanges: PropertyChange[] = [];
+  stockMovements: StockMovement[] = [];
+  requisitionAudits: RequisitionAudit[] = [];
+  userLoginHistory: UserLoginHistory[] = [];
+  dataExportLogs: DataExportLog[] = [];
 
-  dataExportLogs: DataExportLog[] = [
-    { dateTime: 'Dec 15, 08:45 AM', user: 'Mike Wilson', exportType: 'Stock Report', records: '1,234', format: 'Excel', status: '✅' },
-    { dateTime: 'Dec 14, 03:30 PM', user: 'Sarah Smith', exportType: 'Audit Log', records: '5,678', format: 'PDF', status: '✅' },
-  ];
+  readonly displayRange = computed(() => {
+    const total = this.totalCount();
+    if (total === 0) return { start: 0, end: 0 };
+    const start = (this.currentPage() - 1) * this.pageSize() + 1;
+    const end = Math.min(this.currentPage() * this.pageSize(), total);
+    return { start, end };
+  });
 
-  exportAuditLogs(): void {
-    console.log('Exporting audit logs');
-    alert('Audit logs exported successfully!');
+  readonly visiblePages = computed(() => {
+    const total = this.totalPages();
+    const current = this.currentPage();
+    const pages: number[] = [];
+    const maxVisible = 5;
+
+    let start = Math.max(1, current - Math.floor(maxVisible / 2));
+    let end = Math.min(total, start + maxVisible - 1);
+
+    if (end - start + 1 < maxVisible) {
+      start = Math.max(1, end - maxVisible + 1);
+    }
+
+    for (let i = start; i <= end; i++) {
+      pages.push(i);
+    }
+    return pages;
+  });
+
+  constructor() {
+    this.searchSubject
+      .pipe(
+        debounceTime(350),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((term) => {
+        this.searchQuery.set(term);
+        this.currentPage.set(1);
+        this.loadAuditTrails();
+      });
   }
 
-  generateReport(): void {
-    console.log('Generating report');
-    alert('Report generated successfully!');
+  ngOnInit(): void {
+    this.loadFilters();
+    this.loadSummary();
+    this.loadAuditTrails();
   }
 
-  exportToExcel(): void {
-    console.log('Exporting to Excel');
-    alert('Exported to Excel successfully!');
+  onSearchInput(event: Event): void {
+    const val = (event.target as HTMLInputElement).value;
+    this.searchSubject.next(val);
   }
 
-  exportToPdf(): void {
-    console.log('Exporting to PDF');
-    alert('Exported to PDF successfully!');
+  onActionChange(action: string): void {
+    this.selectedAction.set(action);
+    this.currentPage.set(1);
+    this.loadAuditTrails();
   }
 
-  emailReport(): void {
-    console.log('Emailing report');
-    alert('Report emailed successfully!');
+  onEntityChange(entity: string): void {
+    this.selectedEntity.set(entity);
+    this.currentPage.set(1);
+    this.loadAuditTrails();
   }
 
-  printReport(): void {
-    console.log('Printing report');
-    window.print();
+  onDatePresetChange(preset: 'all' | 'today' | '7days' | 'month' | 'custom'): void {
+    this.selectedDatePreset.set(preset);
+    this.currentPage.set(1);
+    this.loadAuditTrails();
   }
 
-  scheduleReport(): void {
-    console.log('Scheduling report');
-    alert('Report scheduled successfully!');
+  onCustomDateChange(): void {
+    this.currentPage.set(1);
+    this.loadAuditTrails();
+  }
+
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.selectedAction.set('All');
+    this.selectedEntity.set('All');
+    this.selectedDatePreset.set('all');
+    this.customStartDate.set('');
+    this.customEndDate.set('');
+    this.currentPage.set(1);
+    this.loadAuditTrails();
+  }
+
+  goToPage(page: number): void {
+    if (page < 1 || page > this.totalPages() || page === this.currentPage()) {
+      return;
+    }
+    this.currentPage.set(page);
+    this.loadAuditTrails();
+  }
+
+  nextPage(): void {
+    if (this.currentPage() < this.totalPages()) {
+      this.goToPage(this.currentPage() + 1);
+    }
+  }
+
+  prevPage(): void {
+    if (this.currentPage() > 1) {
+      this.goToPage(this.currentPage() - 1);
+    }
+  }
+
+  loadAuditTrails(): void {
+    this.loading.set(true);
+    this.error.set(null);
+
+    const dateRange = this.calculateDateRange();
+    this.auditTrailService
+      .getAuditTrails({
+        userName: this.searchQuery() || undefined,
+        action: this.selectedAction() !== 'All' ? this.selectedAction() : undefined,
+        entityName: this.selectedEntity() !== 'All' ? this.selectedEntity() : undefined,
+        fromDate: dateRange.fromDate,
+        toDate: dateRange.toDate,
+        pageNumber: this.currentPage(),
+        pageSize: this.pageSize(),
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.loading.set(false);
+          if (response.success && response.data) {
+            this.auditTrails.set(response.data.items || []);
+            this.totalPages.set(response.data.totalPages || 1);
+            this.totalCount.set(response.data.totalCount || 0);
+          } else {
+            this.error.set(response.message || 'Failed to load audit trails.');
+          }
+        },
+        error: (err) => {
+          this.loading.set(false);
+          const msg = err?.error?.message || err?.message || 'Error communicating with server.';
+          this.error.set(msg);
+        },
+      });
+  }
+
+  loadSummary(): void {
+    this.summaryLoading.set(true);
+    this.auditTrailService
+      .getSummary()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.summaryLoading.set(false);
+          if (response.success && response.data) {
+            this.summary.set(response.data);
+          }
+        },
+        error: () => {
+          this.summaryLoading.set(false);
+        },
+      });
+  }
+
+  loadFilters(): void {
+    this.auditTrailService
+      .getFilters()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          if (response.success && response.data) {
+            this.availableActions.set(response.data.actions || []);
+            this.availableEntities.set(response.data.entityNames || []);
+          }
+        },
+      });
+  }
+
+  private calculateDateRange(): { fromDate?: string; toDate?: string } {
+    const preset = this.selectedDatePreset();
+    if (preset === 'all') {
+      return {};
+    }
+
+    const eatOffsetMs = 3 * 60 * 60 * 1000; // EAT is UTC+3
+    const nowUtcMs = Date.now();
+    const eatNow = new Date(nowUtcMs + eatOffsetMs);
+
+    const year = eatNow.getUTCFullYear();
+    const month = eatNow.getUTCMonth();
+    const day = eatNow.getUTCDate();
+
+    const endOfTodayUtcMs = Date.UTC(year, month, day, 23, 59, 59, 999) - eatOffsetMs;
+
+    if (preset === 'today') {
+      const startOfTodayUtcMs = Date.UTC(year, month, day, 0, 0, 0, 0) - eatOffsetMs;
+      return {
+        fromDate: new Date(startOfTodayUtcMs).toISOString(),
+        toDate: new Date(endOfTodayUtcMs).toISOString(),
+      };
+    }
+
+    if (preset === '7days') {
+      const startOf7DaysUtcMs = Date.UTC(year, month, day - 6, 0, 0, 0, 0) - eatOffsetMs;
+      return {
+        fromDate: new Date(startOf7DaysUtcMs).toISOString(),
+        toDate: new Date(endOfTodayUtcMs).toISOString(),
+      };
+    }
+
+    if (preset === 'month') {
+      const startOfMonthUtcMs = Date.UTC(year, month, 1, 0, 0, 0, 0) - eatOffsetMs;
+      return {
+        fromDate: new Date(startOfMonthUtcMs).toISOString(),
+        toDate: new Date(endOfTodayUtcMs).toISOString(),
+      };
+    }
+
+    if (preset === 'custom') {
+      let fromDate: string | undefined;
+      let toDate: string | undefined;
+
+      if (this.customStartDate()) {
+        const parts = this.customStartDate().split('-').map(Number);
+        if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+          fromDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0) - eatOffsetMs).toISOString();
+        }
+      }
+
+      if (this.customEndDate()) {
+        const parts = this.customEndDate().split('-').map(Number);
+        if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+          toDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999) - eatOffsetMs).toISOString();
+        }
+      }
+
+      return { fromDate, toDate };
+    }
+
+    return {};
   }
 }
