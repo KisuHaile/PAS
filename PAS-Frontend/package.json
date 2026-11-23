@@ -55,8 +55,9 @@
     "@angular/build": "~21.2.9",
     "@angular/cli": "~21.2.9",
     "@angular/compiler-cli": "~21.2.9",
+    "@types/echarts": "^4.9.22",
     "@types/express": "^5.0.1",
-    "@types/node": "^20.17.19",
+    "@types/node": "^20.19.39",
     "jsdom": "^27.1.0",
     "typescript": "~5.9.2",
     "vitest": "^4.0.8"

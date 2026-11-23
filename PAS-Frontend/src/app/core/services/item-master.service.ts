@@ -58,6 +58,10 @@ export class ItemMasterService {
     return this.http.get<ItemMasterApiResponse>(`${this.baseUrl}/${id}`);
   }
 
+  getById(id: string | number): Observable<ItemMasterApiResponse> {
+    return this.http.get<ItemMasterApiResponse>(`${this.baseUrl}/${id}`);
+  }
+
   createItemMaster(item: Partial<ItemMaster>): Observable<ItemMasterApiResponse> {
     return this.http.post<ItemMasterApiResponse>(this.baseUrl, item);
   }

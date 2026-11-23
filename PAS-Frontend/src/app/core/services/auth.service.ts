@@ -94,12 +94,7 @@ export class AuthService {
   login(request: LoginRequest): Observable<AuthResponse> {
     const loginPayload = {
       username: request.username,
-      userName: request.username,
-      UserName: request.username,
-      email: request.username,
-      Email: request.username,
       password: request.password,
-      Password: request.password,
     };
 
     console.log('🔐 [AuthService] Attempting login:', {

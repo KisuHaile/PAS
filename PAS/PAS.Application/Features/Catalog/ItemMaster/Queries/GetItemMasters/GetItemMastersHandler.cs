@@ -1,4 +1,4 @@
-﻿using Application.Features.Catalog.ItemMasters.Dtos;
+using Application.Features.Catalog.ItemMasters.Dtos;
 using AutoMapper;
 using MediatR;
 
@@ -20,7 +20,7 @@ public class GetItemMastersHandler : IRequestHandler<GetItemMastersQuery, Result
         var query = _context.ItemMasters
             .Include(i => i.Category)
             .Include(i => i.InventoryStocks)
-            .Where(i => !i.IsDeleted)
+            .Where(i => !i.IsDeleted && i.Status == "Active")
             .AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
@@ -57,6 +57,8 @@ public class GetItemMastersHandler : IRequestHandler<GetItemMastersQuery, Result
             item.CurrentStock = totalStock;
             item.ReservedStock = reservedStock;
             item.AvailableStock = totalStock - reservedStock;
+            item.StockQuantity = totalStock;
+            item.MinStockLevel = dbItem?.MinStockLevel ?? 10;
             item.IsLowStock = item.AvailableStock <= (dbItem?.MinStockLevel ?? 10);
         }
 

@@ -37,6 +37,7 @@ namespace Domain.Storage
             Aisle = aisle;
             Rack = rack;
             ShelfNumber = shelf;
+            QRCodeValue = $"{aisle}-{rack}-{shelf}";
         }
     }
 }

@@ -495,9 +495,6 @@ namespace PAS.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<Guid?>("PropertyCategoryId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -505,8 +502,6 @@ namespace PAS.Persistence.Migrations
 
                     b.HasIndex("Name")
                         .IsUnique();
-
-                    b.HasIndex("PropertyCategoryId");
 
                     b.ToTable("PropertyTypes", (string)null);
                 });
@@ -941,9 +936,6 @@ namespace PAS.Persistence.Migrations
                     b.Property<Guid>("ItemId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid?>("ItemMasterId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<int>("ReservedQuantity")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
@@ -952,19 +944,12 @@ namespace PAS.Persistence.Migrations
                     b.Property<Guid>("ShelfId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid?>("ShelfLocationId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ItemMasterId");
-
                     b.HasIndex("ShelfId");
-
-                    b.HasIndex("ShelfLocationId");
 
                     b.HasIndex("ItemId", "ShelfId")
                         .IsUnique();
@@ -1650,11 +1635,12 @@ namespace PAS.Persistence.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("bit");
 
-                    b.Property<string>("PhotoUrl")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<string>("Position")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ProfileImageUrl")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("PhotoUrl");
 
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
@@ -1763,16 +1749,6 @@ namespace PAS.Persistence.Migrations
                     b.Navigation("PropertyType");
 
                     b.Navigation("SafetyBox");
-                });
-
-            modelBuilder.Entity("Domain.PropertyManagement.PropertyType", b =>
-                {
-                    b.HasOne("Domain.PropertyManagement.PropertyCategory", "PropertyCategory")
-                        .WithMany()
-                        .HasForeignKey("PropertyCategoryId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.Navigation("PropertyCategory");
                 });
 
             modelBuilder.Entity("Domain.PropertyManagement.SafetyBox", b =>
@@ -1888,24 +1864,16 @@ namespace PAS.Persistence.Migrations
             modelBuilder.Entity("Domain.Storage.InventoryStock", b =>
                 {
                     b.HasOne("Domain.Catalog.ItemMaster", "Item")
-                        .WithMany()
+                        .WithMany("InventoryStocks")
                         .HasForeignKey("ItemId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Domain.Catalog.ItemMaster", null)
-                        .WithMany("InventoryStocks")
-                        .HasForeignKey("ItemMasterId");
-
                     b.HasOne("Domain.Storage.ShelfLocation", "ShelfLocation")
-                        .WithMany()
+                        .WithMany("InventoryStocks")
                         .HasForeignKey("ShelfId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.HasOne("Domain.Storage.ShelfLocation", null)
-                        .WithMany("InventoryStocks")
-                        .HasForeignKey("ShelfLocationId");
 
                     b.Navigation("Item");
 

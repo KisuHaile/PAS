@@ -20,12 +20,12 @@ namespace Persistence.Configurations.Storage
                 .HasDefaultValue(0);
 
             builder.HasOne(i => i.Item)
-                .WithMany()
+                .WithMany(i => i.InventoryStocks)
                 .HasForeignKey(i => i.ItemId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             builder.HasOne(i => i.ShelfLocation)
-                .WithMany()
+                .WithMany(s => s.InventoryStocks)
                 .HasForeignKey(i => i.ShelfId)
                 .OnDelete(DeleteBehavior.Restrict);
 

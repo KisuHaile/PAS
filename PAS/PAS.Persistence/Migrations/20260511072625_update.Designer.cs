@@ -13,7 +13,7 @@ namespace PAS.Persistence.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
     [Migration("20260511072625_update")]
-    partial class update
+    partial class Update20260511072625
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

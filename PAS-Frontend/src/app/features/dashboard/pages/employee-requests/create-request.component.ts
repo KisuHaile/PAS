@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, ActivatedRoute } from '@angular/router';
 import { forkJoin, Observable, of } from 'rxjs';
 import { catchError, finalize, map, switchMap } from 'rxjs/operators';
 import { PasApiService } from '../../../../shared/services/pas-api.service';
@@ -60,6 +60,7 @@ interface SelectedItem {
 })
 export class CreateRequestComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly pasApi = inject(PasApiService);
   private readonly apiService = inject(ApiService);
   private readonly inventoryService = inject(InventoryService);
@@ -191,8 +192,17 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
             const rawName = item.itemName ?? item.ItemName ?? item.name ?? item.Name;
             const itemName = typeof rawName === 'string' ? rawName : String(rawName ?? '');
 
-            const rawSku = item.sku ?? item.Sku;
+            const rawSku = item.sku ?? item.Sku ?? item.SKU;
             const sku = typeof rawSku === 'string' ? rawSku : String(rawSku ?? '');
+
+            // Backend may send `isActive` (bool) OR `status` (string "Active"/"Inactive")
+            const rawStatus = item.status ?? item.Status ?? '';
+            const isActive =
+              item.isActive !== undefined
+                ? Boolean(item.isActive)
+                : typeof rawStatus === 'string' && rawStatus.trim() !== ''
+                  ? rawStatus.trim().toLowerCase() === 'active'
+                  : true; // default to active when field is absent
 
             return {
               id: item.id ?? item.itemId ?? '',
@@ -207,7 +217,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
                 item.availableStock ?? item.AvailableStock ?? item.available ?? item.quantity ?? 0,
               reservedStock: item.reservedStock ?? 0,
               isLowStock: item.isLowStock ?? false,
-              isActive: item.isActive ?? true,
+              isActive,
               description: item.description ?? '',
               minStockLevel: item.minStockLevel ?? 0,
               requiresInspection: item.requiresInspection ?? false,
@@ -215,7 +225,23 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
             };
           });
         }),
-        catchError(() => of([] as ItemMasterListDto[])),
+        catchError((err: any) => {
+          const status = err?.status ?? 0;
+          if (status === 401 || status === 403) {
+            this.itemLoadError =
+              'You do not have permission to view the item catalog. Please contact your administrator.';
+          } else if (status === 0 || status === 503) {
+            this.itemLoadError =
+              'Cannot reach the server. Please make sure the backend is running and try again.';
+          } else if (status >= 500) {
+            this.itemLoadError = `Server error (${status}). Please try again later or contact support.`;
+          } else {
+            this.itemLoadError =
+              'Failed to load item catalog. Please check your connection and refresh the page.';
+          }
+          this.cdr.markForCheck();
+          return of([] as ItemMasterListDto[]);
+        }),
       ),
       shelves: this.inventoryService.getAllShelves().pipe(
         map((res) => res.data ?? []),
@@ -233,21 +259,42 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
       ),
     }).subscribe({
       next: ({ items, shelves }) => {
-        // Filter out inactive items
+        // Filter to only active items that have a valid ID
+        // Backend sends `isActive` (bool) or `status` (string) — both are normalized above
         this.availableItems = items.filter((item) => item.isActive !== false && item.id);
         this.fallbackShelves = shelves;
         this.isLoadingItems = false;
 
-        if (this.availableItems.length === 0) {
+        // Only set error if no error was already set by catchError above
+        if (this.availableItems.length === 0 && !this.itemLoadError) {
           this.itemLoadError =
-            'No items are available in the catalog right now. The backend may not have any active items yet, or the connection may be unavailable.';
+            'No items are available in the catalog right now. An admin needs to add items via the Item Catalog management page first.';
         }
+
+        const skuParam = this.route.snapshot.queryParamMap.get('sku');
+        if (skuParam) {
+          const match = this.availableItems.find(i => i.sku?.toLowerCase() === skuParam.toLowerCase());
+          if (match && !this.isItemSelected(match)) {
+            this.addItem(match);
+            this.currentStep = 2;
+          }
+        }
+
         this.cdr.markForCheck();
       },
-      error: () => {
+      error: (err: any) => {
         this.isLoadingItems = false;
-        this.itemLoadError =
-          'Failed to load item catalog. Please check your connection and refresh the page.';
+        const status = err?.status ?? 0;
+        if (status === 401 || status === 403) {
+          this.itemLoadError =
+            'You do not have permission to view the item catalog. Please contact your administrator.';
+        } else if (status === 0 || status === 503) {
+          this.itemLoadError =
+            'Cannot reach the server. Please make sure the backend is running and try again.';
+        } else {
+          this.itemLoadError =
+            'Failed to load item catalog. Please check your connection and refresh the page.';
+        }
         this.cdr.markForCheck();
       },
     });
@@ -429,7 +476,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
       name: item.itemName?.trim() || 'Unknown Item',
       sku: item.sku?.trim() || String(item.id),
       uom,
-      available: item.stockQuantity,
+      available: item.availableStock ?? item.stockQuantity ?? 0,
       quantity: 1,
       preferredShelfId: null,
       preferredShelfLabel: 'Loading locations...',

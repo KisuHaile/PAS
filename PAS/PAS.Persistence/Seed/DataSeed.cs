@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Persistence.Context;
 using Persistence.Identity;
@@ -17,11 +17,13 @@ namespace Persistence.Seed
 
             await CategorySeed.SeedAsync(context);
 
+            await ItemMasterSeed.SeedAsync(context);
+
+            await InventoryStockSeed.SeedAsync(context);
+
             await RoleSeed.SeedAsync(roleManager);
 
             await DefaultUserSeed.SeedAsync(userManager);
-
-            await BusinessDataSeed.SeedAsync(context);
         }
     }
 }

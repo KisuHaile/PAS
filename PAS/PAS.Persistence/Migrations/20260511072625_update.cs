@@ -5,7 +5,7 @@
 namespace PAS.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class update : Migration
+    public partial class Update20260511072625 : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
