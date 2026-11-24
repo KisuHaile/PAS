@@ -9,15 +9,18 @@ public class RegisterUserCommandHandler : IRequestHandler<RegisterUserCommand, R
     private readonly IApplicationDbContext _context;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<ApplicationRole> _roleManager;
+    private readonly ICurrentUserService _currentUser;
 
     public RegisterUserCommandHandler(
         IApplicationDbContext context,
         UserManager<ApplicationUser> userManager,
-        RoleManager<ApplicationRole> roleManager)
+        RoleManager<ApplicationRole> roleManager,
+        ICurrentUserService currentUser)
     {
         _context = context;
         _userManager = userManager;
         _roleManager = roleManager;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<Guid>> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
@@ -98,6 +101,24 @@ public class RegisterUserCommandHandler : IRequestHandler<RegisterUserCommand, R
         {
             await _userManager.DeleteAsync(identityUser);
             return Result<Guid>.Failure($"Registration failed while saving employee record: {ex.Message}");
+        }
+
+        // Audit trail: record who created this user (best effort, never fails the registration)
+        if (_currentUser.UserGuid.HasValue && Guid.TryParse(identityUser.Id, out var createdUserId))
+        {
+            try
+            {
+                _context.AuditTrails.Add(new AuditTrail(
+                    _currentUser.UserGuid.Value,
+                    "CREATE",
+                    "User",
+                    createdUserId));
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                // The user was created successfully; do not roll back because of an audit failure.
+            }
         }
 
         return Guid.TryParse(identityUser.Id, out var userId)
