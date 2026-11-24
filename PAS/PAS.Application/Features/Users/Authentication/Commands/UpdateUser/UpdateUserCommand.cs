@@ -31,15 +31,18 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<ApplicationRole> _roleManager;
     private readonly IApplicationDbContext _context;
+    private readonly ICurrentUserService _currentUser;
 
     public UpdateUserCommandHandler(
-        UserManager<ApplicationUser> userManager, 
+        UserManager<ApplicationUser> userManager,
         RoleManager<ApplicationRole> roleManager,
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        ICurrentUserService currentUser)
     {
         _userManager = userManager;
         _roleManager = roleManager;
         _context = context;
+        _currentUser = currentUser;
     }
 
     public async Task<Result> Handle(UpdateUserCommand request, CancellationToken cancellationToken)
@@ -50,6 +53,14 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
         var existing = await _userManager.FindByNameAsync(request.Username);
         if (existing != null && existing.Id != user.Id)
             return Result.Failure("Username already exists.");
+
+        // Remember the old values so the audit trail can tell what really changed.
+        var wasActive = user.IsActive;
+        var oldUsername = user.UserName;
+        var oldEmail = user.Email;
+        var oldFullName = user.FullName;
+        var oldPhone = user.PhoneNumber;
+        var oldPosition = user.Position;
 
         user.UserName = request.Username;
         user.Email = request.Email;
@@ -116,6 +127,50 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
                 if (currentRoles.Any())
                     await _userManager.RemoveFromRolesAsync(user, currentRoles);
                 await _userManager.AddToRoleAsync(user, role.Name);
+            }
+        }
+
+        // Audit trail (best effort, never fails the update)
+        if (_currentUser.UserGuid.HasValue)
+        {
+            try
+            {
+                var statusChanged = wasActive != request.IsActive;
+
+                var otherDetailsChanged =
+                    !string.Equals(oldUsername, request.Username, StringComparison.Ordinal)
+                    || !string.Equals(oldEmail, request.Email, StringComparison.Ordinal)
+                    || (!string.IsNullOrWhiteSpace(request.FullName) && request.FullName != oldFullName)
+                    || (!string.IsNullOrWhiteSpace(request.PhoneNumber) && request.PhoneNumber != oldPhone)
+                    || (!string.IsNullOrWhiteSpace(request.Position) && request.Position != oldPosition)
+                    || !string.IsNullOrWhiteSpace(request.Department)
+                    || !string.IsNullOrWhiteSpace(request.EmployeeCode)
+                    || request.RoleId != Guid.Empty;
+
+                if (statusChanged)
+                {
+                    _context.AuditTrails.Add(new AuditTrail(
+                        _currentUser.UserGuid.Value,
+                        request.IsActive ? "ACTIVATE" : "DEACTIVATE",
+                        "User",
+                        request.Id));
+                }
+
+                // Log a normal UPDATE when other details changed, or when nothing at all changed.
+                if (otherDetailsChanged || !statusChanged)
+                {
+                    _context.AuditTrails.Add(new AuditTrail(
+                        _currentUser.UserGuid.Value,
+                        "UPDATE",
+                        "User",
+                        request.Id));
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                // The user was updated successfully; do not fail because of an audit problem.
             }
         }
 
