@@ -22,7 +22,13 @@ namespace Domain.Disposal
 
         public Catalog.ItemMaster? Item { get; private set; }
 
+        public Guid? ApprovedById { get; private set; }
+
         public DateTime? ApprovedDate { get; private set; }
+
+        public string? ApprovalRemarks { get; private set; }
+
+        public decimal? ActualValue { get; private set; }
 
         public DateTime UpdatedAt { get; private set; }
 
@@ -37,11 +43,31 @@ namespace Domain.Disposal
             DisposedById = disposedBy;
             Reason = reason ?? string.Empty;
             DisposalDate = DateTime.UtcNow;
+            Status = "Pending";
         }
 
         public void UpdateReason(string reason)
         {
             Reason = reason ?? string.Empty;
+            UpdatedAt = DateTime.UtcNow;
+        }
+
+        public void Approve(Guid approvedById, string? remarks, decimal? actualValue)
+        {
+            Status = "Approved";
+            ApprovedById = approvedById;
+            ApprovalRemarks = remarks;
+            ActualValue = actualValue;
+            ApprovedDate = DateTime.UtcNow;
+            UpdatedAt = DateTime.UtcNow;
+        }
+
+        public void Reject(Guid approvedById, string remarks)
+        {
+            Status = "Rejected";
+            ApprovedById = approvedById;
+            ApprovalRemarks = remarks;
+            ApprovedDate = DateTime.UtcNow;
             UpdatedAt = DateTime.UtcNow;
         }
     }

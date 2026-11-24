@@ -24,5 +24,9 @@ public class ApproveDisposalCommandValidator : AbstractValidator<ApproveDisposal
         RuleFor(v => v.ActualValue)
             .GreaterThanOrEqualTo(0).When(v => v.ActualValue.HasValue)
             .WithMessage("Actual value must be greater than or equal to 0.");
+
+        RuleFor(v => v.Remarks)
+            .NotEmpty().WithMessage("Remarks are required when rejecting a disposal request.")
+            .When(v => !v.IsApproved);
     }
 }

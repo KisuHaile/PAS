@@ -17,6 +17,12 @@ namespace Persistence.Configurations.Disposal
             builder.Property(d => d.EstimatedValue)
                 .HasPrecision(18, 2);
 
+            builder.Property(d => d.ActualValue)
+                .HasPrecision(18, 2);
+
+            builder.Property(d => d.ApprovalRemarks)
+                .HasMaxLength(1000);
+
             builder.HasOne(d => d.Item)
                 .WithMany()
                 .HasForeignKey(d => d.ItemId)

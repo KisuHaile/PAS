@@ -1,7 +1,18 @@
-﻿using Application.Common.Security;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Application.Common.Interfaces;
+using Application.Common.Models;
+using Application.Common.Security;
 using Application.Features.Disposal.Dtos;
 using AutoMapper;
+using AutoMapper.QueryableExtensions;
 using MediatR;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Persistence.Identity;
 
 namespace Application.Features.Disposal.Queries.GetDisposalRecords;
 
@@ -22,11 +33,16 @@ public class GetDisposalRecordsHandler : IRequestHandler<GetDisposalRecordsQuery
 {
     private readonly IApplicationDbContext _context;
     private readonly IMapper _mapper;
+    private readonly UserManager<ApplicationUser> _userManager;
 
-    public GetDisposalRecordsHandler(IApplicationDbContext context, IMapper mapper)
+    public GetDisposalRecordsHandler(
+        IApplicationDbContext context,
+        IMapper mapper,
+        UserManager<ApplicationUser> userManager)
     {
         _context = context;
         _mapper = mapper;
+        _userManager = userManager;
     }
 
     public async Task<Result<PaginatedList<DisposalRecordDto>>> Handle(GetDisposalRecordsQuery request, CancellationToken cancellationToken)
@@ -36,16 +52,25 @@ public class GetDisposalRecordsHandler : IRequestHandler<GetDisposalRecordsQuery
             .Where(d => !d.IsDeleted)
             .AsNoTracking();
 
-        if (!string.IsNullOrWhiteSpace(request.Status))
+        if (!string.IsNullOrWhiteSpace(request.Status) && !request.Status.Equals("All", StringComparison.OrdinalIgnoreCase))
         {
-            // Determine status based on whether stock ledger shows DISPOSED or not
-            if (request.Status == "Approved")
+            if (request.Status.Equals("Approved", StringComparison.OrdinalIgnoreCase))
             {
-                query = query.Where(d => _context.StockLedgers.Any(l => l.ReferenceId == d.Id && l.TransactionType == "DISPOSED"));
+                query = query.Where(d => d.Status == "Approved" ||
+                    (d.Status == null && _context.StockLedgers.Any(l => l.ReferenceId == d.Id && l.TransactionType == "DISPOSED")));
             }
-            else if (request.Status == "Pending")
+            else if (request.Status.Equals("Rejected", StringComparison.OrdinalIgnoreCase))
             {
-                query = query.Where(d => !_context.StockLedgers.Any(l => l.ReferenceId == d.Id && l.TransactionType == "DISPOSED"));
+                query = query.Where(d => d.Status == "Rejected");
+            }
+            else if (request.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(d => (d.Status == "Pending" || d.Status == null) &&
+                    !_context.StockLedgers.Any(l => l.ReferenceId == d.Id && l.TransactionType == "DISPOSED"));
+            }
+            else
+            {
+                query = query.Where(d => d.Status == request.Status);
             }
         }
 
@@ -71,33 +96,100 @@ public class GetDisposalRecordsHandler : IRequestHandler<GetDisposalRecordsQuery
 
         if (!string.IsNullOrWhiteSpace(request.SearchTerm))
         {
-            query = query.Where(d => (d.Item != null && d.Item.ItemName.Contains(request.SearchTerm)) ||
-                                    d.Reason.Contains(request.SearchTerm));
+            var search = request.SearchTerm.Trim();
+            query = query.Where(d => (d.Item != null && (d.Item.ItemName.Contains(search) || d.Item.SKU.Contains(search))) ||
+                                    d.Reason.Contains(search));
         }
+
+        var pageNumber = request.PageNumber < 1 ? 1 : request.PageNumber;
+        var pageSize = request.PageSize < 1 ? 10 : request.PageSize;
 
         var paginatedRecords = await query
             .OrderByDescending(d => d.DisposalDate)
             .ProjectTo<DisposalRecordDto>(_mapper.ConfigurationProvider)
-            .PaginatedListAsync(request.PageNumber, request.PageSize);
+            .PaginatedListAsync(pageNumber, pageSize);
 
-        // Set status for each record
-        foreach (var record in paginatedRecords.Items)
+        if (paginatedRecords.Items.Any())
         {
-            var hasDisposedLedger = await _context.StockLedgers
-                .AnyAsync(l => l.ReferenceId == record.Id && l.TransactionType == "DISPOSED", cancellationToken);
+            var recordIds = paginatedRecords.Items.Select(r => r.Id).ToList();
 
-            record.Status = hasDisposedLedger ? "Approved" : "Pending";
-
-            // Calculate estimated value (based on average cost)
-            var stockLedgers = await _context.StockLedgers
-                .Where(l => l.ItemId == record.ItemId && l.TransactionType == "RECEIVED")
-                .OrderByDescending(l => l.CreatedDate)
-                .Take(10)
+            // Batched check for legacy DISPOSED ledger rows
+            var disposedRecordIds = await _context.StockLedgers
+                .Where(l => recordIds.Contains(l.ReferenceId) && l.TransactionType == "DISPOSED")
+                .Select(l => l.ReferenceId)
+                .Distinct()
                 .ToListAsync(cancellationToken);
 
-            if (stockLedgers.Any())
+            var disposedSet = new HashSet<Guid>(disposedRecordIds);
+
+            // Batched retrieval of real UnitPrice from ItemMaster for estimated value
+            var itemIds = paginatedRecords.Items.Select(r => r.ItemId).Distinct().ToList();
+            var itemPrices = await _context.ItemMasters
+                .Where(i => itemIds.Contains(i.Id))
+                .Select(i => new { i.Id, i.UnitPrice })
+                .ToDictionaryAsync(i => i.Id, i => i.UnitPrice, cancellationToken);
+
+            // Resolve usernames/fullnames for DisposedBy and ApprovedById
+            var userGuids = paginatedRecords.Items
+                .Select(r => r.DisposedBy)
+                .Concat(paginatedRecords.Items.Where(r => r.ApprovedById.HasValue).Select(r => r.ApprovedById!.Value))
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            var userMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            if (userGuids.Any())
             {
-                record.EstimatedValue = stockLedgers.Average(l => (decimal)l.QuantityChange) * record.Quantity;
+                var userIds = userGuids.Select(id => id.ToString()).ToList();
+                var users = await _userManager.Users
+                    .Where(u => userIds.Contains(u.Id))
+                    .Select(u => new { u.Id, u.UserName, u.FullName })
+                    .ToListAsync(cancellationToken);
+
+                userMap = users.ToDictionary(
+                    u => u.Id,
+                    u => !string.IsNullOrWhiteSpace(u.FullName) ? u.FullName : (!string.IsNullOrWhiteSpace(u.UserName) ? u.UserName : "System"),
+                    StringComparer.OrdinalIgnoreCase);
+            }
+
+            foreach (var record in paginatedRecords.Items)
+            {
+                // Status calculation
+                if (disposedSet.Contains(record.Id))
+                {
+                    record.Status = "Approved";
+                }
+                else if (string.IsNullOrWhiteSpace(record.Status))
+                {
+                    record.Status = "Pending";
+                }
+
+                // Estimated value from real UnitPrice * Quantity
+                var unitPrice = itemPrices.GetValueOrDefault(record.ItemId, 0m);
+                record.EstimatedValue = unitPrice * record.Quantity;
+
+                // Resolve names
+                if (userMap.TryGetValue(record.DisposedBy.ToString(), out var disposedName))
+                {
+                    record.DisposedByName = disposedName;
+                }
+                else
+                {
+                    record.DisposedByName = "Unknown";
+                }
+
+                if (record.ApprovedById.HasValue)
+                {
+                    if (userMap.TryGetValue(record.ApprovedById.Value.ToString(), out var approvedName))
+                    {
+                        record.ApprovedByName = approvedName;
+                    }
+                    else
+                    {
+                        record.ApprovedByName = "Unknown";
+                    }
+                }
             }
         }
 

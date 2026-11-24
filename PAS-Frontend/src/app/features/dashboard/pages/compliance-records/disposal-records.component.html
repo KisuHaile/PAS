@@ -1,17 +1,376 @@
 <div class="disposal-records-container">
-  <div class="page-header"><h1>Disposal Records</h1><p class="subtitle">Asset disposal records</p></div>
-  <div class="records-list">
-    @for (record of records(); track record.id) {
-      <div class="record-card">
-        <div class="record-header"><div class="disposal-number">{{ record.disposalNumber }}</div><div class="status-badge" [class.pending]="record.status === 'Pending'" [class.approved]="record.status === 'Approved'" [class.rejected]="record.status === 'Rejected'">{{ record.status }}</div></div>
-        <div class="record-details">
-          <div class="detail-row"><span class="label">Property Code:</span><span class="value">{{ record.propertyCode }}</span></div>
-          <div class="detail-row"><span class="label">Disposal Date:</span><span class="value">{{ record.disposalDate }}</span></div>
-          <div class="detail-row"><span class="label">Reason:</span><span class="value">{{ record.disposalReason }}</span></div>
-          <div class="detail-row"><span class="label">Estimated Value:</span><span class="value">${{ record.estimatedValue.toLocaleString() }}</span></div>
+  <!-- Toast Notification -->
+  @if (notification()) {
+    <div class="toast-notification" [class.success]="notification()?.type === 'success'" [class.error]="notification()?.type === 'error'">
+      <div class="toast-content">
+        <span class="toast-icon">
+          @if (notification()?.type === 'success') { ✓ } @else { ⚠ }
+        </span>
+        <span class="toast-message">{{ notification()?.message }}</span>
+      </div>
+      <button class="toast-close" (click)="dismissNotification()" aria-label="Close">×</button>
+    </div>
+  }
+
+  <!-- Page Header -->
+  <div class="page-header">
+    <div class="header-titles">
+      <h1>Disposal Records</h1>
+      <p class="subtitle">Compliance & asset disposal records management</p>
+    </div>
+  </div>
+
+  <!-- Global Error Banner -->
+  @if (error()) {
+    <div class="error-banner">
+      <div class="error-text">
+        <span class="error-icon">⚠</span>
+        <span>{{ error() }}</span>
+      </div>
+      <button class="btn btn-secondary btn-sm" (click)="loadRecords()">Retry</button>
+    </div>
+  }
+
+  <!-- Controls Bar: Filter Tabs + Search -->
+  <div class="controls-bar">
+    <div class="status-tabs">
+      @for (tab of statusTabs; track tab) {
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeStatus() === tab"
+          (click)="onStatusTab(tab)">
+          {{ tab }}
+        </button>
+      }
+    </div>
+
+    <div class="search-box">
+      <input
+        type="text"
+        class="search-input"
+        placeholder="Search by item name, SKU, or reason..."
+        [value]="searchTerm()"
+        (input)="onSearch($event)" />
+    </div>
+  </div>
+
+  <!-- Main Content Area -->
+  @if (loading()) {
+    <div class="loading-state">
+      <div class="spinner"></div>
+      <p>Loading disposal records...</p>
+    </div>
+  } @else if (records().length === 0) {
+    <div class="empty-state">
+      <div class="empty-icon">📋</div>
+      <h3>No disposal records found</h3>
+      <p>There are no disposal records matching the current criteria.</p>
+    </div>
+  } @else {
+    <div class="records-list">
+      @for (record of records(); track record.id) {
+        <div class="record-card">
+          <div class="record-header">
+            <div class="item-title">
+              <span class="item-name">{{ record.itemName || 'Item' }}</span>
+              <span class="item-sku">{{ record.sku }}</span>
+            </div>
+            <div
+              class="status-badge"
+              [class.pending]="record.status === 'Pending'"
+              [class.approved]="record.status === 'Approved'"
+              [class.rejected]="record.status === 'Rejected'">
+              {{ record.status }}
+            </div>
+          </div>
+
+          <div class="record-details">
+            <div class="detail-row">
+              <span class="label">Quantity:</span>
+              <span class="value">{{ record.quantity }} {{ record.unitOfMeasure || 'units' }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Disposal Date:</span>
+              <span class="value">{{ formatDate(record.disposalDate) }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Disposed By:</span>
+              <span class="value">{{ record.disposedByName || 'Unknown' }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Reason:</span>
+              <span class="value">{{ record.reason || 'N/A' }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Estimated Value:</span>
+              <span class="value">{{ formatValue(record.estimatedValue) }}</span>
+            </div>
+            @if (record.actualValue != null && record.actualValue > 0) {
+              <div class="detail-row">
+                <span class="label">Actual Value:</span>
+                <span class="value">{{ formatValue(record.actualValue) }}</span>
+              </div>
+            }
+            @if (record.approvedByName) {
+              <div class="detail-row">
+                <span class="label">Decided By:</span>
+                <span class="value">{{ record.approvedByName }} ({{ formatDate(record.approvedDate) }})</span>
+              </div>
+            }
+            @if (record.approvalRemarks) {
+              <div class="detail-row">
+                <span class="label">Remarks:</span>
+                <span class="value">{{ record.approvalRemarks }}</span>
+              </div>
+            }
+          </div>
+
+          <div class="record-actions">
+            <button type="button" class="btn btn-secondary" (click)="openDetailModal(record)">
+              View Details
+            </button>
+
+            @if (record.status === 'Pending') {
+              <button
+                type="button"
+                class="btn btn-primary"
+                (click)="openDecisionModal(record, 'approve')">
+                Approve
+              </button>
+              <button
+                type="button"
+                class="btn btn-danger"
+                (click)="openDecisionModal(record, 'reject')">
+                Reject
+              </button>
+            }
+          </div>
         </div>
-        <div class="record-actions"><button class="btn btn-secondary">View Details</button><button class="btn btn-primary">Approve</button></div>
+      }
+    </div>
+
+    <!-- Pagination -->
+    @if (totalPages() > 1) {
+      <div class="pagination-bar">
+        <div class="pagination-info">
+          Showing page {{ currentPage() }} of {{ totalPages() }} ({{ totalCount() }} total records)
+        </div>
+        <div class="pagination-buttons">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasPreviousPage()"
+            (click)="goToPage(currentPage() - 1)">
+            Previous
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasNextPage()"
+            (click)="goToPage(currentPage() + 1)">
+            Next
+          </button>
+        </div>
       </div>
     }
-  </div>
+  }
+
+  <!-- View Details Modal -->
+  @if (showDetailModal()) {
+    <div class="modal-backdrop" (click)="closeDetailModal()">
+      <div class="modal-card modal-large" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h2>Disposal Record Details</h2>
+          <button type="button" class="btn-close" (click)="closeDetailModal()">×</button>
+        </div>
+
+        <div class="modal-body">
+          @if (detailLoading()) {
+            <div class="modal-loading">
+              <div class="spinner"></div>
+              <p>Loading details...</p>
+            </div>
+          } @else if (detailError()) {
+            <div class="error-banner">
+              <span>{{ detailError() }}</span>
+            </div>
+          } @else if (selectedDetail(); as detail) {
+            <!-- General Information -->
+            <div class="detail-section">
+              <h3>General Information</h3>
+              <div class="info-grid">
+                <div><span class="info-label">Status:</span> <span class="status-badge" [class.pending]="detail.status === 'Pending'" [class.approved]="detail.status === 'Approved'" [class.rejected]="detail.status === 'Rejected'">{{ detail.status }}</span></div>
+                <div><span class="info-label">Disposal Date:</span> {{ formatDate(detail.disposalDate) }}</div>
+                <div><span class="info-label">Created By:</span> {{ detail.createdBy || detail.disposedByName || 'Unknown' }}</div>
+                <div><span class="info-label">Created At:</span> {{ formatDate(detail.createdAt) }}</div>
+                <div><span class="info-label">Estimated Value:</span> {{ formatValue(detail.estimatedValue) }}</div>
+                <div><span class="info-label">Actual Value:</span> {{ formatValue(detail.actualValue) }}</div>
+              </div>
+            </div>
+
+            <!-- Items Information -->
+            <div class="detail-section">
+              <h3>Disposal Items</h3>
+              <div class="table-responsive">
+                <table class="detail-table">
+                  <thead>
+                    <tr>
+                      <th>Item Name</th>
+                      <th>SKU</th>
+                      <th>Quantity</th>
+                      <th>Available Stock</th>
+                      <th>Unit Cost</th>
+                      <th>Total Value</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (item of detail.items; track item.itemId) {
+                      <tr>
+                        <td>{{ item.itemName }}</td>
+                        <td>{{ item.sku }}</td>
+                        <td>{{ item.quantity }}</td>
+                        <td>{{ item.availableStock }}</td>
+                        <td>{{ formatValue(item.unitCost) }}</td>
+                        <td>{{ formatValue(item.totalValue) }}</td>
+                        <td>{{ item.reason }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Approval Information -->
+            @if (detail.approval && (detail.approval.approvedByName || detail.approval.remarks)) {
+              <div class="detail-section">
+                <h3>Approval Details</h3>
+                <div class="info-grid">
+                  <div><span class="info-label">Decision Status:</span> {{ detail.approval.status }}</div>
+                  <div><span class="info-label">Decided By:</span> {{ detail.approval.approvedByName || 'N/A' }}</div>
+                  <div><span class="info-label">Decision Date:</span> {{ formatDate(detail.approval.approvedDate) }}</div>
+                  <div class="col-span-2"><span class="info-label">Remarks:</span> {{ detail.approval.remarks || 'None' }}</div>
+                </div>
+              </div>
+            }
+
+            <!-- Audit History -->
+            @if (detail.auditHistory && detail.auditHistory.length > 0) {
+              <div class="detail-section">
+                <h3>Audit History</h3>
+                <div class="table-responsive">
+                  <table class="detail-table">
+                    <thead>
+                      <tr>
+                        <th>Date & Time</th>
+                        <th>Action</th>
+                        <th>Performed By</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (audit of detail.auditHistory; track audit.date + audit.action) {
+                        <tr>
+                          <td>{{ formatDate(audit.date) }}</td>
+                          <td><span class="badge-action">{{ audit.action }}</span></td>
+                          <td>{{ audit.performedBy }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            }
+          }
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" (click)="closeDetailModal()">Close</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Decision Modal (Approve / Reject) -->
+  @if (showDecisionModal()) {
+    <div class="modal-backdrop" (click)="closeDecisionModal()">
+      <div class="modal-card modal-small" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h2>{{ decisionType() === 'approve' ? 'Approve Disposal Request' : 'Reject Disposal Request' }}</h2>
+          <button type="button" class="btn-close" (click)="closeDecisionModal()">×</button>
+        </div>
+
+        <div class="modal-body">
+          @if (decisionTarget(); as target) {
+            <p class="decision-prompt">
+              Are you sure you want to <strong>{{ decisionType() }}</strong> the disposal of
+              <strong>{{ target.quantity }}x {{ target.itemName || 'item' }}</strong>?
+            </p>
+          }
+
+          @if (decisionError()) {
+            <div class="error-banner mb-3">
+              <span>{{ decisionError() }}</span>
+            </div>
+          }
+
+          @if (decisionType() === 'approve') {
+            <div class="form-group mb-3">
+              <label for="actualValueInput">Actual Value (Optional)</label>
+              <input
+                id="actualValueInput"
+                type="number"
+                class="form-control"
+                placeholder="Enter final realized value..."
+                [ngModel]="decisionActualValue()"
+                (ngModelChange)="decisionActualValue.set($event)"
+                min="0"
+                step="0.01" />
+            </div>
+          }
+
+          <div class="form-group">
+            <label for="remarksInput">
+              Remarks
+              @if (decisionType() === 'reject') {
+                <span class="required-indicator">*</span>
+              } @else {
+                <span class="optional-indicator">(Optional)</span>
+              }
+            </label>
+            <textarea
+              id="remarksInput"
+              class="form-control"
+              rows="3"
+              [placeholder]="decisionType() === 'reject' ? 'Reason for rejection (required)...' : 'Additional approval remarks...'"
+              [ngModel]="decisionRemarks()"
+              (ngModelChange)="decisionRemarks.set($event)"></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="decisionSubmitting()"
+            (click)="closeDecisionModal()">
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [class.btn-primary]="decisionType() === 'approve'"
+            [class.btn-danger]="decisionType() === 'reject'"
+            [disabled]="decisionSubmitting()"
+            (click)="submitDecision()">
+            @if (decisionSubmitting()) {
+              Processing...
+            } @else {
+              Confirm {{ decisionType() === 'approve' ? 'Approval' : 'Rejection' }}
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 </div>

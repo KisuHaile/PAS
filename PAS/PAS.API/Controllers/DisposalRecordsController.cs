@@ -31,6 +31,7 @@ public class DisposalRecordsController : BaseApiController
         [FromQuery] string? status = null,
         [FromQuery] DateTime? fromDate = null,
         [FromQuery] DateTime? toDate = null,
+        [FromQuery] string? searchTerm = null,
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 10)
     {
@@ -40,6 +41,7 @@ public class DisposalRecordsController : BaseApiController
             Status = status,
             FromDate = fromDate,
             ToDate = toDate,
+            SearchTerm = searchTerm,
             PageNumber = pageNumber,
             PageSize = pageSize
         };

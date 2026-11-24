@@ -29,11 +29,18 @@ public class DisposalRecordDto : IMapFrom<Domain.Disposal.DisposalRecord>
             .ForMember(d => d.ItemName, opt => opt.MapFrom(s => s.Item != null ? s.Item.ItemName : string.Empty))
             .ForMember(d => d.SKU, opt => opt.MapFrom(s => s.Item != null ? s.Item.SKU : string.Empty))
             .ForMember(d => d.UnitOfMeasure, opt => opt.MapFrom(s => s.Item != null ? s.Item.UnitOfMeasure : string.Empty))
+            .ForMember(d => d.DisposedBy, opt => opt.MapFrom(s => s.DisposedById))
             .ForMember(d => d.DisposedByName, opt => opt.Ignore())
             .ForMember(d => d.Status, opt => opt.Ignore())
+            .ForMember(d => d.ApprovedById, opt => opt.MapFrom(s => s.ApprovedById))
             .ForMember(d => d.ApprovedByName, opt => opt.Ignore())
-            .ForMember(d => d.EstimatedValue, opt => opt.Ignore())
-            .ForMember(d => d.ActualValue, opt => opt.Ignore());
+            .ForMember(d => d.ApprovedDate, opt => opt.MapFrom(s => s.ApprovedDate))
+            .ForMember(d => d.ApprovalRemarks, opt => opt.MapFrom(s => s.ApprovalRemarks))
+            .ForMember(d => d.ActualValue, opt => opt.MapFrom(s => s.ActualValue ?? 0m))
+            .ForMember(d => d.EstimatedValue, opt => opt.Ignore());
+
+        profile.CreateMap<Domain.Disposal.DisposalRecord, DisposalRecordDetailDto>()
+            .IncludeBase<Domain.Disposal.DisposalRecord, DisposalRecordDto>();
     }
 }
 

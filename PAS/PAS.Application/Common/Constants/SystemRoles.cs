@@ -101,7 +101,8 @@
                         Permissions.Requisition.ApproveRequisition, Permissions.Requisition.IssueRequisition,
                         Permissions.UserManagement.ViewUsers, Permissions.UserManagement.CreateUser,
                         Permissions.UserManagement.EditUser, Permissions.UserManagement.ViewRoles,
-                        Permissions.Reports.ViewReports, Permissions.Reports.ExportReports
+                        Permissions.Reports.ViewReports, Permissions.Reports.ExportReports,
+                        Permissions.Disposal.ViewDisposals, Permissions.Disposal.CreateDisposal
                     },
 
                     [StoreManager] = new List<string>
@@ -175,7 +176,9 @@
                         Permissions.Reports.ViewReports, Permissions.Reports.ExportReports,
                         Permissions.Audit.ViewAuditTrail,
                         Permissions.Storage.ViewInventory,
-                        Permissions.Property.ViewProperties
+                        Permissions.Property.ViewProperties,
+                        Permissions.Disposal.ViewDisposals,
+                        Permissions.Disposal.ApproveDisposal
                     },
 
                     [Staff] = new List<string>
