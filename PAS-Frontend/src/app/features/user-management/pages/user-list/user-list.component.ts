@@ -188,7 +188,7 @@ export class UserListComponent implements OnInit {
   loadRoles(): void {
     this.rolesService.getRoles().subscribe({
       next: (response: any) => { if (response.success && response.data) this.roles.set(response.data); },
-      error: () => {}
+      error: () => { }
     });
   }
 
@@ -253,11 +253,48 @@ export class UserListComponent implements OnInit {
     this.editForm.set({});
   }
 
+  // Saves the edit through the real backend (PUT /api/users/{id}).
   saveEdit(): void {
     const form = this.editForm();
-    const updated = this.users().map(u => u.id === form.id ? { ...u, ...form } as User : u);
-    this.users.set(updated);
-    this.closeEditModal();
+    const original = this.selectedUser();
+    if (!form.id || !original) return;
+
+    // Sample data (backend not reachable): keep the old on-screen-only behaviour, but say so.
+    if (this.useMockData()) {
+      const updated = this.users().map(u => u.id === form.id ? { ...u, ...form } as User : u);
+      this.users.set(updated);
+      this.closeEditModal();
+      this.showNotification('error', 'Sample data only: this change was NOT saved to the database.');
+      return;
+    }
+
+    // Always send these. Other fields are sent only if the admin really changed them,
+    // so we never overwrite real data with placeholders like "N/A".
+    const payload: Record<string, unknown> = {
+      id: form.id,
+      username: form.username ?? original.username,
+      email: form.email ?? original.email,
+      isActive: (form.status ?? original.status) === 'Active'
+    };
+    if (form.name && form.name !== original.name) payload['fullName'] = form.name;
+    if (form.phone && form.phone !== original.phone) payload['phoneNumber'] = form.phone;
+    if (form.department && form.department !== original.department) payload['department'] = form.department;
+    if (form.employeeCode && form.employeeCode !== original.employeeCode && form.employeeCode !== 'N/A') {
+      payload['employeeCode'] = form.employeeCode;
+    }
+
+    this.usersService.updateUser(form.id, payload).subscribe({
+      next: (response: any) => {
+        if (response?.success === false) {
+          this.showNotification('error', response.message || 'Failed to update user.');
+          return;
+        }
+        this.closeEditModal();
+        this.loadUsers();
+        this.showNotification('success', 'User updated successfully.');
+      },
+      error: (err: any) => this.showNotification('error', this.errorText(err, 'Failed to update user.'))
+    });
   }
 
   updateEditName(e: Event): void { this.editForm.update(f => ({ ...f, name: (e.target as HTMLInputElement).value })); }
@@ -267,13 +304,32 @@ export class UserListComponent implements OnInit {
   updateEditDepartment(e: Event): void { this.editForm.update(f => ({ ...f, department: (e.target as HTMLInputElement).value })); }
   updateEditStatus(e: Event): void { this.editForm.update(f => ({ ...f, status: (e.target as HTMLSelectElement).value as 'Active' | 'Inactive' })); }
 
+  // Activate / deactivate through the real backend endpoints.
   toggleStatus(user: User): void {
-    const newStatus = user.status === 'Active' ? 'Inactive' : 'Active';
-    const msg = `Are you sure you want to ${newStatus === 'Active' ? 'activate' : 'deactivate'} ${user.name}?`;
+    const activating = user.status !== 'Active';
+    const msg = `Are you sure you want to ${activating ? 'activate' : 'deactivate'} ${user.name}?`;
     if (!confirm(msg)) return;
-    this.usersService.updateUser(Number(user.id), { username: user.username, email: user.email, isActive: newStatus === 'Active' }).subscribe({
-      next: (response: any) => { if (response.success) { this.useMockData() ? this.mockToggle(user.id, newStatus) : this.loadUsers(); } },
-      error: () => this.mockToggle(user.id, newStatus)
+
+    if (this.useMockData()) {
+      this.mockToggle(user.id, activating ? 'Active' : 'Inactive');
+      this.showNotification('error', 'Sample data only: this change was NOT saved to the database.');
+      return;
+    }
+
+    const request$ = activating
+      ? this.usersService.activate(user.id)
+      : this.usersService.deactivate(user.id);
+
+    request$.subscribe({
+      next: (response: any) => {
+        if (response?.success === false) {
+          this.showNotification('error', response.message || 'Failed to change user status.');
+          return;
+        }
+        this.loadUsers();
+        this.showNotification('success', `${user.name} was ${activating ? 'activated' : 'deactivated'}.`);
+      },
+      error: (err: any) => this.showNotification('error', this.errorText(err, 'Failed to change user status.'))
     });
   }
 
@@ -281,19 +337,34 @@ export class UserListComponent implements OnInit {
     this.users.set(this.users().map(u => u.id === id ? { ...u, status } as User : u));
   }
 
+  // Delete through the real backend (DELETE /api/users/{id}).
   deleteUser(user: User): void {
     if (!confirm(`Permanently delete ${user.name}? This cannot be undone.`)) return;
-    this.usersService.deleteUser(Number(user.id)).subscribe({
-      next: (response: any) => { if (response.success) { this.useMockData() ? this.users.set(this.users().filter(u => u.id !== user.id)) : this.loadUsers(); } },
-      error: () => this.users.set(this.users().filter(u => u.id !== user.id))
+
+    if (this.useMockData()) {
+      this.users.set(this.users().filter(u => u.id !== user.id));
+      this.showNotification('error', 'Sample data only: this user was NOT deleted from the database.');
+      return;
+    }
+
+    this.usersService.deleteUser(user.id).subscribe({
+      next: (response: any) => {
+        if (response?.success === false) {
+          this.showNotification('error', response.message || 'Failed to delete user.');
+          return;
+        }
+        this.loadUsers();
+        this.showNotification('success', `${user.name} was deleted.`);
+      },
+      error: (err: any) => this.showNotification('error', this.errorText(err, 'Failed to delete user.'))
     });
   }
 
   exportUsers(format: string): void { this.showExportDropdown.set(false); }
-  importUsers(): void {}
+  importUsers(): void { }
 
   impersonateUser(user: User): void {
-    if (confirm(`Impersonate ${user.name}? You will be logged in as this user.`)) {}
+    if (confirm(`Impersonate ${user.name}? You will be logged in as this user.`)) { }
   }
 
   confirmResetPassword(user: User): void {
@@ -314,6 +385,19 @@ export class UserListComponent implements OnInit {
     this.autoDismissNotification();
   }
 
+  // Shows the real reason the backend gave (validation errors first), or a fallback text.
+  private errorText(err: any, fallback: string): string {
+    const e = err?.error;
+    if (Array.isArray(e?.Errors) && e.Errors.length) return e.Errors.join(' ');
+    if (Array.isArray(e?.errors) && e.errors.length) return e.errors.join(' ');
+    return e?.message || e?.Message || fallback;
+  }
+
+  private showNotification(type: 'success' | 'error', message: string): void {
+    this.notification.set({ type, message });
+    this.autoDismissNotification();
+  }
+
   private autoDismissNotification(): void {
     setTimeout(() => this.notification.set(null), 4000);
   }
@@ -322,6 +406,6 @@ export class UserListComponent implements OnInit {
     this.notification.set(null);
   }
 
-  saveFilterSet(): void {}
-  pinFilter(): void {}
+  saveFilterSet(): void { }
+  pinFilter(): void { }
 }

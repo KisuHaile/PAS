@@ -51,11 +51,17 @@ export class UsersService {
   }
 
   getById(id: string | number): Observable<UserApiResponse> {
-    return this.getUser(typeof id === 'number' ? id : parseInt(id, 10) || 0);
+    return this.getUser(id);
   }
 
-  activate(id: number): Observable<UserApiResponse> {
-    return this.toggleUserStatus(id);
+  // Calls the backend endpoint POST /api/users/{id}/activate
+  activate(id: string | number): Observable<UserApiResponse> {
+    return this.http.post<UserApiResponse>(`${this.baseUrl}/${id}/activate`, {});
+  }
+
+  // Calls the backend endpoint POST /api/users/{id}/deactivate
+  deactivate(id: string | number): Observable<UserApiResponse> {
+    return this.http.post<UserApiResponse>(`${this.baseUrl}/${id}/deactivate`, {});
   }
 
   getUsers(pageNumber: number = 1, pageSize: number = 10): Observable<UserApiResponse> {
@@ -65,7 +71,7 @@ export class UsersService {
     return this.http.get<UserApiResponse>(this.baseUrl, { params });
   }
 
-  getUser(id: number): Observable<UserApiResponse> {
+  getUser(id: string | number): Observable<UserApiResponse> {
     return this.http.get<UserApiResponse>(`${this.baseUrl}/${id}`);
   }
 
@@ -73,15 +79,15 @@ export class UsersService {
     return this.http.post<UserApiResponse>(this.baseUrl, user);
   }
 
-  updateUser(id: number, user: Partial<User>): Observable<UserApiResponse> {
+  updateUser(id: string | number, user: any): Observable<UserApiResponse> {
     return this.http.put<UserApiResponse>(`${this.baseUrl}/${id}`, user);
   }
 
-  deleteUser(id: number): Observable<UserApiResponse> {
+  deleteUser(id: string | number): Observable<UserApiResponse> {
     return this.http.delete<UserApiResponse>(`${this.baseUrl}/${id}`);
   }
 
-  toggleUserStatus(id: number): Observable<UserApiResponse> {
+  toggleUserStatus(id: string | number): Observable<UserApiResponse> {
     return this.http.patch<UserApiResponse>(`${this.baseUrl}/${id}/toggle-status`, {});
   }
 
