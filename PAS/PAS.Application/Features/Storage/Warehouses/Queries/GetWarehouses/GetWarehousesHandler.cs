@@ -47,11 +47,26 @@ public class GetWarehousesQueryHandler : IRequestHandler<GetWarehousesQuery, Res
             LocationCode = w.LocationCode,
             City = w.City ?? string.Empty,
             IsActive = w.IsActive,
-            ShelfCount = _context.ShelfLocations.Count(s => s.WarehouseId == w.Id && !s.IsDeleted),
-            ItemCount = _context.ShelfLocations
+            ShelfCount = _context.ShelfLocations
+                .Count(s => s.WarehouseId == w.Id && !s.IsDeleted),
+
+            ItemCount = _context.InventoryStocks
+                .Where(i => i.ShelfLocation != null && i.ShelfLocation.WarehouseId == w.Id && !i.IsDeleted)
+                .Select(i => i.ItemId)
+                .Distinct()
+                .Count(),
+
+            TotalQuantity = _context.InventoryStocks
+                .Where(i => i.ShelfLocation != null && i.ShelfLocation.WarehouseId == w.Id && !i.IsDeleted)
+                .Sum(i => (int?)i.CurrentQuantity) ?? 0,
+
+            TotalStockValue = _context.InventoryStocks
+                .Where(i => i.ShelfLocation != null && i.ShelfLocation.WarehouseId == w.Id && !i.IsDeleted)
+                .Sum(i => (decimal?)(i.CurrentQuantity * (i.Item != null ? i.Item.UnitPrice : 0))) ?? 0m,
+
+            Capacity = _context.ShelfLocations
                 .Where(s => s.WarehouseId == w.Id && !s.IsDeleted)
-                .SelectMany(s => s.InventoryStocks.Where(i => !i.IsDeleted))
-                .Count()
+                .Sum(s => (int?)s.Capacity) ?? 0
         });
 
         var paginatedWarehouses = await projectedQuery
