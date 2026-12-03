@@ -14,6 +14,7 @@ global using Application.Common.Exceptions;
 global using Application.Events;
 
 global using Domain.Common;
+global using Domain.Compliance;
 global using Domain.Catalog;
 global using Domain.Storage;
 global using Domain.Users;

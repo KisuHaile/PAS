@@ -6,6 +6,7 @@ using Domain.Users;
 using Domain.Storage;
 using Domain.PropertyManagement;
 using Domain.Common;
+using Domain.Compliance;
 using Domain.Receiving;
 using Domain.Requisition;
 using Domain.Disposal;
@@ -43,6 +44,7 @@ namespace Application.Common.Interfaces
         DbSet<Approver> Approvers { get; }
         DbSet<ApprovalStatus> ApprovalStatuses { get; }
         DbSet<AuditTrail> AuditTrails { get; }
+        DbSet<ComplianceAudit> ComplianceAudits { get; }
         DbSet<DocumentAttachment> DocumentAttachments { get; }
         DbSet<Notification> Notifications { get; }
 

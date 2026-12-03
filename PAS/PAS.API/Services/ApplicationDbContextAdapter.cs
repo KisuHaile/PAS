@@ -1,6 +1,7 @@
 using Application.Common.Interfaces;
 using Domain.Catalog;
 using Domain.Common;
+using Domain.Compliance;
 using Domain.Disposal;
 using Domain.PropertyManagement;
 using Domain.Receiving;
@@ -50,6 +51,7 @@ public class ApplicationDbContextAdapter : IApplicationDbContext
     public DbSet<Approver> Approvers => _db.Set<Approver>();
     public DbSet<ApprovalStatus> ApprovalStatuses => _db.Set<ApprovalStatus>();
     public DbSet<AuditTrail> AuditTrails => _db.Set<AuditTrail>();
+    public DbSet<ComplianceAudit> ComplianceAudits => _db.Set<ComplianceAudit>();
     public DbSet<DocumentAttachment> DocumentAttachments => _db.Set<DocumentAttachment>();
     public DbSet<Notification> Notifications => _db.Set<Notification>();
 

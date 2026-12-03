@@ -1,5 +1,6 @@
 ﻿using Domain.Catalog;
 using Domain.Common;
+using Domain.Compliance;
 using Domain.Disposal;
 using Domain.PropertyManagement;
 using Domain.Receiving;
@@ -55,6 +56,7 @@ namespace Persistence.Context
 
         // Common
         public DbSet<AuditTrail> AuditTrails { get; set; }
+        public DbSet<ComplianceAudit> ComplianceAudits { get; set; }
         public DbSet<DocumentAttachment> DocumentAttachments { get; set; }
         public DbSet<Notification> Notifications { get; set; }
 
