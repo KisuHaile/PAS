@@ -22,20 +22,18 @@
     <section class="search-row glass-effect" aria-label="Category search and filters">
       <label class="search-field">
         <i class="bi bi-search"></i>
-        <input
-          type="search"
-          [value]="searchTerm()"
-          (input)="setSearchTerm($any($event.target).value)"
-          placeholder="Search categories by name or description..."
-          aria-label="Search categories"
-        />
+        <input type="search"
+               [value]="searchTerm()"
+               (input)="setSearchTerm($any($event.target).value)"
+               placeholder="Search categories by name or description..."
+               aria-label="Search categories" />
       </label>
 
       <div class="compact-selectors">
         <span class="meta-chip">Parent</span>
         <select [value]="selectedParentFilter()" (change)="setParentFilter($any($event.target).value)">
           @for (filter of parentFilters(); track filter.value) {
-            <option [value]="filter.value">{{ filter.label }}</option>
+          <option [value]="filter.value">{{ filter.label }}</option>
           }
         </select>
       </div>
@@ -58,65 +56,69 @@
       </div>
     </section>
 
-    @if (currentView() === 'create') {
-      <section class="create-panel glass-effect animate-slide-down" aria-label="Create category panel">
-        <div class="create-panel__header">
-          <div>
-            <p class="section-label">Hierarchy Management</p>
-            <h2>Create New Category</h2>
-          </div>
-          <button type="button" class="close-btn" (click)="setView('list')">✕</button>
-        </div>
 
-        <form class="create-form" [formGroup]="categoryForm" (ngSubmit)="saveCategory()" novalidate>
-          <div class="form-grid">
-            <label>
-              <span>Category Name</span>
-              <input type="text" formControlName="name" placeholder="e.g. IT Equipment" />
-            </label>
-
-            <label>
-              <span>Description</span>
-              <input type="text" formControlName="description" placeholder="e.g. Laptops, servers, and peripherals" />
-            </label>
-
-            <label>
-              <span>Parent Category</span>
-              <select formControlName="parentCategoryId">
-                <option value="">Root (No Parent)</option>
-                @for (cat of categories(); track cat.id) {
-                  <option [value]="cat.id">{{ cat.name }}</option>
-                }
-              </select>
-            </label>
-          </div>
-
-          <div class="create-actions">
-            <button type="button" class="secondary-pill" (click)="setView('list')">Cancel</button>
-            <button type="submit" class="primary-pill" [disabled]="categoryForm.invalid">Save Category</button>
-          </div>
-        </form>
-      </section>
-    }
 
     <section class="summary-grid" aria-label="Category metrics">
       @for (card of quickStats(); track card.label) {
-        <article class="summary-card glass-effect">
-          <div class="summary-card__header">
-            <span>{{ card.label }}</span>
-            <strong>{{ card.value }}</strong>
-            <small>Live catalog data</small>
-          </div>
-          <div class="sparkline" aria-hidden="true">
-            <span style="height: 42%"></span>
-            <span style="height: 66%"></span>
-            <span style="height: 58%"></span>
-            <span style="height: 78%"></span>
-            <span style="height: 61%"></span>
-          </div>
-        </article>
+      <article class="summary-card glass-effect">
+        <div class="summary-card__header">
+          <span>{{ card.label }}</span>
+          <strong>{{ card.value }}</strong>
+          <small>Live catalog data</small>
+        </div>
+        <div class="sparkline" aria-hidden="true">
+          <span style="height: 42%"></span>
+          <span style="height: 66%"></span>
+          <span style="height: 58%"></span>
+          <span style="height: 78%"></span>
+          <span style="height: 61%"></span>
+        </div>
+      </article>
       }
     </section>
+
+    @if (currentView() === 'create') {
+    <section class="create-panel glass-effect animate-slide-down" aria-label="Create category panel">
+      <div class="create-panel__header">
+        <div>
+          <p class="section-label">Hierarchy Management</p>
+          <h2>{{ isEditing() ? 'Edit Category' : 'Create New Category' }}</h2>
+        </div>
+        <button type="button" class="close-btn" (click)="setView('list'); isEditing.set(false)">✕</button>
+      </div>
+
+      <form class="create-form" [formGroup]="categoryForm" (ngSubmit)="saveCategory()" novalidate>
+        <div class="form-grid">
+          <label>
+            <span>Category Name</span>
+            <input type="text" formControlName="name" placeholder="e.g. IT Equipment" />
+          </label>
+
+          <label>
+            <span>Description</span>
+            <input type="text" formControlName="description" placeholder="e.g. Laptops, servers, and peripherals" />
+          </label>
+
+          <label>
+            <span>Parent Category</span>
+            <select formControlName="parentCategoryId">
+              <option value="">Root (No Parent)</option>
+              @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+              }
+            </select>
+          </label>
+        </div>
+
+        <div class="create-actions">
+          <button type="button" class="secondary-pill" (click)="setView('list'); isEditing.set(false)">Cancel</button>
+          <button type="submit" class="primary-pill" [disabled]="categoryForm.invalid">
+            {{ isEditing() ? 'Update Category' : 'Save Category' }}
+          </button>
+        </div>
+      </form>
+    </section>
+    }
 
     <section class="table-shell glass-effect">
       <div class="table-toolbar">
@@ -124,7 +126,7 @@
           <p class="section-label">Inventory Classification</p>
           <h2>{{ categories().length }} Catalog Nodes</h2>
         </div>
-        
+
         <div class="toolbar-actions">
           <a class="ghost-btn-link" routerLink="/catalog/items">
             <i class="bi bi-box-seam"></i> Go to Items
@@ -134,62 +136,64 @@
 
       <div class="table-card">
         @if (isLoading()) {
-          <div class="loading-state">
-            <div class="spinner"></div>
-            <p>Syncing categories...</p>
-          </div>
+        <div class="loading-state">
+          <div class="spinner"></div>
+          <p>Syncing categories...</p>
+        </div>
         } @else {
-          @switch (currentView()) {
-            @case ('list') {
-              <table class="premium-table">
-                <thead>
-                  <tr>
-                    <th>Category Name</th>
-                    <th>Description</th>
-                    <th>Parent Node</th>
-                    <th>Sub-nodes</th>
-                    <th>Linked Items</th>
-                    <th class="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (category of categories(); track category.id) {
-                    <tr>
-                      <td>
-                        <div class="category-info">
-                          <div class="category-icon">{{ (category.name || '?').charAt(0) }}</div>
-                          <div class="category-text">
-                            <span class="name">{{ category.name }}</span>
-                            <span class="id">UID: {{ ('' + category.id).split('-').pop() }}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>{{ category.description }}</td>
-                      <td>
-                        <span class="parent-tag" [class.root]="!category.parentCategoryName">
-                          {{ category.parentCategoryName || 'Root' }}
-                        </span>
-                      </td>
-                      <td>{{ category.subCategoriesCount || 0 }}</td>
-                      <td>{{ category.itemsCount || 0 }}</td>
-                      <td class="text-right">
-                        <div class="row-actions">
-                          <button class="icon-btn" (click)="removeCategory(category.id)"><i class="bi bi-trash"></i></button>
-                          <button class="icon-btn"><i class="bi bi-pencil"></i></button>
-                        </div>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+        @switch (currentView()) {
+        @case ('list') {
+        <table class="premium-table">
+          <thead>
+            <tr>
+              <th>Category Name</th>
+              <th>Description</th>
+              <th>Parent Node</th>
+              <th>Sub-nodes</th>
+              <th>Linked Items</th>
+              <th class="text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (category of categories(); track category.id) {
+            <tr>
+              <td>
+                <div class="category-info">
+                  <div class="category-icon">{{ (category.name || '?').charAt(0) }}</div>
+                  <div class="category-text">
+                    <span class="name">{{ category.name }}</span>
+                    <span class="id">UID: {{ ('' + category.id).split('-').pop() }}</span>
+                  </div>
+                </div>
+              </td>
+              <td>{{ category.description }}</td>
+              <td>
+                <span class="parent-tag" [class.root]="!category.parentCategoryName">
+                  {{ category.parentCategoryName || 'Root' }}
+                </span>
+              </td>
+              <td>{{ category.subCategoriesCount || 0 }}</td>
+              <td>{{ category.itemsCount || 0 }}</td>
+              <td class="text-right">
+                <div class="row-actions">
+                  <button class="icon-btn" (click)="removeCategory(category.id)"><i class="bi bi-trash"></i></button>
+                  <button class="icon-btn" title="Edit Category" (click)="editCategory(category)">
+                    <i class="bi bi-pencil"></i>
+                  </button>
+                </div>
+              </td>
+            </tr>
             }
-            @case ('tree') {
-              <div class="tree-placeholder">
-                <i class="bi bi-diagram-3"></i>
-                <p>Tree visualization is being optimized for large datasets.</p>
-              </div>
-            }
-          }
+          </tbody>
+        </table>
+        }
+        @case ('tree') {
+        <div class="tree-placeholder">
+          <i class="bi bi-diagram-3"></i>
+          <p>Tree visualization is being optimized for large datasets.</p>
+        </div>
+        }
+        }
         }
       </div>
     </section>

@@ -3,8 +3,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { timeout, catchError } from 'rxjs/operators';
 import { of } from 'rxjs';
+import { CategoriesService } from '../../../../core/services/categories.service';
 import { ItemMasterService, ItemMasterPaginatedResponse } from '../../../../core/services/item-master.service';
 import { InventoryService } from '../../../../core/services/inventory.service';
+import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
+import { ShelvesService, ShelfLocationDto } from '../../../../core/services/shelves.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -77,8 +80,7 @@ export class ItemCatalogComponent {
   toast = signal<Toast>({ message: '', type: 'info', visible: false });
   private toastTimer: any = null;
   isLoading = signal(false);
-
-  items = signal<Item[]>(this.mockItems());
+  items = signal<Item[]>([]);
 
   showItemModal = signal(false);
   showAddForm = signal(false);
@@ -152,22 +154,38 @@ export class ItemCatalogComponent {
     return items;
   });
 
-  stockLocations = signal<StockLocation[]>([
-    { warehouse: 'Warehouse A', shelfLocation: 'A-01-R-03-S-03', quantity: 35, reserved: 3, available: 32 },
-    { warehouse: 'Warehouse B', shelfLocation: 'B-02-R-01-S-02', quantity: 10, reserved: 2, available: 8 }
-  ]);
+    stockLocations = signal<StockLocation[]>([]);
+  recentMovements = signal<Movement[]>([]);
 
-  recentMovements = signal<Movement[]>([
-    { date: 'Dec 15, 2024', type: 'Receiving', quantity: 10, reference: 'GRN-2024-045', user: 'John Doe', balance: 45 },
-    { date: 'Dec 14, 2024', type: 'Issue', quantity: -3, reference: 'SIV-2024-012', user: 'Sarah Smith', balance: 35 },
-    { date: 'Dec 10, 2024', type: 'Transfer', quantity: 5, reference: 'TRF-2024-008', user: 'Mike Wilson', balance: 38 }
-  ]);
-
-  newItem = signal<Partial<Item & { isActive?: boolean }>>({ sku: '', name: '', category: '', uom: 'PCS', minStock: 0, currentStock: 0, price: 0, isActive: true });
+  newItem = signal<Partial<Item & { isActive?: boolean; warehouseId?: string; shelfId?: string }>>({
+    sku: '',
+    name: '',
+    category: '',
+    uom: 'PCS',
+    minStock: 0,
+    currentStock: 0,
+    price: 0,
+    isActive: true,
+    warehouseId: '',
+    shelfId: '',
+  });
 
   private readonly itemService = inject(ItemMasterService);
   private readonly inventoryService = inject(InventoryService);
+  private readonly categoriesService = inject(CategoriesService);
+  private readonly warehousesService = inject(WarehousesService);
+  private readonly shelvesService = inject(ShelvesService);
 
+  categoriesList = signal<{ id: string; name: string }[]>([]);
+  warehousesList = signal<WarehouseDto[]>([]);
+  shelvesList = signal<ShelfLocationDto[]>([]);
+  filteredShelves = computed(() => {
+    const whId = this.newItem().warehouseId;
+    if (!whId) return [];
+    return this.shelvesList().filter(
+      (s) => String(s.warehouseId) === String(whId) && s.isActive !== false
+    );
+  });
   bulkEditDraft = signal<{ category?: string; uom?: string; minStock?: number }>({ category: undefined, uom: undefined, minStock: undefined });
   bulkAdjustDraft = signal<{ adjustmentType?: 'increase'|'decrease'|'set'; quantity?: number; reason?: string }>({ adjustmentType: 'increase', quantity: 0, reason: '' });
 
@@ -232,7 +250,44 @@ export class ItemCatalogComponent {
   }
 
   constructor() {
+    this.loadCategories();
+    this.loadWarehouses();
+    this.loadShelves();
     this.loadItems();
+  }
+
+  loadWarehouses(): void {
+    this.warehousesService.getAll({ isActive: true }).subscribe({
+      next: (res) => {
+        if (res?.success !== false && Array.isArray(res?.data)) {
+          this.warehousesList.set(res.data.filter((w) => w.isActive !== false));
+        }
+      },
+    });
+  }
+
+  loadShelves(): void {
+    this.shelvesService.getAll({ isActive: true, pageSize: 500 }).subscribe({
+      next: (res) => {
+        if (res?.success !== false && Array.isArray(res?.data)) {
+          this.shelvesList.set(res.data);
+        }
+      },
+    });
+  }
+
+  loadCategories(): void {
+    this.categoriesService.getAll().subscribe({
+      next: (res: any) => {
+        const data = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+        if (data?.length) {
+          this.categoriesList.set(data.map((c: any) => ({
+            id: String(c.id),
+            name: c.name || c.categoryName
+          })));
+        }
+      }
+    });
   }
 
   loadItems(page = 1, pageSize = 50): void {
@@ -241,39 +296,25 @@ export class ItemCatalogComponent {
         if (res?.success && res.data) {
           const paginated = res.data as ItemMasterPaginatedResponse;
           const dt = paginated.items || [];
-          const mapped = dt.map(i => ({
-            id: String(i.id),
-            sku: i.sku,
-            name: i.itemName,
-            category: i.categoryName || 'Uncategorized',
-            uom: i.unitOfMeasure || 'PCS',
-            minStock: i.minStockLevel ?? 0,
-            currentStock: i.currentStock ?? (i.stockQuantity ?? 0),
-            status: (i.isActive ? ((i.currentStock ?? (i.stockQuantity ?? 0)) === 0 ? 'Out of Stock' : ((i.isLowStock || (i.currentStock ?? 0) <= (i.minStockLevel ?? 0)) ? 'Low Stock' : 'Active')) : 'Out of Stock') as any,
-            price: 0
-          } as unknown as Item));
+          const mapped = dt.map(i => {
+            const curStock = Number(i.currentStock ?? (i as any).stockQuantity ?? 0);
+            const minStk = Number(i.minStockLevel ?? 0);
+            return {
+              id: String(i.id),
+              sku: i.sku,
+              name: i.itemName,
+              category: i.categoryName || 'Uncategorized',
+              uom: i.unitOfMeasure || 'PCS',
+              minStock: minStk,
+              currentStock: curStock,
+              status: this.computeStatus(curStock, minStk),
+              price: Number((i as any).unitPrice ?? (i as any).price ?? 0)
+            } as unknown as Item;
+          });
           this.items.set(mapped);
         }
       },
-      error: () => { this.items.set(this.mockItems()); }
     });
-  }
-
-  private mockItems(): Item[] {
-    return [
-      { id: '1', sku: 'LAP-001', name: 'Dell XPS Laptop', category: 'Electronics', uom: 'PCS', minStock: 10, currentStock: 45, status: 'Active', price: 2499 },
-      { id: '2', sku: 'MON-002', name: 'HP 27" Monitor', category: 'Electronics', uom: 'PCS', minStock: 15, currentStock: 67, status: 'Active', price: 350 },
-      { id: '3', sku: 'CHR-003', name: 'Office Chair', category: 'Furniture', uom: 'PCS', minStock: 50, currentStock: 23, status: 'Low Stock', price: 450 },
-      { id: '4', sku: 'CAB-004', name: 'USB Cables', category: 'Accessories', uom: 'PCS', minStock: 50, currentStock: 5, status: 'Out of Stock', price: 5 },
-      { id: '5', sku: 'PAP-005', name: 'A4 Paper', category: 'Stationery', uom: 'BOX', minStock: 100, currentStock: 120, status: 'Active', price: 25 },
-      { id: '6', sku: 'TON-006', name: 'Toner Cartridge', category: 'Supplies', uom: 'PCS', minStock: 20, currentStock: 8, status: 'Low Stock', price: 75 },
-      { id: '7', sku: 'SER-007', name: 'Server Rack', category: 'IT Equipment', uom: 'PCS', minStock: 5, currentStock: 8, status: 'Active', price: 2800 },
-      { id: '8', sku: 'SWI-008', name: 'Cisco Switch', category: 'Networking', uom: 'PCS', minStock: 10, currentStock: 12, status: 'Active', price: 1200 },
-      { id: '9', sku: 'DSK-009', name: 'Standing Desk', category: 'Furniture', uom: 'PCS', minStock: 10, currentStock: 15, status: 'Active', price: 1200 },
-      { id: '10', sku: 'PEN-010', name: 'Ballpoint Pens (Box)', category: 'Stationery', uom: 'BOX', minStock: 200, currentStock: 350, status: 'Active', price: 12 },
-      { id: '11', sku: 'MON-011', name: 'Dell 24" Monitor', category: 'Electronics', uom: 'PCS', minStock: 15, currentStock: 3, status: 'Low Stock', price: 280 },
-      { id: '12', sku: 'KEY-012', name: 'Mechanical Keyboard', category: 'Accessories', uom: 'PCS', minStock: 20, currentStock: 0, status: 'Out of Stock', price: 150 },
-    ];
   }
 
   showToast(message: string, type: 'success' | 'error' | 'info' = 'success'): void {
@@ -355,7 +396,7 @@ export class ItemCatalogComponent {
       if (draft.uom !== undefined) payload.unitOfMeasure = draft.uom;
       if (draft.minStock !== undefined) payload.minStockLevel = draft.minStock;
       if (Object.keys(payload).length === 0) { remaining -= 1; if (remaining === 0) this.loadItems(); return; }
-      this.itemService.updateItemMaster(Number(item.id!), payload).subscribe({
+      this.itemService.updateItemMaster(item.id, payload).subscribe({
         next: () => { remaining -= 1; if (remaining === 0) { this.showBulkImportModal.set(false); this.selectedIds.set([]); this.loadItems(); this.showToast(`${selected.length} items updated`); } },
         error: () => { remaining -= 1; if (remaining === 0) { this.showBulkImportModal.set(false); this.selectedIds.set([]); this.loadItems(); } }
       });
@@ -406,7 +447,41 @@ export class ItemCatalogComponent {
   openItemModal(item: Item): void {
     this.selectedItem.set(item);
     this.detailTab.set('info');
+    this.stockLocations.set([]);
+    this.recentMovements.set([]);
     this.showItemModal.set(true);
+
+    if (item.id) {
+      this.itemService.getItemMaster(item.id).subscribe({
+        next: (res: any) => {
+          const detail = res?.data;
+          if (detail) {
+         
+            if (Array.isArray(detail.stockLocations)) {
+              this.stockLocations.set(detail.stockLocations.map((s: any) => ({
+                warehouse: s.warehouseName || 'Warehouse',
+                shelfLocation: s.shelfLocation || 'Default Shelf',
+                quantity: s.currentQuantity ?? 0,
+                reserved: s.reservedQuantity ?? 0,
+                available: s.availableQuantity ?? (s.currentQuantity ?? 0)
+              })));
+            }
+
+         
+            if (Array.isArray(detail.recentMovements)) {
+              this.recentMovements.set(detail.recentMovements.map((m: any) => ({
+                date: m.date ? new Date(m.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'N/A',
+                type: m.transactionType || 'Adjustment',
+                quantity: m.quantityChange ?? 0,
+                reference: m.reference || m.shelfLocation || 'N/A',
+                user: 'System',
+                balance: m.quantityChange ?? 0
+              })));
+            }
+          }
+        }
+      });
+    }
   }
 
   closeItemModal(): void {
@@ -416,7 +491,18 @@ export class ItemCatalogComponent {
 
   openAddForm(): void {
     this.isEditing.set(false);
-    this.newItem.set({ sku: '', name: '', category: '', uom: 'PCS', minStock: 0, currentStock: 0, price: 0, isActive: true });
+    this.newItem.set({
+      sku: '',
+      name: '',
+      category: '',
+      uom: 'PCS',
+      minStock: 0,
+      currentStock: 0,
+      price: 0,
+      isActive: true,
+      warehouseId: '',
+      shelfId: '',
+    });
     this.showAddForm.set(true);
   }
 
@@ -430,7 +516,17 @@ export class ItemCatalogComponent {
 
   editItem(item: Item): void {
     this.isEditing.set(true);
-    this.newItem.set({ sku: item.sku, name: item.name, category: item.category, uom: item.uom, minStock: item.minStock, currentStock: item.currentStock, price: item.price, isActive: item.status !== 'Out of Stock' });
+    const catObj = this.categoriesList().find(c => c.name === item.category || c.id === item.category);
+    this.newItem.set({
+      sku: item.sku,
+      name: item.name,
+      category: catObj ? catObj.id : (this.categoriesList()[0]?.id || ''),
+      uom: item.uom,
+      minStock: item.minStock,
+      currentStock: item.currentStock,
+      price: item.price,
+      isActive: item.status !== 'Out of Stock'
+    });
     this.selectedItem.set(item);
     this.showAddForm.set(true);
   }
@@ -469,39 +565,162 @@ export class ItemCatalogComponent {
 
   createItem(): void {
     const draft = this.newItem();
-    if (!draft || !draft.sku || !draft.name) return;
+    if (!draft || !draft.sku || !draft.name) {
+      this.showToast('SKU and Item Name are required.', 'error');
+      return;
+    }
+
+    const initialStock = Number(draft.currentStock ?? 0);
+    if (initialStock > 0 && (!draft.warehouseId || !draft.shelfId)) {
+      this.showToast('Please select a Warehouse and Shelf Location for the initial stock.', 'error');
+      return;
+    }
+
+    const selectedCat = this.categoriesList().find(c => c.id === draft.category || c.name === draft.category)
+      || this.categoriesList()[0];
+
     this.isLoading.set(true);
-    this.addToLocal(draft);
-    this.cancelAddForm();
-    this.newItem.set({ sku: '', name: '', category: '', uom: 'PCS', minStock: 0, currentStock: 0, price: 0, isActive: true });
-    this.showToast('Item created successfully');
-    const payload: any = { sku: draft.sku, itemName: draft.name, categoryName: draft.category, unitOfMeasure: draft.uom, minStockLevel: draft.minStock, stockQuantity: draft.currentStock, isActive: draft.isActive ?? true };
-    this.itemService.createItemMaster(payload).pipe(timeout(5000), catchError(() => of(null))).subscribe({
-      next: (res) => { this.isLoading.set(false); if (res) this.loadItems(); },
-      error: () => { this.isLoading.set(false); }
+
+    const payload: any = {
+      sku: draft.sku.trim(),
+      itemName: draft.name.trim(),
+      categoryId: selectedCat?.id,
+      categoryName: selectedCat?.name || draft.category,
+      unitOfMeasure: draft.uom || 'PCS',
+      minStockLevel: draft.minStock ?? 0,
+      initialStock,
+      currentStock: initialStock,
+      warehouseId: draft.warehouseId || undefined,
+      shelfId: draft.shelfId || undefined,
+      unitPrice: draft.price ?? 0,
+      status: (draft.isActive ?? true) ? 'Active' : 'Inactive'
+    };
+
+    this.itemService.createItemMaster(payload).subscribe({
+      next: (res: any) => {
+        this.isLoading.set(false);
+        if (res?.success) {
+          this.cancelAddForm();
+          this.newItem.set({
+            sku: '',
+            name: '',
+            category: '',
+            uom: 'PCS',
+            minStock: 0,
+            currentStock: 0,
+            price: 0,
+            isActive: true,
+            warehouseId: '',
+            shelfId: '',
+          });
+          this.showToast('Item created and saved successfully');
+          this.loadItems();
+        } else {
+          this.showToast(res?.message || 'Failed to save item to database.', 'error');
+        }
+      },
+      error: (err) => {
+        this.isLoading.set(false);
+        const errorMsg = err?.error?.errors?.[0] || err?.error?.message || 'Database error: Failed to save item.';
+        this.showToast(errorMsg, 'error');
+      }
     });
   }
 
   updateItem(): void {
     const draft = this.newItem();
     const id = this.selectedItem()?.id;
-    if (!id || !draft) return;
+    if (!id || !draft || !draft.sku || !draft.name) {
+      this.showToast('SKU and Item Name are required.', 'error');
+      return;
+    }
+
+    const selectedCat = this.categoriesList().find(c => c.id === draft.category || c.name === draft.category)
+      || this.categoriesList()[0];
+
+    const targetStock = draft.currentStock !== undefined ? Number(draft.currentStock) : undefined;
+    const oldStock = Number(this.selectedItem()?.currentStock ?? 0);
+    const stockNeedsAdjustment = targetStock !== undefined && !isNaN(targetStock) && targetStock !== oldStock;
+
+    const payload: any = {
+      id: id,
+      sku: (draft.sku || '').trim(),
+      itemName: (draft.name || '').trim(),
+      categoryId: selectedCat?.id,
+      unitOfMeasure: draft.uom || 'PCS',
+      minStockLevel: Number(draft.minStock) || 0,
+      unitPrice: Number(draft.price) || 0,
+      status: (draft.isActive ?? true) ? 'Active' : 'Inactive',
+      requiresInspection: false
+    };
+
     this.isLoading.set(true);
-    this.updateLocal(id, draft);
-    this.cancelAddForm();
-    this.isEditing.set(false);
-    this.showToast('Item updated');
-    const payload: any = { sku: draft.sku, itemName: draft.name, categoryName: draft.category, unitOfMeasure: draft.uom, minStockLevel: draft.minStock, stockQuantity: draft.currentStock, isActive: draft.isActive ?? true };
-    this.itemService.updateItemMaster(Number(id), payload).pipe(timeout(5000), catchError(() => of(null))).subscribe({
-      next: (res) => { this.isLoading.set(false); if (res) this.loadItems(); },
-      error: () => { this.isLoading.set(false); }
+    this.updateLocal(id, { ...draft, category: selectedCat?.name || draft.category });
+
+    this.itemService.updateItemMaster(id, payload).subscribe({
+      next: (res: any) => {
+        if (res?.success !== false) {
+          if (stockNeedsAdjustment) {
+            this.inventoryService.adjustStock({
+              itemId: id,
+              shelfId: '',
+              adjustmentType: 'set',
+              quantity: targetStock!,
+              reason: 'Updated via Edit Item'
+            }).subscribe({
+              next: () => {
+                this.isLoading.set(false);
+                this.cancelAddForm();
+                this.isEditing.set(false);
+                this.showToast('Item updated successfully');
+                this.loadItems();
+              },
+              error: () => {
+                this.isLoading.set(false);
+                this.cancelAddForm();
+                this.isEditing.set(false);
+                this.showToast('Item details saved, but stock level adjustment failed.', 'error');
+                this.loadItems();
+              }
+            });
+          } else {
+            this.isLoading.set(false);
+            this.cancelAddForm();
+            this.isEditing.set(false);
+            this.showToast('Item updated successfully');
+            this.loadItems();
+          }
+        } else {
+          this.isLoading.set(false);
+          this.showToast(res?.message || 'Failed to update item in database.', 'error');
+        }
+      },
+      error: (err: any) => {
+        this.isLoading.set(false);
+        const errMsg = err?.error?.message || err?.message || 'Failed to update item. Check server logs.';
+        this.showToast(errMsg, 'error');
+      }
     });
   }
 
   setNewItemField(field: string, value: any): void {
     const numFields = ['minStock', 'currentStock', 'price'];
     const v = numFields.includes(field) ? Number(value) : value;
+    if (field === 'warehouseId') {
+      this.newItem.update(n => ({ ...(n as any), warehouseId: v, shelfId: '' }));
+      return;
+    }
     this.newItem.update(n => ({ ...(n as any), [field]: v }));
+  }
+
+  getShelfLabel(shelf: ShelfLocationDto | any): string {
+    return (
+      shelf.fullAddress ||
+      shelf.shelfCode ||
+      [shelf.aisle, shelf.rack, shelf.shelfNumber].filter(Boolean).join('-') ||
+      shelf.shelfName ||
+      shelf.id
+    );
   }
 
   adjustStock(item: Item): void {
@@ -517,11 +736,53 @@ export class ItemCatalogComponent {
       return;
     }
     const d = this.adjustDraft();
-    if (!d.itemId || !d.adjustmentType || !d.quantity) return;
+    if (!d.itemId || !d.adjustmentType || d.quantity === undefined || d.quantity === null || (d.adjustmentType !== 'set' && d.quantity <= 0)) {
+      this.showToast('Please enter a valid quantity greater than 0.', 'error');
+      return;
+    }
+
     const req = { itemId: d.itemId, shelfId: '', adjustmentType: d.adjustmentType, quantity: d.quantity, reason: d.reason ?? '' };
     this.inventoryService.adjustStock(req).subscribe({
-      next: () => { this.showAdjustModal.set(false); this.loadItems(); this.showToast('Stock adjusted'); },
-      error: () => { this.showAdjustModal.set(false); }
+      next: () => {
+        this.showAdjustModal.set(false);
+
+        const currentItem = this.items().find(i => i.id === d.itemId) || this.selectedItem();
+        const currentQty = currentItem?.currentStock ?? 0;
+        let newQty = currentQty;
+        if (d.adjustmentType === 'increase') newQty += (d.quantity ?? 0);
+        else if (d.adjustmentType === 'decrease') newQty = Math.max(0, currentQty - (d.quantity ?? 0));
+        else if (d.adjustmentType === 'set') newQty = Math.max(0, d.quantity ?? 0);
+
+       const targetId = String(d.itemId).toLowerCase();
+        this.items.update(list => list.map(i => {
+          if (String(i.id).toLowerCase() === targetId) {
+            const minStock = i.minStock ?? 0;
+            return {
+              ...i,
+              currentStock: newQty,
+              status: this.computeStatus(newQty, minStock)
+            };
+          }
+          return i;
+        }));
+
+        if (this.selectedItem() && String(this.selectedItem()!.id).toLowerCase() === targetId) {
+          const cur = this.selectedItem()!;
+          this.selectedItem.set({
+            ...cur,
+            currentStock: newQty,
+            status: this.computeStatus(newQty, cur.minStock ?? 0)
+          });
+        }
+
+        this.showToast('Stock adjusted successfully');
+        this.loadItems();
+      },
+      error: (err: any) => {
+        this.showAdjustModal.set(false);
+        const errMsg = err?.error?.message || err?.message || 'Failed to adjust stock on server. Check backend console.';
+        this.showToast(errMsg, 'error');
+      }
     });
   }
 

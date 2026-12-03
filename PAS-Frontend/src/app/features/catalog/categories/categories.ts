@@ -28,9 +28,12 @@ export class Categories {
   protected readonly isLoading = signal(false);
   protected readonly currentView = signal('list');
 
+  protected readonly isEditing = signal(false);
+  protected readonly editingCategoryId = signal<any>(null);
+
   protected readonly categoryForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.minLength(2)]],
-    description: ['', [Validators.required, Validators.minLength(4)]],
+    description: [''],
     parentCategoryId: [''],
   });
 
@@ -102,27 +105,69 @@ export class Categories {
   }
 
   protected openCreatePanel(): void {
+    this.isEditing.set(false);
+    this.editingCategoryId.set(null);
+    this.categoryForm.reset({ name: '', description: '', parentCategoryId: '' });
     this.currentView.set('create');
+    setTimeout(() => {
+      document.getElementById('category-form-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  }
+
+  protected editCategory(category: any): void {
+    this.isEditing.set(true);
+    this.editingCategoryId.set(category.id);
+    this.categoryForm.patchValue({
+      name: category.name || '',
+      description: category.description || '',
+      parentCategoryId: category.parentCategoryId ? String(category.parentCategoryId) : ''
+    });
+    this.currentView.set('create');
+    setTimeout(() => {
+      document.getElementById('category-form-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
   }
 
   protected saveCategory(): void {
-    if (this.categoryForm.invalid) return;
+    if (this.categoryForm.invalid) {
+      this.categoryForm.markAllAsTouched();
+      return;
+    }
 
     this.isLoading.set(true);
-    const payload = this.categoryForm.getRawValue();
-    this.categoryApi.create(payload).subscribe({
-      next: (res) => {
-        if (res.success) {
+    const formValue = this.categoryForm.getRawValue();
+
+    const payload: any = {
+      name: formValue.name.trim(),
+      description: formValue.description?.trim() || '',
+      parentCategoryId: formValue.parentCategoryId && formValue.parentCategoryId !== '' ? formValue.parentCategoryId : null
+    };
+
+    const request$ = this.isEditing() && this.editingCategoryId()
+      ? this.categoryApi.update({ id: this.editingCategoryId(), ...payload })
+      : this.categoryApi.create(payload);
+
+    request$.subscribe({
+      next: (res: any) => {
+        if (res?.success !== false) {
           this.categoryForm.reset();
+          this.isEditing.set(false);
+          this.editingCategoryId.set(null);
           this.currentView.set('list');
+        } else {
+          alert('Failed to save category: ' + res?.message);
         }
         this.isLoading.set(false);
       },
-      error: () => this.isLoading.set(false)
+      error: (err: any) => {
+        const msg = err.error?.message || 'Operation failed';
+        alert('Error: ' + msg);
+        this.isLoading.set(false);
+      }
     });
   }
 
-  protected removeCategory(id: number): void {
+  protected removeCategory(id: any): void {
     if (confirm('Delete this category?')) {
       this.categoryApi.remove(id);
     }

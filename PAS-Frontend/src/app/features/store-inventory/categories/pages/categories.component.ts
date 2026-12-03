@@ -1,8 +1,9 @@
-import { Component, signal, computed, inject } from '@angular/core';
+import { Component, signal, computed, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { FormBuilder, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
+import { Router } from '@angular/router';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -47,13 +48,54 @@ interface CategoryTreeNode extends Category {
   templateUrl: './categories.component.html',
   styleUrls: ['./categories.component.scss']
 })
-export class CategoriesComponent {
+export class CategoriesComponent implements OnInit{
   private readonly formBuilder = inject(FormBuilder);
   private readonly categoriesService = inject(CategoriesService);
+  private readonly router = inject(Router);
+
+  viewItem(item: any): void {
+    this.closeCategoryItemsModal();
+    this.router.navigate(['/catalog'], { queryParams: { search: item.sku } });
+  }
+
+  editItem(item: any): void {
+    this.closeCategoryItemsModal();
+    this.router.navigate(['/catalog'], { queryParams: { search: item.sku } });
+  }
+
+  adjustItemStock(item: any): void {
+    this.closeCategoryItemsModal();
+    this.router.navigate(['/catalog'], { queryParams: { search: item.sku } });
+  }
 
   searchTerm = signal('');
   viewMode = signal('tree');
   loading = signal(false);
+
+  ngOnInit(): void {
+    this.loadCategories();
+  }
+
+  loadCategories(): void {
+    this.loading.set(true);
+    this.categoriesService.getAll().pipe(finalize(() => this.loading.set(false))).subscribe({
+      next: (res: any) => {
+        const rawList = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+        if (rawList && rawList.length) {
+          const mapped: Category[] = rawList.map((c: any) => ({
+            id: String(c.id),
+            name: c.name || c.categoryName,
+            parentCategory: c.parentCategoryName || '-',
+            itemsCount: c.itemsCount ?? 0,
+            subcategories: c.subCategoriesCount ?? 0,
+            status: c.isActive !== false ? 'Active' : 'Inactive'
+          }));
+          this.categories.set(mapped);
+        }
+      },
+      error: (err) => console.error('Failed to load categories', err)
+    });
+  }
 
   categories = signal<Category[]>([
     { id: '1', name: 'Electronics', parentCategory: '-', itemsCount: 234, subcategories: 8, status: 'Active' },
@@ -75,6 +117,8 @@ export class CategoriesComponent {
   ]);
 
   showAddModal = signal(false);
+  isEditingCategory = signal(false);
+  editingCategoryId = signal<string | null>(null);
   showCategoryItemsModal = signal(false);
   selectedCategory = signal<Category | null>(null);
 
@@ -84,19 +128,8 @@ export class CategoriesComponent {
     parentCategoryId: ['']
   });
 
-  subcategories = signal<Subcategory[]>([
-    { id: '1', name: 'Computers', itemsCount: 89, totalValue: 456789, status: 'Active' },
-    { id: '2', name: 'Printers', itemsCount: 56, totalValue: 234567, status: 'Active' },
-    { id: '3', name: 'Networking', itemsCount: 78, totalValue: 345678, status: 'Active' },
-    { id: '4', name: 'Audio/Visual', itemsCount: 11, totalValue: 208644, status: 'Active' }
-  ]);
-
-  categoryItems = signal([
-    { sku: 'LAP-001', name: 'Dell XPS Laptop', subcategory: 'Computers', stock: 45, price: 2499, totalValue: 112455 },
-    { sku: 'MON-002', name: 'HP 27" Monitor', subcategory: 'Displays', stock: 67, price: 350, totalValue: 23450 },
-    { sku: 'PRI-003', name: 'HP Laser Printer', subcategory: 'Printers', stock: 12, price: 899, totalValue: 10788 },
-    { sku: 'SWI-004', name: 'Cisco Switch', subcategory: 'Networking', stock: 23, price: 1200, totalValue: 27600 }
-  ]);
+  subcategories = signal<any[]>([]);
+  categoryItems = signal<any[]>([]);
 
   filteredCategories = computed(() => {
     const search = this.searchTerm().toLowerCase();
@@ -165,7 +198,7 @@ export class CategoriesComponent {
         labelLine: { length: 10, length2: 15, smooth: true },
         emphasis: { itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.15)' } },
         data: this.categories()
-          .filter(c => c.parentCategory === '-')
+          .filter(c => c.parentCategory === '-' && c.itemsCount > 0)
           .map((c, i) => ({
             value: c.itemsCount,
             name: c.name,
@@ -184,13 +217,17 @@ export class CategoriesComponent {
   }
 
   openAddModal(): void {
-    this.categoryForm.reset();
+    this.isEditingCategory.set(false);
+    this.editingCategoryId.set(null);
+    this.categoryForm.reset({ name: '', description: '', parentCategoryId: '' });
     this.showAddModal.set(true);
   }
 
   closeAddModal(): void {
     this.showAddModal.set(false);
-    this.categoryForm.reset();
+    this.isEditingCategory.set(false);
+    this.editingCategoryId.set(null);
+    this.categoryForm.reset({ name: '', description: '', parentCategoryId: '' });
   }
 
   saveCategory(): void {
@@ -202,31 +239,73 @@ export class CategoriesComponent {
     this.loading.set(true);
     const formValue = this.categoryForm.getRawValue();
 
-    this.categoriesService.createCategory({
-      categoryName: formValue.name,
-      description: formValue.description,
-      parentCategoryId: formValue.parentCategoryId ? Number(formValue.parentCategoryId) : undefined
-    }).pipe(finalize(() => this.loading.set(false)))
-    .subscribe({
-      next: (response) => {
-        if (response.success) {
-          console.log('Category created successfully:', response.data);
-          this.closeAddModal();
-        } else {
-          console.error('Failed to create category:', response.message);
-          alert('Failed to create category: ' + response.message);
+    const payload: any = {
+      id: this.editingCategoryId() ?? undefined,
+      name: formValue.name.trim(),
+      description: formValue.description?.trim() || '',
+      parentCategoryId: formValue.parentCategoryId && formValue.parentCategoryId !== '' ? formValue.parentCategoryId : null
+    };
+
+    const request$ = this.isEditingCategory() && this.editingCategoryId()
+      ? this.categoriesService.updateCategory(this.editingCategoryId()!, payload)
+      : this.categoriesService.createCategory(payload);
+
+    request$
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: (response: any) => {
+          if (response.success !== false) {
+            this.closeAddModal();
+            this.loadCategories();
+          } else {
+            alert('Failed: ' + response.message);
+          }
+        },
+        error: (error: any) => {
+          const msg = error.error?.errors
+            ? Object.values(error.error.errors).flat().join(', ')
+            : (error.error?.message || 'Operation failed');
+          alert('Error: ' + msg);
         }
-      },
-      error: (error) => {
-        console.error('Error creating category:', error);
-        alert('Error creating category: ' + (error.error?.message || 'Unknown error'));
-      }
-    });
+      });
   }
 
   openCategoryItemsModal(category: Category): void {
     this.selectedCategory.set(category);
+    this.categoryItems.set([]);
+    this.subcategories.set([]);
     this.showCategoryItemsModal.set(true);
+
+    if (category.id) {
+      this.categoriesService.getCategory(category.id).subscribe({
+        next: (res: any) => {
+          const detail = res?.data;
+          if (detail) {
+            if (Array.isArray(detail.items)) {
+              this.categoryItems.set(detail.items.map((i: any) => ({
+                sku: i.sku || 'N/A',
+                name: i.itemName || i.name || 'N/A',
+                subcategory: category.name,
+                stock: i.currentStock ?? 0,
+                price: Number(i.unitPrice ?? i.price ?? 0),
+                totalValue: (i.currentStock ?? 0) * Number(i.unitPrice ?? i.price ?? 0)
+              })));
+            }
+
+            if (Array.isArray(detail.subCategories)) {
+              this.subcategories.set(detail.subCategories.map((s: any) => ({
+                id: String(s.id),
+                name: s.name,
+                itemsCount: s.itemsCount ?? 0,
+                totalValue: 0,
+                status: 'Active'
+              })));
+            }
+          }
+        },
+        error: (err) => console.error('Failed to load category details', err)
+      });
+    }
   }
 
   closeCategoryItemsModal(): void {
@@ -235,12 +314,39 @@ export class CategoriesComponent {
   }
 
   editCategory(category: Category): void {
-    console.log('Edit category:', category.name);
+    this.isEditingCategory.set(true);
+    this.editingCategoryId.set(category.id);
+
+    // Find parent category ID if applicable
+    const parent = this.categories().find(c => c.name === category.parentCategory);
+
+    this.categoryForm.patchValue({
+      name: category.name,
+      description: '',
+      parentCategoryId: parent ? parent.id : ''
+    });
+
+    this.showAddModal.set(true);
   }
 
   deleteCategory(category: Category): void {
-    if (confirm(`Are you sure you want to delete ${category.name}?`)) {
-      console.log('Delete category:', category.name);
+    if (confirm(`Are you sure you want to delete category "${category.name}"?`)) {
+      this.loading.set(true);
+      this.categoriesService.deleteCategory(category.id)
+        .pipe(finalize(() => this.loading.set(false)))
+        .subscribe({
+          next: (res: any) => {
+            if (res?.success !== false) {
+              this.loadCategories();
+            } else {
+              alert('Failed to delete category: ' + res.message);
+            }
+          },
+          error: (err: any) => {
+            const msg = err.error?.message || 'Cannot delete category with existing items or subcategories.';
+            alert('Cannot delete: ' + msg);
+          }
+        });
     }
   }
 
