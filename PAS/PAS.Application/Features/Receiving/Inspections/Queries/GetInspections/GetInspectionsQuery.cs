@@ -46,39 +46,14 @@ public class GetInspectionsHandler : IRequestHandler<GetInspectionsQuery, Result
             .Where(i => !i.IsDeleted)
             .AsNoTracking();
 
-        if (request.ReceivingNoteId.HasValue)
-        {
-            query = query.Where(i => i.ReceivingNoteId == request.ReceivingNoteId);
-        }
-
-        if (request.IsPassed.HasValue)
-        {
-            query = query.Where(i => i.IsPassed == request.IsPassed);
-        }
-
-        if (request.InspectorId.HasValue)
-        {
-            query = query.Where(i => i.InspectorId == request.InspectorId);
-        }
-
-        if (request.FromDate.HasValue)
-        {
-            query = query.Where(i => i.InspectionDate >= request.FromDate);
-        }
-
-        if (request.ToDate.HasValue)
-        {
-            query = query.Where(i => i.InspectionDate <= request.ToDate);
-        }
-
-        if (!string.IsNullOrWhiteSpace(request.SearchTerm))
-        {
-            var search = request.SearchTerm.Trim();
-            query = query.Where(i =>
-                (i.ReceivingNote != null && i.ReceivingNote.GRNNumber.Contains(search)) ||
-                (i.ReceivingNote != null && i.ReceivingNote.Supplier != null && i.ReceivingNote.Supplier.SupplierName.Contains(search)) ||
-                i.DeviationNotes.Contains(search));
-        }
+        query = InspectionQueryFilterHelper.ApplyFilters(
+            query,
+            request.ReceivingNoteId,
+            request.IsPassed,
+            request.InspectorId,
+            request.FromDate,
+            request.ToDate,
+            request.SearchTerm);
 
         var paginatedInspections = await query
             .OrderByDescending(i => i.InspectionDate)

@@ -2,6 +2,7 @@
 using Application.Features.Receiving.Inspections.Dtos;
 using Application.Features.Receiving.Inspections.Queries.GetInspectionById;
 using Application.Features.Receiving.Inspections.Queries.GetInspections;
+using Application.Features.Receiving.Inspections.Queries.GetInspectionsSummary;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PAS.API.Models.Responses;
@@ -61,6 +62,34 @@ public class InspectionsController : BaseApiController
             return Ok(ApiResponse<PaginatedResponse<InspectionDto>>.SuccessResponse(paginatedResponse));
         }
 
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Get inspection summary counts across all filtered records
+    /// </summary>
+    [HttpGet("summary")]
+    [SwaggerOperation(Summary = "Get inspection summary counts")]
+    [ProducesResponseType(typeof(ApiResponse<InspectionSummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ApiResponse<InspectionSummaryDto>>> GetInspectionsSummary(
+        [FromQuery] Guid? receivingNoteId = null,
+        [FromQuery] bool? isPassed = null,
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null,
+        [FromQuery] string? searchTerm = null)
+    {
+        var query = new GetInspectionsSummaryQuery
+        {
+            ReceivingNoteId = receivingNoteId,
+            IsPassed = isPassed,
+            FromDate = fromDate,
+            ToDate = toDate,
+            SearchTerm = searchTerm
+        };
+
+        var result = await Mediator.Send(query);
         return HandleResult(result);
     }
 

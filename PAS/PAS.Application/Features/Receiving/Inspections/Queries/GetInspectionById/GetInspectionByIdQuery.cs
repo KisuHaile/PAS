@@ -91,36 +91,39 @@ public class GetInspectionByIdHandler : IRequestHandler<GetInspectionByIdQuery, 
 
         // Populate receiving note summary
         var receivingNote = inspection.ReceivingNote;
-        var totalReceived = await _context.StockLedgers
-            .Where(l => l.ReferenceId == receivingNote.Id && l.TransactionType == "RECEIVED")
-            .SumAsync(l => l.QuantityChange, cancellationToken);
-
-        string receivedByName = "Unknown";
-        if (receivingNote.ReceivedById != Guid.Empty)
+        if (receivingNote != null)
         {
-            var receivedByUser = await _userManager.FindByIdAsync(receivingNote.ReceivedById.ToString());
-            if (receivedByUser != null)
+            var totalReceived = await _context.StockLedgers
+                .Where(l => l.ReferenceId == receivingNote.Id && l.TransactionType == "RECEIVED")
+                .SumAsync(l => l.QuantityChange, cancellationToken);
+
+            string receivedByName = "Unknown";
+            if (receivingNote.ReceivedById != Guid.Empty)
             {
-                receivedByName = !string.IsNullOrWhiteSpace(receivedByUser.FullName)
-                    ? receivedByUser.FullName
-                    : receivedByUser.UserName ?? "User";
+                var receivedByUser = await _userManager.FindByIdAsync(receivingNote.ReceivedById.ToString());
+                if (receivedByUser != null)
+                {
+                    receivedByName = !string.IsNullOrWhiteSpace(receivedByUser.FullName)
+                        ? receivedByUser.FullName
+                        : receivedByUser.UserName ?? "User";
+                }
             }
-        }
 
-        inspectionDto.ReceivingNoteSummary = new ReceivingNoteSummaryDto
-        {
-            Id = receivingNote.Id,
-            GRNNumber = receivingNote.GRNNumber,
-            SupplierName = receivingNote.Supplier?.SupplierName ?? "Unknown",
-            ReceivedDate = receivingNote.ReceivedDate,
-            ReceivedBy = receivedByName,
-            TotalItems = inspectionDto.Items.Count,
-            TotalQuantity = totalReceived
-        };
+            inspectionDto.ReceivingNoteSummary = new ReceivingNoteSummaryDto
+            {
+                Id = receivingNote.Id,
+                GRNNumber = receivingNote.GRNNumber,
+                SupplierName = receivingNote.Supplier?.SupplierName ?? "Unknown",
+                ReceivedDate = receivingNote.ReceivedDate,
+                ReceivedBy = receivedByName,
+                TotalItems = inspectionDto.Items.Count,
+                TotalQuantity = totalReceived
+            };
 
-        if (string.IsNullOrWhiteSpace(inspectionDto.SupplierName) && receivingNote.Supplier != null)
-        {
-            inspectionDto.SupplierName = receivingNote.Supplier.SupplierName;
+            if (string.IsNullOrWhiteSpace(inspectionDto.SupplierName) && receivingNote.Supplier != null)
+            {
+                inspectionDto.SupplierName = receivingNote.Supplier.SupplierName;
+            }
         }
 
         // Get attachments (if any)

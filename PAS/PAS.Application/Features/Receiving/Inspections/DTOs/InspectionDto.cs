@@ -25,6 +25,12 @@ public class InspectionDto : IMapFrom<Domain.Receiving.InspectionLog>
             .ForMember(d => d.SupplierName, opt => opt.MapFrom(s => s.ReceivingNote != null && s.ReceivingNote.Supplier != null ? s.ReceivingNote.Supplier.SupplierName : string.Empty))
             .ForMember(d => d.InspectorName, opt => opt.Ignore())
             .ForMember(d => d.Items, opt => opt.Ignore());
+
+        profile.CreateMap<Domain.Receiving.InspectionLog, InspectionDetailDto>()
+            .IncludeBase<Domain.Receiving.InspectionLog, InspectionDto>()
+            .ForMember(d => d.ReceivingNoteSummary, opt => opt.Ignore())
+            .ForMember(d => d.Attachments, opt => opt.Ignore())
+            .ForMember(d => d.Deviations, opt => opt.Ignore());
     }
 }
 
@@ -77,4 +83,11 @@ public class ReceivingNoteSummaryDto
     public string ReceivedBy { get; set; } = string.Empty;
     public int TotalItems { get; set; }
     public int TotalQuantity { get; set; }
+}
+
+public class InspectionSummaryDto
+{
+    public int TotalCount { get; set; }
+    public int PassedCount { get; set; }
+    public int FailedCount { get; set; }
 }
