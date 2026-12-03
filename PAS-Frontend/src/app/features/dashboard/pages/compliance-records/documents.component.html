@@ -1,117 +1,586 @@
 <div class="documents-container">
+  <!-- Toast Notification -->
+  @if (notification(); as toast) {
+    <div class="toast-notification" [class.success]="toast.type === 'success'" [class.error]="toast.type === 'error'">
+      <div class="toast-content">
+        <i class="bi" [class.bi-check-circle-fill]="toast.type === 'success'" [class.bi-exclamation-triangle-fill]="toast.type === 'error'"></i>
+        <span>{{ toast.message }}</span>
+      </div>
+      <button type="button" class="toast-close" (click)="dismissNotification()" aria-label="Dismiss">&times;</button>
+    </div>
+  }
+
+  <!-- Page Header -->
   <div class="page-header">
-    <h1>Documents</h1>
-    <p class="subtitle">Compliance documents repository &amp; digital storage</p>
+    <div class="header-titles">
+      <h1>Documents</h1>
+      <p class="subtitle">Compliance documents repository &amp; digital storage</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-secondary" (click)="refreshAll()" [disabled]="loading()">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+      </button>
+      @if (canUpload()) {
+        <button type="button" class="btn btn-primary" (click)="openUploadModal()">
+          <i class="bi bi-cloud-arrow-up-fill"></i> Upload Document
+        </button>
+      }
+    </div>
   </div>
 
-  <div class="documents-list">
-    @for (doc of documents(); track doc.id) {
-      <div class="document-card">
-        <div class="document-header">
-          <div class="document-name">
-            <i class="bi bi-file-earmark-pdf-fill file-icon"></i>
-            {{ getDisplayName(doc.documentName) }}
-          </div>
-          <div class="file-type-badge">{{ doc.fileType }}</div>
-        </div>
-        <div class="document-details">
-          <div class="detail-row"><span class="label">Entity Type:</span><span class="value">{{ doc.entityType }}</span></div>
-          <div class="detail-row"><span class="label">Entity ID:</span><span class="value">{{ doc.entityId }}</span></div>
-          <div class="detail-row"><span class="label">Uploaded By:</span><span class="value">{{ doc.uploadedBy }}</span></div>
-          <div class="detail-row"><span class="label">Uploaded Date:</span><span class="value">{{ doc.uploadedDate }}</span></div>
-          <div class="detail-row"><span class="label">File Size:</span><span class="value">{{ doc.fileSize }}</span></div>
-        </div>
-        <div class="document-actions">
-          <button class="btn btn-secondary" (click)="onDownload(doc)" [disabled]="downloadingDocId() !== null">
-            @if (downloadingDocId() === doc.id) {
-              <span class="spinner"></span> Downloading {{ downloadProgress() }}%
-            } @else {
-              <i class="bi bi-file-pdf"></i> Download PDF
-            }
+  <!-- Summary KPI Cards -->
+  @if (summary(); as s) {
+    <div class="summary-cards-grid">
+      <button type="button" class="kpi-card" [class.active]="activeStatus() === 'All'" [attr.aria-pressed]="activeStatus() === 'All'" (click)="onStatusTab('All')">
+        <span class="kpi-label">Total Documents</span>
+        <strong class="kpi-value">{{ s.totalDocuments }}</strong>
+        <span class="kpi-note">Active repository records</span>
+      </button>
+      <button type="button" class="kpi-card kpi-pending" [class.active]="activeStatus() === 'Pending Review'" [attr.aria-pressed]="activeStatus() === 'Pending Review'" (click)="onStatusTab('Pending Review')">
+        <span class="kpi-label">Pending Review</span>
+        <strong class="kpi-value">{{ s.pendingReviewCount }}</strong>
+        <span class="kpi-note">Awaiting verification</span>
+      </button>
+      <button type="button" class="kpi-card kpi-verified" [class.active]="activeStatus() === 'Verified'" [attr.aria-pressed]="activeStatus() === 'Verified'" (click)="onStatusTab('Verified')">
+        <span class="kpi-label">Verified</span>
+        <strong class="kpi-value">{{ s.verifiedCount }}</strong>
+        <span class="kpi-note">Compliance approved</span>
+      </button>
+      <button type="button" class="kpi-card kpi-soon" [class.active]="activeStatus() === 'Expiring Soon'" [attr.aria-pressed]="activeStatus() === 'Expiring Soon'" (click)="onStatusTab('Expiring Soon')">
+        <span class="kpi-label">Expiring Soon</span>
+        <strong class="kpi-value">{{ s.expiringSoonCount }}</strong>
+        <span class="kpi-note">Within 30 days</span>
+      </button>
+      <button type="button" class="kpi-card kpi-expired" [class.active]="activeStatus() === 'Expired'" [attr.aria-pressed]="activeStatus() === 'Expired'" (click)="onStatusTab('Expired')">
+        <span class="kpi-label">Expired</span>
+        <strong class="kpi-value">{{ s.expiredCount }}</strong>
+        <span class="kpi-note">Needs renewal or archive</span>
+      </button>
+    </div>
+  }
+
+  <!-- Controls Bar -->
+  <div class="controls-bar">
+    <div class="status-tabs">
+      @for (tab of statusTabs; track tab) {
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeStatus() === tab"
+          (click)="onStatusTab(tab)">
+          {{ tab }}
+        </button>
+      }
+    </div>
+
+    <div class="filters-row">
+      <div class="search-box">
+        <i class="bi bi-search search-icon"></i>
+        <input
+          type="text"
+          class="search-input"
+          placeholder="Search documents..."
+          [value]="searchTerm()"
+          (input)="onSearch($event)" />
+        @if (searchTerm()) {
+          <button type="button" class="clear-search-btn" (click)="clearSearch()" aria-label="Clear search">
+            <i class="bi bi-x-circle-fill"></i>
           </button>
-          <button class="btn btn-primary" (click)="onView(doc)">
-            <i class="bi bi-eye"></i> View
+        }
+      </div>
+
+      <select class="filter-select" [ngModel]="selectedCategory()" (ngModelChange)="selectedCategory.set($event); onFilterChange()" aria-label="Filter by category">
+        <option value="All">All Categories</option>
+        @for (cat of categories; track cat) {
+          <option [value]="cat">{{ formatCategory(cat) }}</option>
+        }
+      </select>
+
+      <select class="filter-select" [ngModel]="selectedEntityName()" (ngModelChange)="selectedEntityName.set($event); onFilterChange()" aria-label="Filter by module">
+        <option value="All">All Linked Modules</option>
+        @for (mod of linkableModules; track mod.value) {
+          <option [value]="mod.value">{{ mod.label }}</option>
+        }
+      </select>
+
+      <select class="filter-select" [ngModel]="selectedClassification()" (ngModelChange)="selectedClassification.set($event); onFilterChange()" aria-label="Filter by classification">
+        <option value="All">All Classifications</option>
+        @for (cls of classifications; track cls) {
+          <option [value]="cls">{{ cls }}</option>
+        }
+      </select>
+
+      @if (hasActiveFilters()) {
+        <button type="button" class="btn btn-secondary btn-sm" (click)="resetFilters()">
+          <i class="bi bi-x-circle"></i> Reset
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Main Content States -->
+  @if (loading()) {
+    <div class="loading-state">
+      <div class="spinner-large"></div>
+      <p>Loading compliance documents...</p>
+    </div>
+  } @else if (error()) {
+    <div class="error-panel">
+      <div class="error-panel-icon"><i class="bi bi-exclamation-triangle-fill"></i></div>
+      <h3>Unable to Load Documents</h3>
+      <p>{{ error() }}</p>
+      <button type="button" class="btn btn-primary" (click)="refreshAll()">
+        <i class="bi bi-arrow-clockwise"></i> Retry
+      </button>
+    </div>
+  } @else if (documents().length === 0) {
+    <div class="empty-state">
+      <div class="empty-icon"><i class="bi bi-folder2-open"></i></div>
+      @if (hasActiveFilters()) {
+        <h3>No matching compliance documents</h3>
+        <p>No documents match your active search or filter criteria.</p>
+        <button type="button" class="btn btn-secondary mt-3" (click)="resetFilters()">
+          <i class="bi bi-arrow-counterclockwise"></i> Reset Filters
+        </button>
+      } @else {
+        <h3>No compliance documents yet</h3>
+        <p>Upload compliance certificates, inspection reports, disposal minutes, or audit evidence to get started.</p>
+        @if (canUpload()) {
+          <button type="button" class="btn btn-primary mt-3" (click)="openUploadModal()">
+            <i class="bi bi-cloud-arrow-up-fill"></i> Upload First Document
+          </button>
+        }
+      }
+    </div>
+  } @else {
+    <div class="documents-list">
+      @for (doc of documents(); track doc.id) {
+        <div class="document-card">
+          <div class="document-header">
+            <div class="document-title-wrap">
+              <i class="bi file-icon" [ngClass]="getFileIcon(doc)"></i>
+              <div class="title-block">
+                <div class="document-name" [title]="doc.title || doc.fileName">{{ doc.title || stripExtension(doc.fileName) }}</div>
+                <div class="document-filename" [title]="doc.fileName">{{ doc.fileName }}</div>
+              </div>
+            </div>
+            <span class="file-type-badge">{{ getFileExtension(doc.fileName) }}</span>
+          </div>
+
+          <div class="badges-strip">
+            <span
+              class="status-badge"
+              [class.pending]="doc.status === 'Pending Review'"
+              [class.verified]="doc.status === 'Verified'"
+              [class.archived]="doc.status === 'Archived'">
+              {{ doc.status }}
+            </span>
+
+            <span class="classification-badge" [class.confidential]="doc.classification === 'Confidential'" [class.public]="doc.classification === 'Public'">
+              {{ doc.classification }}
+            </span>
+
+            @if (doc.isExpired) {
+              <span class="expiry-badge expired"><i class="bi bi-exclamation-octagon-fill"></i> Expired</span>
+            } @else if (doc.isExpiringSoon) {
+              <span class="expiry-badge soon"><i class="bi bi-clock-fill"></i> Expiring Soon</span>
+            }
+          </div>
+
+          <div class="document-details">
+            <div class="detail-row">
+              <span class="label">Category:</span>
+              <span class="value">{{ formatCategory(doc.category) }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Linked To:</span>
+              <span class="value mono-val">{{ formatEntityLink(doc) }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Uploaded By:</span>
+              <span class="value">{{ doc.uploadedBy || 'System' }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Uploaded Date:</span>
+              <span class="value">{{ formatEastAfricaDate(doc.uploadedAt) }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">File Size:</span>
+              <span class="value">{{ formatFileSize(doc.fileSize) }}</span>
+            </div>
+            @if (doc.expiryDate) {
+              <div class="detail-row">
+                <span class="label">Expiry Date:</span>
+                <span class="value" [class.text-danger]="doc.isExpired">{{ formatEastAfricaDate(doc.expiryDate) }}</span>
+              </div>
+            }
+          </div>
+
+          <div class="document-actions">
+            @if (canDownload()) {
+              <button
+                type="button"
+                class="btn btn-secondary"
+                (click)="onDownload(doc)"
+                [disabled]="downloadingDocId() !== null">
+                @if (downloadingDocId() === doc.id) {
+                  <span class="spinner"></span> Downloading...
+                } @else {
+                  <i class="bi bi-download"></i> Download
+                }
+              </button>
+            }
+            <button type="button" class="btn btn-primary" (click)="onView(doc)">
+              <i class="bi bi-eye"></i> Preview &amp; Details
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Pagination -->
+    @if (totalPages() > 1) {
+      <div class="pagination-bar">
+        <div class="pagination-info">
+          Showing page {{ currentPage() }} of {{ totalPages() }} ({{ totalCount() }} total documents)
+        </div>
+        <div class="pagination-buttons">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasPreviousPage()"
+            (click)="goToPage(currentPage() - 1)">
+            <i class="bi bi-chevron-left"></i> Previous
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasNextPage()"
+            (click)="goToPage(currentPage() + 1)">
+            Next <i class="bi bi-chevron-right"></i>
           </button>
         </div>
       </div>
     }
-  </div>
+  }
 
-  <!-- Merged View Document & Advanced Details Modal Overlay -->
-  @if (activeViewDoc(); as doc) {
-    <div class="modal-backdrop" (click)="closeModal()">
-      <div class="modal-card view-doc-modal" (click)="$event.stopPropagation()">
+  <!-- Upload Document Modal -->
+  @if (showUploadModal()) {
+    <div class="modal-backdrop" (click)="closeUploadModal()">
+      <div class="modal-card modal-upload" (click)="$event.stopPropagation()">
         <div class="modal-header">
-          <h2>
-            <i class="bi bi-file-earmark-text-fill text-primary"></i> 
-            Document Viewer: {{ getDisplayName(doc.documentName) }}
-          </h2>
-          <button class="btn-close-modal" (click)="closeModal()" aria-label="Close modal">
+          <h2><i class="bi bi-cloud-arrow-up-fill text-primary"></i> Upload Compliance Document</h2>
+          <button type="button" class="btn-close-modal" (click)="closeUploadModal()" aria-label="Close">
             <i class="bi bi-x-lg"></i>
           </button>
         </div>
-        <div class="modal-body doc-preview-body">
-          <div class="doc-metadata-summary">
-            <span><strong>Uploaded Date:</strong> {{ doc.uploadedDate }}</span>
-            <span><strong>File Size:</strong> {{ doc.fileSize }}</span>
-            <span class="badge badge-classification" [class.confidential]="doc.classification === 'Confidential'">
-              {{ doc.classification }}
-            </span>
-          </div>
 
-          <!-- Document Contents Section -->
-          <div class="section-title">Document Content</div>
-          <div class="document-paper">
-            <div class="paper-watermark">PAS SECURITY CERTIFIED</div>
-            @for (line of doc.mockContent; track line) {
-              <p class="paper-line">{{ line }}</p>
+        <div class="modal-body">
+          @if (uploadError()) {
+            <div class="modal-error-banner">
+              <i class="bi bi-exclamation-triangle-fill"></i>
+              <span>{{ uploadError() }}</span>
+            </div>
+          }
+
+          <!-- Dropzone -->
+          <div
+            class="upload-dropzone"
+            [class.drag-over]="dragOver()"
+            [class.has-file]="uploadFile() !== null"
+            (dragover)="onDragOver($event)"
+            (dragleave)="onDragLeave($event)"
+            (drop)="onDrop($event)"
+            (click)="fileInput.click()">
+            <input
+              #fileInput
+              type="file"
+              hidden
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.bmp,.txt,.rtf,.csv"
+              (change)="onFileSelected($event)" />
+            @if (uploadFile(); as file) {
+              <i class="bi bi-file-earmark-check-fill dropzone-icon success"></i>
+              <div class="dropzone-filename">{{ file.name }}</div>
+              <div class="dropzone-meta">{{ formatFileSize(file.size) }} &bull; Click to replace</div>
+            } @else {
+              <i class="bi bi-cloud-upload dropzone-icon"></i>
+              <div class="dropzone-prompt">Drag &amp; drop a file here, or click to browse</div>
+              <div class="dropzone-meta">Max 10 MB &bull; PDF, Office docs, Images, TXT, CSV</div>
             }
           </div>
-          
-          <div class="section-title">Description</div>
-          <p class="doc-desc-para">{{ doc.description }}</p>
 
-          <!-- Merged Metadata Details Section -->
-          <div class="section-title">Technical Metadata &amp; Compliance Details</div>
-          <div class="metadata-grid">
-            <div class="grid-item">
-              <label>Internal Status</label>
-              <span class="badge-status" [class.verified]="doc.status === 'Verified'">
-                <i class="bi bi-shield-fill-check"></i> {{ doc.status }}
-              </span>
+          <div class="form-grid">
+            <div class="form-group col-span-2">
+              <label for="docTitle">Document Title</label>
+              <input
+                id="docTitle"
+                type="text"
+                class="form-control"
+                placeholder="e.g., Q4 Warehouse Disposal Committee Minutes"
+                [ngModel]="uploadTitle()"
+                (ngModelChange)="uploadTitle.set($event)" />
             </div>
-            <div class="grid-item">
-              <label>Cryptographic Hash Checksum</label>
-              <span class="mono-text">{{ doc.hash }}</span>
+
+            <div class="form-group">
+              <label for="docCategory">Category</label>
+              <select id="docCategory" class="form-control" [ngModel]="uploadCategory()" (ngModelChange)="uploadCategory.set($event)">
+                @for (cat of categories; track cat) {
+                  <option [value]="cat">{{ formatCategory(cat) }}</option>
+                }
+              </select>
             </div>
-            <div class="grid-item">
-              <label>Retention Protocol</label>
-              <span>{{ doc.retentionPeriod }}</span>
+
+            <div class="form-group">
+              <label for="docClassification">Classification</label>
+              <select id="docClassification" class="form-control" [ngModel]="uploadClassification()" (ngModelChange)="uploadClassification.set($event)">
+                @for (cls of classifications; track cls) {
+                  <option [value]="cls">{{ cls }}</option>
+                }
+              </select>
             </div>
-            <div class="grid-item">
-              <label>Physical Storage Route</label>
-              <span class="mono-text">{{ doc.storageLocation }}</span>
+
+            <div class="form-group">
+              <label for="docEntityName">Linked Module</label>
+              <select id="docEntityName" class="form-control" [ngModel]="uploadEntityName()" (ngModelChange)="onUploadEntityTypeChange($event)">
+                @for (mod of linkableModules; track mod.value) {
+                  <option [value]="mod.value">{{ mod.label }}</option>
+                }
+              </select>
             </div>
-            <div class="grid-item">
-              <label>Uploader IP Address Trace</label>
-              <span class="mono-text">{{ doc.uploaderIp }}</span>
+
+            <div class="form-group">
+              <label for="docExpiry">Expiry Date (Optional)</label>
+              <input
+                id="docExpiry"
+                type="date"
+                class="form-control"
+                [ngModel]="uploadExpiryDate()"
+                (ngModelChange)="uploadExpiryDate.set($event)" />
             </div>
-            <div class="grid-item">
-              <label>Linkages</label>
-              <span>{{ doc.entityType }} [ID: {{ doc.entityId }}]</span>
+
+            @if (uploadEntityName() === 'ComplianceAudit') {
+              <div class="form-group col-span-2">
+                <label for="auditRefInput">Audit Reference ID <span class="required">*</span></label>
+                <input
+                  id="auditRefInput"
+                  type="text"
+                  class="form-control"
+                  placeholder="e.g., AUD-2026-001"
+                  [ngModel]="uploadEntityRef()"
+                  (ngModelChange)="uploadEntityRef.set($event)" />
+              </div>
+            } @else if (uploadEntityName() !== 'General') {
+              <div class="form-group col-span-2">
+                <label for="entityIdInput">Linked {{ uploadEntityName() }} <span class="required">*</span></label>
+                @if (entityOptionsLoading()) {
+                  <select id="entityIdInput" class="form-control" disabled>
+                    <option value="">Loading {{ uploadEntityName() }} records...</option>
+                  </select>
+                } @else if (entityOptions().length > 0) {
+                  <select id="entityIdInput" class="form-control" [ngModel]="uploadEntityId()" (ngModelChange)="uploadEntityId.set($event)">
+                    <option value="">Select a {{ uploadEntityName() }} record...</option>
+                    @for (opt of entityOptions(); track opt.id) {
+                      <option [value]="opt.id">{{ opt.label }}</option>
+                    }
+                  </select>
+                } @else {
+                  <select id="entityIdInput" class="form-control" disabled>
+                    <option value="">{{ getEmptyModuleMessage(uploadEntityName()) }}</option>
+                  </select>
+                }
+              </div>
+            }
+
+            <div class="form-group col-span-2">
+              <label for="docDescription">Description / Notes</label>
+              <textarea
+                id="docDescription"
+                class="form-control"
+                rows="3"
+                placeholder="Context, compliance mandate, or audit notes..."
+                [ngModel]="uploadDescription()"
+                (ngModelChange)="uploadDescription.set($event)"></textarea>
             </div>
-          </div>
-          
-          <div class="info-note">
-            <i class="bi bi-shield-fill-exclamation text-info"></i>
-            <span>This metadata is digitally cryptographed and mapped to audit trail actions.</span>
           </div>
         </div>
+
         <div class="modal-footer">
-          <button class="btn btn-secondary" (click)="closeModal()">Close</button>
-          <button class="btn btn-primary" (click)="onDownload(doc)">
-            <i class="bi bi-file-pdf"></i> Download PDF
+          <button type="button" class="btn btn-secondary" (click)="closeUploadModal()" [disabled]="uploadSubmitting()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="submitUpload()" [disabled]="uploadSubmitting() || !canSubmitUpload()">
+            @if (uploadSubmitting()) {
+              <span class="spinner"></span> Uploading...
+            } @else {
+              <i class="bi bi-cloud-arrow-up-fill"></i> Upload Document
+            }
           </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Preview & Details Modal -->
+  @if (activeViewDoc(); as doc) {
+    <div class="modal-backdrop" (click)="closeViewModal()">
+      <div class="modal-card view-doc-modal" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h2>
+            <i class="bi" [ngClass]="getFileIcon(doc)"></i>
+            {{ doc.title || stripExtension(doc.fileName) }}
+          </h2>
+          <button type="button" class="btn-close-modal" (click)="closeViewModal()" aria-label="Close modal">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+
+        <div class="modal-body doc-preview-body">
+          @if (actionError()) {
+            <div class="modal-error-banner">
+              <i class="bi bi-exclamation-triangle-fill"></i>
+              <span>{{ actionError() }}</span>
+            </div>
+          }
+
+          <div class="doc-metadata-summary">
+            <span
+              class="status-badge"
+              [class.pending]="doc.status === 'Pending Review'"
+              [class.verified]="doc.status === 'Verified'"
+              [class.archived]="doc.status === 'Archived'">
+              {{ doc.status }}
+            </span>
+            <span class="classification-badge" [class.confidential]="doc.classification === 'Confidential'">
+              {{ doc.classification }}
+            </span>
+            <span><strong>Uploaded:</strong> {{ formatEastAfricaDate(doc.uploadedAt) }}</span>
+            <span><strong>Size:</strong> {{ formatFileSize(doc.fileSize) }}</span>
+          </div>
+
+          <!-- Authenticated Inline Preview -->
+          <div class="section-title">Document Preview</div>
+          <div class="preview-stage">
+            @if (previewLoading()) {
+              <div class="preview-placeholder">
+                <div class="spinner-large"></div>
+                <p>Loading authenticated preview...</p>
+              </div>
+            } @else if (previewError()) {
+              <div class="preview-placeholder">
+                <i class="bi bi-shield-lock preview-icon"></i>
+                <p>{{ previewError() }}</p>
+              </div>
+            } @else if (previewType() === 'pdf' && safePreviewUrl(); as url) {
+              <iframe class="pdf-frame" [src]="url" title="PDF Preview"></iframe>
+            } @else if (previewType() === 'image' && safePreviewUrl(); as url) {
+              <img class="image-preview" [src]="url" [alt]="doc.fileName" />
+            } @else {
+              <div class="preview-placeholder">
+                <i class="bi bi-file-earmark-arrow-down preview-icon"></i>
+                <p>Inline browser preview is not available for {{ getFileExtension(doc.fileName) }} files.</p>
+                @if (canDownload()) {
+                  <button type="button" class="btn btn-primary btn-sm" (click)="onDownload(doc)">
+                    <i class="bi bi-download"></i> Download to View
+                  </button>
+                }
+              </div>
+            }
+          </div>
+
+          @if (doc.description) {
+            <div class="section-title">Description</div>
+            <p class="doc-desc-para">{{ doc.description }}</p>
+          }
+
+          <!-- Technical & Compliance Metadata -->
+          <div class="section-title">Compliance Metadata &amp; Integrity</div>
+          <div class="metadata-grid">
+            <div class="grid-item">
+              <label>File Name</label>
+              <span>{{ doc.fileName }}</span>
+            </div>
+            <div class="grid-item">
+              <label>Category</label>
+              <span>{{ formatCategory(doc.category) }}</span>
+            </div>
+            <div class="grid-item">
+              <label>Uploaded By</label>
+              <span>{{ doc.uploadedBy || 'System' }}</span>
+            </div>
+            <div class="grid-item">
+              <label>Linked Entity</label>
+              <span class="mono-text">{{ formatEntityLink(doc) }}</span>
+            </div>
+            <div class="grid-item">
+              <label>Expiry Date</label>
+              <span [class.text-danger]="doc.isExpired">{{ doc.expiryDate ? formatEastAfricaDate(doc.expiryDate) : 'No Expiry' }}</span>
+            </div>
+            <div class="grid-item">
+              <label>Verified By</label>
+              <span>{{ doc.verifiedBy ? doc.verifiedBy + ' (' + formatEastAfricaDate(doc.verifiedAt) + ')' : 'Not verified yet' }}</span>
+            </div>
+            <div class="grid-item col-span-2">
+              <label>SHA-256 Checksum</label>
+              <span class="mono-text">{{ doc.sha256Hash || 'Unavailable' }}</span>
+            </div>
+            @if (doc.statusRemarks) {
+              <div class="grid-item col-span-2">
+                <label>Review / Archive Remarks</label>
+                <span>{{ doc.statusRemarks }}</span>
+              </div>
+            }
+          </div>
+
+          <!-- Compliance Review Controls -->
+          @if (canVerify() || canArchive()) {
+            <div class="review-box">
+              <label for="statusRemarksInput">Compliance Review Remarks (Optional)</label>
+              <input
+                id="statusRemarksInput"
+                type="text"
+                class="form-control"
+                placeholder="Add verification or archive notes..."
+                [ngModel]="statusRemarks()"
+                (ngModelChange)="statusRemarks.set($event)" />
+            </div>
+          }
+        </div>
+
+        <div class="modal-footer modal-footer-between">
+          <div class="footer-left-actions">
+            @if (canDelete()) {
+              @if (!confirmDelete()) {
+                <button type="button" class="btn btn-danger btn-sm" (click)="confirmDelete.set(true)" [disabled]="actionSubmitting()">
+                  <i class="bi bi-trash"></i> Delete
+                </button>
+              } @else {
+                <span class="confirm-delete-prompt">Confirm soft delete?</span>
+                <button type="button" class="btn btn-danger btn-sm" (click)="deleteDocument(doc)" [disabled]="actionSubmitting()">
+                  Yes, Delete
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" (click)="confirmDelete.set(false)" [disabled]="actionSubmitting()">
+                  Cancel
+                </button>
+              }
+            }
+          </div>
+
+          <div class="footer-right-actions">
+            @if (canArchive() && doc.status !== 'Archived') {
+              <button type="button" class="btn btn-secondary" (click)="updateStatus(doc, 'Archived')" [disabled]="actionSubmitting()">
+                <i class="bi bi-archive"></i> Archive
+              </button>
+            }
+            @if (canVerify() && doc.status !== 'Verified') {
+              <button type="button" class="btn btn-success" (click)="updateStatus(doc, 'Verified')" [disabled]="actionSubmitting()">
+                <i class="bi bi-shield-check"></i> Verify
+              </button>
+            }
+            @if (canDownload()) {
+              <button type="button" class="btn btn-primary" (click)="onDownload(doc)" [disabled]="downloadingDocId() !== null">
+                <i class="bi bi-download"></i> Download
+              </button>
+            }
+            <button type="button" class="btn btn-secondary" (click)="closeViewModal()">Close</button>
+          </div>
         </div>
       </div>
     </div>
