@@ -199,18 +199,23 @@
       <h3>📊 ISSUANCE BY DEPARTMENT</h3>
     </div>
     <div class="category-list">
-      @for (dept of issuanceByDepartment(); track dept.name) {
-        <div class="category-item">
-          <div class="category-info">
-            <span class="category-name">{{ dept.name }}</span>
-            <span class="category-stats">{{ dept.units }} units</span>
-            <span class="category-value">{{ formatValue(dept.value) }}</span>
-          </div>
-          <div class="progress-bar">
-            <div class="progress-fill" [style.width.%]="dept.percentage"></div>
-            <span class="progress-label">{{ dept.percentage }}%</span>
-          </div>
-        </div>
+      @for (issuance of filteredIssuances(); track issuance.sivNumber) {
+      <tr>
+        <td>{{ issuance.date }}</td>
+        <td><span class="siv-badge">{{ issuance.sivNumber }}</span></td>
+        <td>{{ issuance.requester }}</td>
+        <td><span class="dept-badge">{{ issuance.department }}</span></td>
+        <td>{{ issuance.item }}</td>
+        <td>{{ issuance.quantity }}</td>
+        <td>${{ issuance.value }}</td>
+      </tr>
+      } @empty {
+      <tr>
+        <td colspan="7" style="text-align: center; color: #94a3b8; padding: 24px;">
+          <i class="bi bi-inbox" style="font-size: 24px; display: block; margin-bottom: 8px;"></i>
+          No issuance records found in the selected date range.
+        </td>
+      </tr>
       }
     </div>
   </div>

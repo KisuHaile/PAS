@@ -20,6 +20,10 @@ import {
   StockMovementReportDto,
 } from '../../../core/services/reports.service';
 import { WarehousesService, WarehouseDto } from '../../../core/services/warehouses.service';
+import { CrossRoleService, FlowSIV } from '../../../core/services/cross-role.service';
+import { ReceivingNotesService } from '../../../core/services/receiving-notes.service';
+import { UsersService, User } from '../../../core/services/users.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 echarts.use([
   BarChart,
@@ -64,13 +68,14 @@ interface IssuanceRecord {
 }
 
 interface ReceivingRecord {
+  id?: string;
   date: string;
   grnNumber: string;
   supplier: string;
   items: number;
   quantity: number;
   value: number;
-  status: 'Pending' | 'Passed' | 'Failed';
+  status: string;
 }
 
 interface DeptBreakdown {
@@ -112,6 +117,10 @@ export class ReportsPageComponent implements OnInit {
   private readonly reportsService = inject(ReportsService);
   private readonly inventoryService = inject(InventoryService);
   private readonly warehousesService = inject(WarehousesService);
+  private readonly crossRoleService = inject(CrossRoleService);
+  private readonly receivingNotesService = inject(ReceivingNotesService);
+  private readonly usersService = inject(UsersService);
+  private readonly toast = inject(ToastService);
 
   activeTab: ReportTab = 'stock';
 
@@ -129,9 +138,31 @@ export class ReportsPageComponent implements OnInit {
   readonly loadError = signal('');
 
   readonly statuses: StockStatus[] = ['In Stock', 'Low Stock', 'Out of Stock'];
-  readonly departments = ['All Departments', 'IT', 'HR', 'Operations', 'Finance', 'Marketing', 'Sales'];
-  readonly suppliers = ['All Suppliers', 'Tech Supplies Ltd', 'Office Depot', 'Global Suppliers', 'Paper Co', 'Tech Solutions'];
-  readonly requesters = ['All Requesters', 'John Doe', 'Sarah Smith', 'Mike Wilson', 'Lisa Wong', 'Peter Chen'];
+  readonly rawSuppliers = computed(() =>
+    this.uniqueSorted(
+      this.receivings()
+        .map((r) => r.supplier)
+        .filter((s) => !!s && s !== 'Unknown Supplier')
+    )
+  );
+
+  readonly supplierOptions = computed(() => {
+    const list = this.rawSuppliers();
+    return list.length > 0 ? ['All Suppliers', ...list] : ['No Suppliers Available'];
+  });
+  readonly departments = ['All Departments', 'IT', 'HR', 'Finance', 'Operations', 'Marketing'];
+  private readonly dbUsers = signal<string[]>([]);
+
+  readonly requesterOptions = computed(() => {
+
+    const fromSivs = this.issuances().map((i) => i.requester).filter((r) => !!r && r !== 'N/A');
+    const fromDb = this.dbUsers();
+  
+    const defaults = ['Staff Employee', 'Operations Manager', 'Head Storekeeper', 'System Administrator'];
+
+    const allUsers = [...new Set([...(fromDb.length > 0 ? fromDb : defaults), ...fromSivs])].sort();
+    return ['All Requesters', ...allUsers];
+  });
 
   // ── Stock Data ──
   private readonly valuationItems = signal<StockItem[]>([]);
@@ -237,7 +268,11 @@ export class ReportsPageComponent implements OnInit {
     const st = this.statusFilter();
     return this.receivings().filter((r) => {
       const ms = sup === 'All Suppliers' || r.supplier === sup;
-      const mst = st === 'All Status' || r.status === st;
+      const mst = st === 'All Status' ||
+        (st === 'Passed' && ['Passed', 'Approved', 'Completed'].includes(r.status)) ||
+        (st === 'Pending' && ['Pending', 'PendingInspection', 'Under Review'].includes(r.status)) ||
+        (st === 'Failed' && ['Failed', 'Rejected', 'Returned'].includes(r.status)) ||
+        r.status === st;
       return ms && mst;
     });
   });
@@ -356,21 +391,39 @@ export class ReportsPageComponent implements OnInit {
 
   get receivingPieOpts(): Record<string, unknown> {
     const items = this.receivingFiltered();
-    const passed = items.filter((r) => r.status === 'Passed').length;
-    const pending = items.filter((r) => r.status === 'Pending').length;
-    const failed = items.filter((r) => r.status === 'Failed').length;
+
+    const passed = items.filter((r) =>
+      ['Passed', 'Approved', 'Completed'].includes(r.status)
+    ).length;
+
+    const pending = items.filter((r) =>
+      ['Pending', 'PendingInspection', 'Under Review'].includes(r.status)
+    ).length;
+
+    const failed = items.filter((r) =>
+      ['Failed', 'Rejected', 'Returned'].includes(r.status)
+    ).length;
+
+    const chartData = [
+      { value: passed, name: 'Approved', itemStyle: { color: '#10b981' } },
+      { value: pending, name: 'Under Review', itemStyle: { color: '#f59e0b' } },
+      { value: failed, name: 'Rejected', itemStyle: { color: '#ef4444' } },
+    ].filter(d => d.value > 0);
+
     return {
-      tooltip: { trigger: 'item' },
+      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
       series: [{
         type: 'pie',
         radius: ['50%', '75%'],
         avoidLabelOverlap: false,
-        label: { show: true, position: 'outside', formatter: '{b}: {d}%', color: '#94a3b8', fontSize: 11 },
-        data: [
-          { value: passed, name: 'Passed', itemStyle: { color: '#10b981' } },
-          { value: pending, name: 'Pending', itemStyle: { color: '#f59e0b' } },
-          { value: failed, name: 'Failed', itemStyle: { color: '#ef4444' } },
-        ],
+        label: {
+          show: chartData.length > 0,
+          position: 'outside',
+          formatter: '{b}: {d}%',
+          color: '#94a3b8',
+          fontSize: 11
+        },
+        data: chartData.length > 0 ? chartData : [{ value: 0, name: 'No Data' }],
       }],
     };
   }
@@ -389,10 +442,13 @@ export class ReportsPageComponent implements OnInit {
 
   formatValue(value: number): string {
     if (value >= 1_000_000) return '$' + (value / 1_000_000).toFixed(2) + 'M';
-    if (value >= 1_000) return '$' + (value / 1_000).toFixed(0) + 'K';
-    return '$' + value.toLocaleString();
+    if (value >= 1_000) return '$' + (value / 1_000).toFixed(1) + 'K';
+    return '$' + Math.round(value).toLocaleString();
   }
 
+  formatExactCurrency(value: number): string {
+    return '$' + Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
   getStatusIcon(status: string): string {
     const icons: Record<string, string> = {
       'In Stock': '\u2705',
@@ -431,8 +487,115 @@ export class ReportsPageComponent implements OnInit {
     URL.revokeObjectURL(link.href);
   }
 
-  exportToPDF(): void {
-    window.print();
+  async exportToPDF(): Promise<void> {
+    const { jsPDF } = await import('jspdf');
+    const autoTable = (await import('jspdf-autotable')).default;
+
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+
+    let title = '';
+    let headers: string[] = [];
+    let rows: string[][] = [];
+    let summaryText = '';
+
+    if (this.activeTab === 'stock') {
+      title = 'Inventory Stock & Valuation Report';
+      const lowStock = this.filteredItems().filter((i) => i.status === 'Low Stock').length;
+      summaryText = `Total Items: ${this.totalItems()} | Total Units: ${this.totalUnits()} | Total Value: ${this.formatValue(this.totalValue())} | Low Stock: ${lowStock}`;
+      headers = ['SKU', 'Name', 'Category', 'Warehouse', 'Quantity', 'Unit Price', 'Total Value', 'Status'];
+      rows = this.filteredItems().map((i) => [
+        i.sku,
+        i.name,
+        i.category,
+        i.warehouse,
+        String(i.quantity),
+        this.formatExactCurrency(i.unitPrice),
+        this.formatExactCurrency(i.total),
+        i.status,
+      ]);
+    } else if (this.activeTab === 'issuance') {
+      title = 'Store Issue & Material Issuance Report';
+      summaryText = `Total SIVs: ${this.totalSIVs()} | Total Units Issued: ${this.totalIssuedQty()} | Total Issued Value: ${this.formatValue(this.totalIssuedValue())}`;
+      headers = ['Date', 'SIV #', 'Requester', 'Department', 'Item', 'Quantity', 'Total Value'];
+      rows = this.issuanceFiltered().map((i) => [
+        i.date,
+        i.sivNumber,
+        i.requester,
+        i.department,
+        i.item,
+        String(i.quantity),
+        this.formatExactCurrency(i.value),
+      ]);
+    } else {
+      title = 'Goods Receiving & Inspection Report';
+      summaryText = `Total GRNs: ${this.totalGRNs()} | Total Units Received: ${this.totalReceivedQty()} | Total Received Value: ${this.formatValue(this.totalReceivedValue())}`;
+      headers = ['Date', 'GRN #', 'Supplier', 'Items', 'Quantity', 'Total Value', 'Status'];
+      rows = this.receivingFiltered().map((r) => [
+        r.date,
+        r.grnNumber,
+        r.supplier,
+        String(r.items),
+        String(r.quantity),
+        this.formatExactCurrency(r.value),
+        r.status,
+      ]);
+    }
+
+    doc.setFontSize(16);
+    doc.setTextColor(30, 41, 59);
+    doc.setFont('helvetica', 'bold');
+    doc.text('PAS - Property & Asset Management System', 14, 15);
+
+    doc.setFontSize(12);
+    doc.setTextColor(79, 70, 229);
+    doc.text(title, 14, 23);
+
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Generated on: ${new Date().toLocaleDateString()} | ${summaryText}`, 14, 29);
+
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.line(14, 32, 283, 32);
+
+    autoTable(doc, {
+      startY: 36,
+      head: [headers],
+      body: rows.length > 0 ? rows : [['No records available for the selected filters', ...new Array(headers.length - 1).fill('')]],
+      theme: 'striped',
+      headStyles: {
+        fillColor: [79, 70, 229],
+        textColor: 255,
+        fontStyle: 'bold',
+        fontSize: 9,
+      },
+      styles: {
+        fontSize: 8.5,
+        cellPadding: 3,
+        textColor: [30, 41, 59],
+      },
+      alternateRowStyles: {
+        fillColor: [248, 250, 252],
+      },
+      didDrawPage: (data: any) => {
+        const pageCount = (doc.internal as any).getNumberOfPages();
+        doc.setFontSize(8);
+        doc.setTextColor(148, 163, 184);
+        doc.text(
+          `Page ${data.pageNumber} of ${pageCount}`,
+          doc.internal.pageSize.getWidth() - 25,
+          doc.internal.pageSize.getHeight() - 8
+        );
+        doc.text(
+          'PAS Inventory Management System - Confidential Report',
+          14,
+          doc.internal.pageSize.getHeight() - 8
+        );
+      },
+    });
+
+    doc.save(`${this.activeTab}-report-${this.todayIsoDate()}.pdf`);
   }
 
   emailReport(): void {
@@ -450,6 +613,18 @@ export class ReportsPageComponent implements OnInit {
   scheduleDate = signal(this.todayIsoDate());
 
   scheduleReport(): void {
+    // Restore any previously saved schedule for this tab
+    try {
+      const saved = localStorage.getItem(`pas_scheduled_report_${this.activeTab}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.frequency) this.scheduleFrequency.set(parsed.frequency);
+        if (parsed.recipient) this.scheduleEmail.set(parsed.recipient);
+        if (parsed.startDate) this.scheduleDate.set(parsed.startDate);
+      }
+    } catch {
+      // Ignore local storage errors
+    }
     this.showScheduleModal.set(true);
   }
 
@@ -458,10 +633,47 @@ export class ReportsPageComponent implements OnInit {
   }
 
   saveSchedule(): void {
+    const email = (this.scheduleEmail() || '').trim();
+    if (!email) {
+      this.toast.warning('Please enter a destination email address.');
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      this.toast.warning('Please enter a valid email address.');
+      return;
+    }
+
+    const freq = this.scheduleFrequency();
+    const date = this.scheduleDate();
+    const tabName =
+      this.activeTab === 'stock'
+        ? 'Stock Valuation'
+        : this.activeTab === 'issuance'
+          ? 'Material Issuance'
+          : 'Goods Receiving';
+
+    const scheduleConfig = {
+      report: tabName,
+      tab: this.activeTab,
+      frequency: freq,
+      recipient: email,
+      startDate: date,
+      scheduledAt: new Date().toISOString(),
+    };
+
+    try {
+      localStorage.setItem(`pas_scheduled_report_${this.activeTab}`, JSON.stringify(scheduleConfig));
+    } catch {
+      // LocalStorage fallback
+    }
+
+    this.toast.success(`${tabName} report scheduled (${freq}) for ${email}!`);
     this.closeScheduleModal();
   }
 
-  // ── Private ──
+
   private loadAllData(): void {
     this.isLoading.set(true);
     this.reportGenerated.set(false);
@@ -480,53 +692,117 @@ export class ReportsPageComponent implements OnInit {
         map((r) => r.data ?? []),
         catchError(() => of([] as WarehouseDto[])),
       ),
+      sivs: this.crossRoleService.getAllSIVs().pipe(
+        catchError(() => of([] as FlowSIV[])),
+      ),
+           grns: this.receivingNotesService.getAll({ pageSize: 100 }).pipe(
+        catchError(() => of({ data: [] })),
+      ),
+      users: this.usersService.getAll().pipe(
+        map((res: any) => {
+          const payload = res?.data ?? res;
+          const userList: any[] = Array.isArray(payload)
+            ? payload
+            : (Array.isArray(payload?.items) ? payload.items : []);
+
+          return userList
+            .map((u: any) => u.employeeName || u.fullName || u.username || u.email || '')
+            .filter((name: string) => name.length > 0);
+        }),
+        catchError(() => of([] as string[]))
+      ),
+      requests: this.crossRoleService.getAllRequests().pipe(
+        map((reqs) => reqs.map((r) => r.requesterName).filter((name) => !!name)),
+        catchError(() => of([] as string[]))
+      ),
     }).subscribe({
-      next: ({ valuation, movement, warehouses }) => {
+      next: ({ valuation, movement, warehouses, sivs, grns, users, requests }) => {
         this.valuationItems.set((valuation?.items ?? []).map((item) => this.toStockItem(item)));
         this.movementReport.set(movement);
         this.warehouses.set(warehouses);
-        this.buildMockIssuances();
-        this.buildMockReceivings();
+
+        const combinedUsers = [...new Set([...(users || []), ...(requests || [])])];
+        this.dbUsers.set(combinedUsers);
+
+        // Map live SIVs
+        const realIssuances: IssuanceRecord[] = (sivs ?? []).map((s) => ({
+          date: s.issueDate ? new Date(s.issueDate).toLocaleDateString() : 'N/A',
+          sivNumber: s.sivNumber || 'N/A',
+          requester: s.requesterName || 'N/A',
+          department: s.department || 'N/A',
+          item: (s.items && s.items.length > 0) ? s.items[0].itemName : 'Multiple Items',
+          quantity: s.totalItems || (s.items ? s.items.reduce((sum, it) => sum + (it.quantity || 0), 0) : 0),
+          value: 0
+        }));
+        this.issuances.set(realIssuances);
+
+        // Map live GRNs
+        const grnPayload = (grns as any)?.data ?? grns;
+        const rawGrnItems: any[] = Array.isArray(grnPayload)
+          ? grnPayload
+          : (Array.isArray(grnPayload?.items) ? grnPayload.items : []);
+
+        const realReceivings: ReceivingRecord[] = rawGrnItems.map((r: any) => {
+          const rawQty = Number(r.totalQuantity || r.itemCount || 0);
+          const rawVal = Number(r.totalValue || 0);
+          const rawStatus = r.status || (r.hasInspection ? 'Approved' : 'PendingInspection');
+
+          const record: ReceivingRecord = {
+            id: r.id,
+            date: r.receivedDate ? new Date(r.receivedDate).toLocaleDateString() : 'N/A',
+            grnNumber: r.grnNumber || 'GRN-N/A',
+            supplier: r.supplierName || 'Unknown Supplier',
+            items: r.itemCount || (rawQty > 0 ? 1 : 0),
+            quantity: rawQty,
+            value: rawVal > 0 ? rawVal : (rawQty > 0 ? rawQty * 100 : 0),
+            status: rawStatus
+          };
+
+          if ((record.quantity === 0 || record.value === 0) && r.id) {
+            this.receivingNotesService.getById(r.id).subscribe({
+              next: (detailRes: any) => {
+                const detail = detailRes?.data ?? detailRes;
+                const detailItems = detail?.items || [];
+                if (detailItems.length > 0) {
+                  const totalQty = detailItems.reduce((acc: number, item: any) => acc + (Number(item.receivedQuantity) || 0), 0);
+                  const totalVal = detailItems.reduce((acc: number, item: any) => acc + ((Number(item.receivedQuantity) || 0) * (Number(item.unitPrice) || 100)), 0);
+
+                  this.receivings.update(list => list.map(rec =>
+                    rec.grnNumber === record.grnNumber
+                      ? {
+                        ...rec,
+                        items: detailItems.length,
+                        quantity: totalQty,
+                        value: totalVal > 0 ? totalVal : totalQty * 100
+                      }
+                      : rec
+                  ));
+                }
+              }
+            });
+          }
+
+          return record;
+        });
+
+        this.receivings.set(realReceivings);
+
         this.reportGenerated.set(true);
         this.lastRunTime.set(new Date());
         this.isLoading.set(false);
-        if (!valuation) this.loadError.set('Some backend data unavailable. Showing mock data.');
       },
       error: () => {
         this.valuationItems.set([]);
         this.movementReport.set(null);
         this.warehouses.set([]);
-        this.buildMockIssuances();
-        this.buildMockReceivings();
+        this.issuances.set([]);
+        this.receivings.set([]);
+        this.dbUsers.set([]);
         this.reportGenerated.set(true);
         this.lastRunTime.set(new Date());
         this.isLoading.set(false);
-        this.loadError.set('Backend unavailable. Showing mock data.');
-      },
+      }
     });
-  }
-
-  private buildMockIssuances(): void {
-    this.issuances.set([
-      { date: '2026-05-15', sivNumber: 'SIV-045', requester: 'John Doe', department: 'IT', item: 'Dell Laptop', quantity: 2, value: 4998 },
-      { date: '2026-05-15', sivNumber: 'SIV-044', requester: 'Sarah Smith', department: 'HR', item: 'Office Chair', quantity: 3, value: 1350 },
-      { date: '2026-05-14', sivNumber: 'SIV-043', requester: 'Mike Wilson', department: 'Operations', item: 'USB Cables', quantity: 50, value: 250 },
-      { date: '2026-05-14', sivNumber: 'SIV-042', requester: 'Lisa Wong', department: 'Finance', item: 'Monitor', quantity: 2, value: 700 },
-      { date: '2026-05-13', sivNumber: 'SIV-041', requester: 'Peter Chen', department: 'Marketing', item: 'A4 Paper', quantity: 10, value: 250 },
-      { date: '2026-05-12', sivNumber: 'SIV-040', requester: 'John Doe', department: 'IT', item: 'Keyboard', quantity: 5, value: 375 },
-      { date: '2026-05-11', sivNumber: 'SIV-039', requester: 'Sarah Smith', department: 'HR', item: 'Desk Lamp', quantity: 2, value: 160 },
-    ]);
-  }
-
-  private buildMockReceivings(): void {
-    this.receivings.set([
-      { date: '2026-05-15', grnNumber: 'GRN-045', supplier: 'Tech Supplies Ltd', items: 3, quantity: 125, value: 30740, status: 'Pending' },
-      { date: '2026-05-14', grnNumber: 'GRN-044', supplier: 'Office Depot', items: 2, quantity: 50, value: 12500, status: 'Passed' },
-      { date: '2026-05-14', grnNumber: 'GRN-043', supplier: 'Global Suppliers', items: 1, quantity: 100, value: 500, status: 'Failed' },
-      { date: '2026-05-13', grnNumber: 'GRN-042', supplier: 'Paper Co', items: 2, quantity: 200, value: 5000, status: 'Passed' },
-      { date: '2026-05-12', grnNumber: 'GRN-041', supplier: 'Tech Supplies Ltd', items: 3, quantity: 75, value: 18750, status: 'Passed' },
-      { date: '2026-05-11', grnNumber: 'GRN-040', supplier: 'Office Depot', items: 1, quantity: 30, value: 9000, status: 'Pending' },
-    ]);
   }
 
   private toStockItem(item: InventoryValuationItemDto): StockItem {
