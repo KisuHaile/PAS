@@ -14,8 +14,9 @@ public class CreateItemMasterCommandValidator : AbstractValidator<CreateItemMast
             .NotEmpty().WithMessage("Item name is required.")
             .MaximumLength(100).WithMessage("Item name must not exceed 100 characters.");
 
-        RuleFor(v => v.CategoryId)
-            .NotEmpty().WithMessage("Category is required.");
+        RuleFor(v => v)
+             .Must(v => v.CategoryId != Guid.Empty || !string.IsNullOrWhiteSpace(v.CategoryName))
+             .WithMessage("Category is required.");
 
         RuleFor(v => v.UnitOfMeasure)
             .NotEmpty().WithMessage("Unit of measure is required.")
