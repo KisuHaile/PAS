@@ -28,6 +28,12 @@ public class GetAuditTrailFiltersHandler : IRequestHandler<GetAuditTrailFiltersQ
             .OrderBy(e => e)
             .ToListAsync(cancellationToken);
 
+        if (!entityNames.Contains("ComplianceAudit", StringComparer.OrdinalIgnoreCase))
+        {
+            entityNames.Add("ComplianceAudit");
+            entityNames.Sort(StringComparer.OrdinalIgnoreCase);
+        }
+
         var result = new AuditTrailFiltersDto
         {
             Actions = actions,
