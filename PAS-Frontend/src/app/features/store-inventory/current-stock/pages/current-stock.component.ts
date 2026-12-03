@@ -245,8 +245,11 @@ export class CurrentStockComponent implements OnInit {
     }
   }
 
-  openBulkAdjustModal(): void {
-    if (this.selected().size === 0) return;
+   openBulkAdjustModal(): void {
+    if (this.selected().size === 0) {
+      alert('Please select at least one item using the checkboxes before clicking Bulk Adjust.');
+      return;
+    }
     this.bulkAdjustQty.set(1);
     this.bulkAdjustType.set('decrease');
     this.bulkAdjustReason.set('Bulk adjustment');
@@ -261,10 +264,18 @@ export class CurrentStockComponent implements OnInit {
     const ids = Array.from(this.selected());
     if (!ids.length) return;
     const qty = Number(this.bulkAdjustQty());
-    if (Number.isNaN(qty)) return;
+    if (Number.isNaN(qty) || qty < 0) {
+      alert('Please enter a valid non-negative quantity.');
+      return;
+    }
+
+    this.loading.set(true);
+    let successCount = 0;
+    let failCount = 0;
+
     for (const id of ids) {
       try {
-        await firstValueFrom(
+        const res: any = await firstValueFrom(
           this.inventory.adjustStock({
             itemId: id,
             shelfId: '',
@@ -273,13 +284,25 @@ export class CurrentStockComponent implements OnInit {
             reason: this.bulkAdjustReason() || 'Bulk adjustment',
           }),
         );
+        if (res?.success !== false) {
+          successCount++;
+        } else {
+          failCount++;
+        }
       } catch (error) {
-        console.error('Bulk adjust error', error);
+        console.error('Bulk adjust error for item', id, error);
+        failCount++;
       }
     }
+
+    this.loading.set(false);
     this.showBulkAdjustModal.set(false);
     this.clearSelection();
     this.loadStock();
+
+    if (failCount > 0) {
+      alert(`Adjusted ${successCount} item(s). Failed to adjust ${failCount} item(s).`);
+    }
   }
 
   openItemAdjustModal(item: StockItem): void {
@@ -347,7 +370,7 @@ export class CurrentStockComponent implements OnInit {
   loadStock(): void {
     this.loading.set(true);
     this.loadError.set(null);
-    const params: { warehouseId?: string } = {};
+    const params: { warehouseId?: string; pageSize?: number } = { pageSize: 500 };
     const wname = this.warehouseFilter();
     if (wname !== 'All Warehouses') {
       const id = this.warehouseNameToId.get(wname);
@@ -362,11 +385,29 @@ export class CurrentStockComponent implements OnInit {
           return;
         }
 
-        const rows = res.data.map((row) => this.mapRow(row));
+        const rawRows = res.data as any[];
+        const rows = rawRows.map((row) => this.mapRow(row));
         this.stockItems.set(rows);
         const low = rows.filter((item) => item.status !== 'good').length;
         const units = rows.reduce((sum, item) => sum + item.quantity, 0);
-        this.summary.set({ totalItems: rows.length, totalValue: 0, totalUnits: units, lowStock: low, inStock: rows.length - low });
+        const val = rawRows.reduce((sum, r) => {
+          const q = Number(r.currentQuantity ?? r.currentStock ?? 0);
+          const price = Number(r.unitPrice ?? 0);
+          return sum + (q * price);
+        }, 0);
+        const distinctInStockSkus = new Set(
+          rawRows
+            .filter((r) => Number(r.currentQuantity ?? r.currentStock ?? 0) > 0)
+            .map((r) => r.itemId || r.sku || r.id)
+        ).size;
+
+        this.summary.set({
+          totalItems: distinctInStockSkus,
+          totalValue: val,
+          totalUnits: units,
+          lowStock: low,
+          inStock: rows.filter(i => i.quantity > 0).length
+        });
       },
       error: (error: unknown) => {
         this.loading.set(false);
@@ -376,11 +417,16 @@ export class CurrentStockComponent implements OnInit {
     });
   }
 
-  private mapRow(row: InventoryStockDto): StockItem {
-    const min = Number(row.minimumThreshold) || 0;
-    const qty = Number(row.currentStock) || 0;
+  private mapRow(row: any): StockItem {
+    const min = Number(row.minStockLevel ?? row.minimumThreshold ?? 0);
+    const qty = Number(row.currentQuantity ?? row.currentStock ?? 0);
+    const reserved = Number(row.reservedQuantity ?? row.reservedStock ?? 0);
+    const available = Number(row.availableQuantity ?? row.availableStock ?? (qty - reserved));
+
     let status: 'good' | 'low' | 'critical' = 'good';
-    if (min > 0) {
+    if (qty === 0) {
+      status = 'critical';
+    } else if (min > 0) {
       if (qty <= min * 0.25) status = 'critical';
       else if (qty <= min) status = 'low';
     }
@@ -389,12 +435,12 @@ export class CurrentStockComponent implements OnInit {
       id: row.id,
       sku: row.sku || '\u2014',
       name: row.itemName || '\u2014',
-      category: 'General',
+      category: row.categoryName || row.category || 'General',
       warehouse: row.warehouseName || '\u2014',
       shelf: row.shelfLocation || '\u2014',
       quantity: qty,
-      reserved: Number(row.reservedStock) || 0,
-      available: row.availableStock != null ? Number(row.availableStock) : qty,
+      reserved: reserved,
+      available: available,
       status,
     };
   }
