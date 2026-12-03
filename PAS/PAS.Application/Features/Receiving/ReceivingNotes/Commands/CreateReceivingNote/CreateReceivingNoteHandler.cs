@@ -83,10 +83,16 @@ public class CreateReceivingNoteCommandHandler : IRequestHandler<CreateReceiving
 
         _context.ReceivingNotes.Add(receivingNote);
 
-        // Add items to receiving note (you would need a ReceivingNoteItem entity)
-        // This is simplified - you should create a ReceivingNoteItem entity in Domain
+        // Save receiving note items & stock ledger entries
         foreach (var item in request.Items)
         {
+            var noteItem = new Domain.Receiving.ReceivingNoteItem(
+                receivingNote.Id,
+                item.ItemId,
+                item.Quantity,
+                item.UnitPrice);
+            receivingNote.Items.Add(noteItem);
+
             // Create stock ledger entry for received items (pending inspection)
             var ledger = new StockLedger(
                 item.ItemId,
