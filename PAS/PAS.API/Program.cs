@@ -51,7 +51,8 @@ builder.Services.AddHttpContextAccessor();
 
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"));
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("EmailSettings"));
-builder.Services.Configure<FileStorageSettings>(builder.Configuration.GetSection("FileStorage"));
+builder.Services.Configure<global::Application.Common.Models.FileStorageSettings>(builder.Configuration.GetSection("FileStorage"));
+builder.Services.Configure<PAS.API.Configurations.FileStorageSettings>(builder.Configuration.GetSection("FileStorage"));
 builder.Services.Configure<ImageAnalysisSettings>(builder.Configuration.GetSection("ImageAnalysis"));
 
 PAS.API.Extensions.ServiceCollectionExtensions.AddCorsPolicy(builder.Services, builder.Configuration);
@@ -136,17 +137,21 @@ if (app.Environment.IsDevelopment())
 
 app.UseStaticFiles();
 
-var fileStorageSettings = app.Services.GetRequiredService<IOptions<FileStorageSettings>>().Value;
+var fileStorageSettings = app.Services.GetRequiredService<IOptions<PAS.API.Configurations.FileStorageSettings>>().Value;
 if (string.Equals(fileStorageSettings.Provider, "Local", StringComparison.OrdinalIgnoreCase)
     && !string.IsNullOrWhiteSpace(fileStorageSettings.LocalPath))
 {
     var physicalPath = Path.GetFullPath(fileStorageSettings.LocalPath);
     Directory.CreateDirectory(physicalPath);
 
+    // Restrict static file serving strictly to /uploads/profile so compliance documents
+    // under LocalPath/documents can only be accessed via authenticated, audited API endpoints.
+    var profileUploadsPath = Path.Combine(physicalPath, "profile");
+    Directory.CreateDirectory(profileUploadsPath);
     app.UseStaticFiles(new StaticFileOptions
     {
-        FileProvider = new PhysicalFileProvider(physicalPath),
-        RequestPath = "/uploads"
+        FileProvider = new PhysicalFileProvider(profileUploadsPath),
+        RequestPath = "/uploads/profile"
     });
 }
 

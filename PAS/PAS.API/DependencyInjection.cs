@@ -15,7 +15,8 @@ public static class DependencyInjection
     {
         services.Configure<JwtSettings>(configuration.GetSection("JwtSettings"));
         services.Configure<EmailSettings>(configuration.GetSection("EmailSettings"));
-        services.Configure<FileStorageSettings>(configuration.GetSection("FileStorageSettings"));
+        services.Configure<global::Application.Common.Models.FileStorageSettings>(configuration.GetSection("FileStorage"));
+        services.Configure<FileStorageSettings>(configuration.GetSection("FileStorage"));
         services.Configure<CorsSettings>(configuration.GetSection("CorsSettings"));
         services.Configure<ImageAnalysisSettings>(configuration.GetSection("ImageAnalysis"));
 
