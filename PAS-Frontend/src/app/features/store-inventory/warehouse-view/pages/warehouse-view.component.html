@@ -17,9 +17,9 @@
   <section class="warehouse-selector">
     <div class="selector-left">
       <label class="selector-label"><i class="bi bi-geo-alt"></i> Warehouse</label>
-      <select class="filter-select" [ngModel]="selectedWarehouse()" (ngModelChange)="onWarehouseChange($event)">
-        @for (wh of warehouses; track wh) {
-          <option [value]="wh">{{ wh }}</option>
+         <select class="filter-select" [ngModel]="selectedWarehouseId()" (ngModelChange)="onWarehouseChange($event)">
+        @for (wh of warehousesList(); track wh.id) {
+          <option [value]="wh.id">{{ wh.warehouseName || wh.name }}</option>
         }
       </select>
     </div>
@@ -278,52 +278,31 @@
           <div class="info-grid">
             <div class="info-item">
               <span class="info-label">Name</span>
-              <span class="info-value">Warehouse A</span>
+              <span class="info-value">{{ selectedWarehouse()?.warehouseName || selectedWarehouse()?.name || '—' }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">Code</span>
-              <span class="info-value">WH-01</span>
+              <span class="info-value">{{ selectedWarehouse()?.warehouseCode || selectedWarehouse()?.locationCode || '—' }}</span>
             </div>
             <div class="info-item">
-              <span class="info-label">Type</span>
-              <span class="info-value">Main Warehouse</span>
+              <span class="info-label">Location / Address</span>
+              <span class="info-value">{{ selectedWarehouse()?.address || selectedWarehouse()?.location || selectedWarehouse()?.city || '—' }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">Status</span>
-              <span class="info-value"><span class="status-badge status-green">&#9679; Active</span></span>
+              <span class="info-value">
+                <span class="status-badge" [class.status-green]="selectedWarehouse()?.isActive !== false">
+                  ● {{ selectedWarehouse()?.isActive !== false ? 'Active' : 'Inactive' }}
+                </span>
+              </span>
             </div>
             <div class="info-item">
               <span class="info-label">Manager</span>
-              <span class="info-value">John Doe</span>
+              <span class="info-value">{{ selectedWarehouse()?.managerName || selectedWarehouse()?.contactPerson || '—' }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">Phone</span>
-              <span class="info-value">+251-911-234567</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">Email</span>
-              <span class="info-value">wh-a@afrocom.com</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">Created</span>
-              <span class="info-value">Jan 15, 2020</span>
-            </div>
-          </div>
-        </div>
-        <div class="modal-section">
-          <h3><i class="bi bi-geo-alt"></i> Address</h3>
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="info-label">Street</span>
-              <span class="info-value">Bole Road, Near Bole Medhanialem Church</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">City</span>
-              <span class="info-value">Addis Ababa, Ethiopia</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">GPS</span>
-              <span class="info-value">9.0320&deg; N, 38.7469&deg; E</span>
+              <span class="info-value">{{ selectedWarehouse()?.contactNumber || selectedWarehouse()?.contactPhone || '—' }}</span>
             </div>
           </div>
         </div>
