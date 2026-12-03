@@ -187,6 +187,15 @@
             public const string ManageAuditRetention = "Audit.Retention.Manage";
         }
 
+        // ========== COMPLIANCE AUDIT ENGAGEMENT PERMISSIONS ==========
+        public static class ComplianceAudits
+        {
+            public const string View = "ComplianceAudits.View";
+            public const string Create = "ComplianceAudits.Create";
+            public const string Edit = "ComplianceAudits.Edit";
+            public const string Complete = "ComplianceAudits.Complete";
+        }
+
         // ========== NOTIFICATION PERMISSIONS ==========
         public static class Notification
         {

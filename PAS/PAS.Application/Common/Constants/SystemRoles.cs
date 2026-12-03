@@ -144,6 +144,7 @@
                         Permissions.Property.ViewLocations, Permissions.Property.ManageLocations,
                         Permissions.Requisition.ViewRequisitions, Permissions.Requisition.ApproveRequisition,
                         Permissions.Reports.ViewReports,
+                        Permissions.ComplianceAudits.View,
                         Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
@@ -177,6 +178,8 @@
                     {
                         Permissions.Reports.ViewReports, Permissions.Reports.ExportReports,
                         Permissions.Audit.ViewAuditTrail,
+                        Permissions.ComplianceAudits.View, Permissions.ComplianceAudits.Create,
+                        Permissions.ComplianceAudits.Edit, Permissions.ComplianceAudits.Complete,
                         Permissions.Storage.ViewInventory,
                         Permissions.Property.ViewProperties,
                         Permissions.Documents.View, Permissions.Documents.Upload,
@@ -188,6 +191,8 @@
                     {
                         Permissions.Reports.ViewReports, Permissions.Reports.ExportReports,
                         Permissions.Audit.ViewAuditTrail,
+                        Permissions.ComplianceAudits.View, Permissions.ComplianceAudits.Create,
+                        Permissions.ComplianceAudits.Edit, Permissions.ComplianceAudits.Complete,
                         Permissions.Storage.ViewInventory,
                         Permissions.Property.ViewProperties,
                         Permissions.Disposal.ViewDisposals,
@@ -236,6 +241,7 @@
                     {
                         Permissions.Reports.ViewReports,
                         Permissions.Workflow.ViewWorkflows,
+                        Permissions.ComplianceAudits.View,
                         Permissions.Requisition.ViewRequisitions,
                         Permissions.Requisition.ApproveRequisition,
                         Permissions.Requisition.RejectRequisition,

@@ -40,6 +40,14 @@ namespace Application.Common.Security
             public const string View = "Audit.View";
         }
 
+        public static class ComplianceAudits
+        {
+            public const string View = "ComplianceAudits.View";
+            public const string Create = "ComplianceAudits.Create";
+            public const string Edit = "ComplianceAudits.Edit";
+            public const string Complete = "ComplianceAudits.Complete";
+        }
+
         public static class Properties
         {
             public const string Create = "Property.Properties.Create";
