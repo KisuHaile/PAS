@@ -28,6 +28,7 @@ public class InventoryStockController : BaseApiController
         [FromQuery] Guid? itemId = null,
         [FromQuery] Guid? shelfId = null,
         [FromQuery] Guid? warehouseId = null,
+        [FromQuery] string? searchTerm = null,
         [FromQuery] bool? lowStockOnly = null,
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 10)
@@ -37,6 +38,7 @@ public class InventoryStockController : BaseApiController
             ItemId = itemId,
             ShelfId = shelfId,
             WarehouseId = warehouseId,
+            SearchTerm = searchTerm,
             LowStockOnly = lowStockOnly,
             PageNumber = pageNumber,
             PageSize = pageSize

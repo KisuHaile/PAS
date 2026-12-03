@@ -61,6 +61,19 @@ public class GetInventoryStockQueryHandler : IRequestHandler<GetInventoryStockQu
             query = query.Where(i => i.BatchNumber == request.BatchNumber);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.SearchTerm))
+        {
+            var term = request.SearchTerm.Trim().ToLower();
+            query = query.Where(i =>
+                (i.Item != null && (
+                    i.Item.SKU.ToLower().Contains(term) ||
+                    i.Item.ItemName.ToLower().Contains(term))) ||
+                (i.ShelfLocation != null && (
+                    i.ShelfLocation.QRCodeValue.ToLower().Contains(term) ||
+                    (i.ShelfLocation.Aisle + "-" + i.ShelfLocation.Rack + "-" + i.ShelfLocation.ShelfNumber).ToLower().Contains(term))) ||
+                (i.BatchNumber != null && i.BatchNumber.ToLower().Contains(term)));
+        }
+
         var paginatedStock = await query
             .OrderBy(i => i.Item.ItemName)
             .ProjectTo<InventoryStockDto>(_mapper.ConfigurationProvider)

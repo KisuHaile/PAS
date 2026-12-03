@@ -10,6 +10,7 @@ public record GetInventoryStockQuery : IRequest<Result<PaginatedList<InventorySt
     public Guid? ItemId { get; init; }
     public Guid? ShelfId { get; init; }
     public Guid? WarehouseId { get; init; }
+    public string? SearchTerm { get; init; }
     public bool? LowStockOnly { get; init; }
     public bool? ExpiringSoon { get; init; }
     public int? ExpiryDays { get; init; }

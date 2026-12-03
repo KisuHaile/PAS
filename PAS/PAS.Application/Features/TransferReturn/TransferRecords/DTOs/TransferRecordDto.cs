@@ -80,6 +80,8 @@ public class TransferListDto
     public string TransferNumber { get; set; } = string.Empty;
     public string ItemName { get; set; } = string.Empty;
     public int Quantity { get; set; }
+    public decimal UnitPrice { get; set; }     
+    public decimal TotalValue { get; set; }
     public string FromLocation { get; set; } = string.Empty;
     public string ToLocation { get; set; } = string.Empty;
     public DateTime TransferDate { get; set; }
