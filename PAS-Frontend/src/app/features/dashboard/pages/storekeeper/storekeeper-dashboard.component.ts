@@ -1,7 +1,13 @@
-﻿import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 import { Router } from '@angular/router';
+import { forkJoin, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 
 import { DashboardService, DashboardStatistics } from '../../../../core/services/dashboard.service';
+import { ReportsService, InventoryValuationReportDto } from '../../../../core/services/reports.service';
+import { ReceivingNotesService } from '../../../../core/services/receiving-notes.service';
+import { CrossRoleService, FlowRequest, FlowSIV } from '../../../../core/services/cross-role.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -64,7 +70,7 @@ interface RecentReceiving {
 }
 
 interface GRN {
-  readonly id: number;
+  readonly id: number | string;
   readonly grnNo: string;
   readonly supplier: string;
   readonly items: string;
@@ -72,11 +78,9 @@ interface GRN {
   readonly status: GRNStatus;
 }
 
-interface WeeklyTrend {
-  label: string;
-  total: number;
-  electronics: number;
-  furniture: number;
+interface MovementTrend {
+  readonly label: string;
+  readonly value: number;
 }
 
 @Component({
@@ -90,168 +94,352 @@ interface WeeklyTrend {
 })
 export class StorekeeperDashboardComponent implements OnInit {
   readonly router = inject(Router);
+  private readonly platformId = inject(PLATFORM_ID);
   private readonly dashboardService = inject(DashboardService);
+  private readonly reportsService = inject(ReportsService);
+  private readonly receivingNotesService = inject(ReceivingNotesService);
+  private readonly crossRoleService = inject(CrossRoleService);
+
+  private readonly palette = ['#3B82F6', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#6366F1', '#14B8A6', '#F97316'];
 
   readonly isLoading = signal(false);
   readonly statistics = signal<DashboardStatistics | null>(null);
   readonly kpiCards = signal<KPICard[]>([]);
 
   readonly defaultKPICards: KPICard[] = [
-    { title: 'Total Items in Stock', value: '0', secondary: 'Loading...', trend: '---', color: 'orange', icon: 'bi bi-boxes', route: '/storekeeper/inventory' },
-    { title: 'Pending Issues', value: '0', secondary: 'Loading...', trend: '---', color: 'red', icon: 'bi bi-arrow-up-circle', route: '/storekeeper/issuing' },
-    { title: 'Pending Receivings', value: '0', secondary: 'Loading...', trend: '---', color: 'yellow', icon: 'bi bi-arrow-down-circle', route: '/storekeeper/receiving' },
-    { title: 'Low Stock Alerts', value: '0', secondary: 'Loading...', trend: '---', color: 'red', icon: 'bi bi-exclamation-triangle', route: '/storekeeper/inventory/low-stock' },
-    { title: 'Issued This Week', value: '0', secondary: 'Loading...', trend: '---', color: 'green', icon: 'bi bi-check-circle', route: '/storekeeper/reports' },
+    { title: 'Total Items in Stock', value: '0', secondary: '0 units', trend: '---', color: 'orange', icon: 'bi bi-boxes', route: '/storekeeper/inventory' },
+    { title: 'Pending Issues', value: '0', secondary: 'All clear', trend: 'All clear', color: 'red', icon: 'bi bi-arrow-up-circle', route: '/storekeeper/issuing' },
+    { title: 'Pending Receivings', value: '0', secondary: 'No items', trend: 'No items', color: 'yellow', icon: 'bi bi-arrow-down-circle', route: '/storekeeper/receiving' },
+    { title: 'Low Stock Alerts', value: '0', secondary: 'Stock healthy', trend: 'Stock healthy', color: 'red', icon: 'bi bi-exclamation-triangle', route: '/storekeeper/inventory/low-stock' },
+    { title: 'Issued This Week', value: '0', secondary: '0 issued', trend: '---', color: 'green', icon: 'bi bi-check-circle', route: '/storekeeper/reports' },
   ];
 
-  readonly weeklyTrends: WeeklyTrend[] = [
-    { label: 'W1', total: 4200, electronics: 1800, furniture: 1200 },
-    { label: 'W2', total: 4350, electronics: 1900, furniture: 1250 },
-    { label: 'W3', total: 4100, electronics: 1750, furniture: 1180 },
-    { label: 'W4', total: 4450, electronics: 2000, furniture: 1300 },
-    { label: 'W5', total: 4600, electronics: 2100, furniture: 1350 },
-    { label: 'W6', total: 4500, electronics: 2050, furniture: 1320 },
-    { label: 'W7', total: 4700, electronics: 2200, furniture: 1400 },
-    { label: 'W8', total: 4900, electronics: 2300, furniture: 1450 },
-    { label: 'W9', total: 4800, electronics: 2250, furniture: 1420 },
-    { label: 'W10', total: 5100, electronics: 2400, furniture: 1500 },
-    { label: 'W11', total: 5000, electronics: 2350, furniture: 1480 },
-    { label: 'W12', total: 5200, electronics: 2450, furniture: 1520 },
-  ];
-
-  readonly stockCategories: StockCategory[] = [
-    { name: 'Electronics', percentage: 35, units: 4320, color: '#3B82F6' },
-    { name: 'Furniture', percentage: 25, units: 3086, color: '#10B981' },
-    { name: 'Office Supplies', percentage: 15, units: 1852, color: '#F59E0B' },
-    { name: 'IT Equipment', percentage: 10, units: 1234, color: '#8B5CF6' },
-    { name: 'Stationery', percentage: 8, units: 988, color: '#EC4899' },
-    { name: 'Other', percentage: 7, units: 865, color: '#6B7280' },
-  ];
-
-  readonly pendingIssues: PendingIssue[] = [
-    { id: 'SR-2024-0123', priority: 'Urgent', item: 'Laptop', quantity: 5, waitTime: '2 hours' },
-    { id: 'SR-2024-0124', priority: 'Medium', item: 'Monitor', quantity: 3, waitTime: '5 hours' },
-    { id: 'SR-2024-0125', priority: 'Normal', item: 'Keyboard', quantity: 10, waitTime: '1 day' },
-    { id: 'SR-2024-0126', priority: 'Normal', item: 'Mouse', quantity: 15, waitTime: '1 day' },
-  ];
-
-  readonly pendingReceivings: PendingReceiving[] = [
-    { id: '1', grnNo: 'GRN-2024-0456', supplier: 'Tech Supplies Ltd', items: 'Laptop (45 units)', receivedTime: '10:30 AM' },
-    { id: '2', grnNo: 'GRN-2024-0457', supplier: 'Office Depot', items: 'Chair (30 units)', receivedTime: '09:15 AM' },
-    { id: '3', grnNo: 'GRN-2024-0458', supplier: 'Global Suppliers', items: 'Paper (100 boxes)', receivedTime: '08:00 AM' },
-  ];
-
-  readonly recentIssues: RecentIssue[] = [
-    { sivNo: 'SIV-0012', item: 'Laptop', quantity: 2, department: 'IT Dept', time: '10:15 AM' },
-    { sivNo: 'SIV-0011', item: 'Monitor', quantity: 3, department: 'HR Dept', time: '09:30 AM' },
-    { sivNo: 'SIV-0010', item: 'Keyboard', quantity: 5, department: 'Sales Dept', time: '08:45 AM' },
-  ];
-
-  readonly recentReceivings: RecentReceiving[] = [
-    { grnNo: 'GRN-0456', item: 'Laptop', quantity: 45, supplier: 'Tech Supplies', time: '10:30 AM' },
-    { grnNo: 'GRN-0455', item: 'Chair', quantity: 30, supplier: 'Office Depot', time: '09:15 AM' },
-    { grnNo: 'GRN-0454', item: 'Paper', quantity: 100, supplier: 'Paper Co', time: '08:00 AM' },
-  ];
-
-  readonly recentGRNs: GRN[] = [
-    { id: 1, grnNo: 'GRN-001', supplier: 'Tech Supplies', items: 'Laptop x5', date: '2024-04-28', status: 'Pending' },
-    { id: 2, grnNo: 'GRN-002', supplier: 'XYZ Corp', items: 'Monitor x10', date: '2024-04-27', status: 'Received' },
-    { id: 3, grnNo: 'GRN-003', supplier: 'ABC Supplies', items: 'Keyboard x20', date: '2024-04-26', status: 'Rejected' },
-  ];
+  readonly weeklyTrends = signal<MovementTrend[]>([]);
+  readonly stockCategories = signal<StockCategory[]>([]);
+  readonly pendingIssues = signal<PendingIssue[]>([]);
+  readonly pendingReceivings = signal<PendingReceiving[]>([]);
+  readonly recentIssues = signal<RecentIssue[]>([]);
+  readonly recentReceivings = signal<RecentReceiving[]>([]);
+  readonly recentGRNs = signal<GRN[]>([]);
 
   today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   isScanning = false;
-  scannedItem = {
-    name: 'Dell XPS Laptop',
-    sku: 'LAP-DEL-XPS-001',
-    location: 'Warehouse A - Aisle 12 - Shelf B-03',
-    stock: 23,
-  };
+  readonly scannedItem = signal<{ name: string; sku: string; location: string; stock: number }>({
+    name: 'No Item Scanned',
+    sku: '—',
+    location: '—',
+    stock: 0,
+  });
 
   ngOnInit(): void {
+    this.loadLastScan();
     this.loadDashboardData();
+  }
+
+  private loadLastScan(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      const saved = localStorage.getItem('pas_scanner_recent');
+      const recent: any[] = saved ? JSON.parse(saved) : [];
+      if (recent.length > 0) {
+        const last = recent[0];
+        this.scannedItem.set({
+          name: last.itemName || 'Inventory Item',
+          sku: last.sku || '—',
+          location: last.location || 'Main Warehouse',
+          stock: Number(last.quantity ?? last.available ?? 0),
+        });
+      }
+    } catch { }
   }
 
   loadDashboardData(): void {
     this.isLoading.set(true);
-    this.dashboardService.getStatistics().subscribe({
-      next: (response) => {
-        if (response.success && response.data) {
-          this.statistics.set(response.data);
-          this.updateKPICards(response.data);
+
+    forkJoin({
+      stats: this.dashboardService.getStatistics().pipe(
+        map((r) => (r.success && r.data ? r.data : null)),
+        catchError(() => of(null))
+      ),
+      valuation: this.reportsService.getInventoryValuation().pipe(
+        map((r) => r.data ?? null),
+        catchError(() => of(null))
+      ),
+      receivingNotes: this.receivingNotesService.getAll({ pageSize: 50 }).pipe(
+        map((r: any) => {
+          const payload = r?.data ?? r;
+          return Array.isArray(payload) ? payload : (Array.isArray(payload?.items) ? payload.items : []);
+        }),
+        catchError(() => of([]))
+      ),
+      sivs: this.crossRoleService.getAllSIVs().pipe(
+        catchError(() => of([] as FlowSIV[]))
+      ),
+      approvedRequests: this.crossRoleService.getApprovedRequests().pipe(
+        catchError(() => of([] as FlowRequest[]))
+      ),
+    }).subscribe({
+      next: ({ stats, valuation, receivingNotes, sivs, approvedRequests }) => {
+        const rawNotes: any[] = Array.isArray(receivingNotes)
+          ? receivingNotes
+          : (Array.isArray((receivingNotes as any)?.items) ? (receivingNotes as any).items : []);
+        const rawSivs: FlowSIV[] = Array.isArray(sivs) ? sivs : [];
+        const rawRequests: FlowRequest[] = Array.isArray(approvedRequests) ? approvedRequests : [];
+
+        this.updateKPICards(stats, valuation, rawNotes, rawSivs, rawRequests);
+
+        this.recentGRNs.set(
+          rawNotes.slice(0, 5).map((n) => ({
+            id: n.id,
+            grnNo: n.grnNumber || 'GRN-—',
+            supplier: n.supplierName || 'Unknown Supplier',
+            items: `${n.itemCount ?? n.totalItems ?? 1} item(s) (${n.totalQuantity ?? 0} units)`,
+            date: n.receivedDate ? new Date(n.receivedDate).toLocaleDateString() : '—',
+            status: this.mapGrnStatus(n.status, n.hasInspection),
+          }))
+        );
+
+        this.pendingReceivings.set(
+          rawNotes
+            .filter((n) => {
+              if (n.hasInspection === true) return false;
+              const s = (n.status || '').toLowerCase();
+              if (s.includes('approv') || s.includes('pass') || s.includes('complet')) return false;
+              return s.includes('pending') || s.includes('review') || !n.hasInspection;
+            })
+            .map((n) => ({
+              id: String(n.id),
+              grnNo: n.grnNumber || 'GRN-—',
+              supplier: n.supplierName || 'Unknown Supplier',
+              items: `${n.itemCount ?? n.totalItems ?? 1} item(s) (${n.totalQuantity ?? n.quantity ?? 0} units)`,
+              receivedTime: n.receivedDate ? new Date(n.receivedDate).toLocaleDateString() : 'Today',
+            }))
+        );
+
+        this.pendingIssues.set(
+          rawRequests.slice(0, 5).map((req) => ({
+            id: req.srNumber || req.id,
+            priority: this.mapUrgencyToPriority(req.urgency),
+            item: `${req.totalItems || 1} item(s) (${req.purpose || req.requesterName || 'Requisition'})`,
+            quantity: req.totalQuantity || 1,
+            waitTime: req.requestDate ? new Date(req.requestDate).toLocaleDateString() : `${req.waitingDays || 0}d`,
+          }))
+        );
+
+        this.recentIssues.set(
+          rawSivs.slice(0, 5).map((siv) => ({
+            sivNo: siv.sivNumber || 'SIV-—',
+            item: siv.items?.[0]?.itemName || 'Stock Item',
+            quantity: Array.isArray(siv.items) ? siv.items.reduce((sum, it) => sum + (it.quantity || 0), 0) : 0,
+            department: siv.department || 'Warehouse',
+            time: siv.issueDate ? new Date(siv.issueDate).toLocaleDateString() : 'Recent',
+          }))
+        );
+
+        this.recentReceivings.set(
+          rawNotes.slice(0, 5).map((n) => ({
+            grnNo: n.grnNumber || 'GRN-—',
+            item: `${n.itemCount ?? n.totalItems ?? 1} item(s)`,
+            quantity: n.totalQuantity ?? n.quantity ?? 0,
+            supplier: n.supplierName || 'Unknown Supplier',
+            time: n.receivedDate ? new Date(n.receivedDate).toLocaleDateString() : 'Recent',
+          }))
+        );
+
+        if (valuation?.byCategory && valuation.byCategory.length > 0) {
+          this.stockCategories.set(
+            valuation.byCategory.map((cat, i) => ({
+              name: cat.categoryName || 'Uncategorized',
+              percentage: Math.round(cat.percentageOfTotal || 0),
+              units: cat.totalQuantity || 0,
+              color: this.palette[i % this.palette.length],
+            }))
+          );
+        } else {
+          this.stockCategories.set([]);
         }
+
+        if (stats?.stockMovementsByMonth && stats.stockMovementsByMonth.length > 0) {
+          this.weeklyTrends.set(
+            stats.stockMovementsByMonth.map((m) => ({
+              label: m.label,
+              value: m.value,
+            }))
+          );
+        } else {
+          const currentTotal = valuation?.summary?.totalQuantity ?? stats?.totalStockQuantity ?? 0;
+          this.weeklyTrends.set([{ label: 'Current Total Stock', value: currentTotal }]);
+        }
+
+      
+        this.loadLastScan();
+
         this.isLoading.set(false);
       },
       error: () => {
         this.kpiCards.set(this.defaultKPICards);
         this.isLoading.set(false);
-      }
+      },
     });
   }
 
-  updateKPICards(stats: DashboardStatistics): void {
+  updateKPICards(
+    stats: DashboardStatistics | null,
+    valuation: InventoryValuationReportDto | null,
+    notes: any[],
+    sivs: FlowSIV[],
+    requests: FlowRequest[]
+  ): void {
+    const totalUnits = valuation?.summary?.totalQuantity ?? stats?.totalStockQuantity ?? 0;
+    const inStockSkus = valuation?.summary?.totalItems ?? 0;
+    const catalogSkus = stats?.totalItems ?? inStockSkus;
+    const pendingIssuesCount = requests.length;
+    const pendingReceivingsCount = notes.filter((n) => {
+      if (n.hasInspection === true) return false;
+      const s = (n.status || '').toLowerCase();
+      if (s.includes('approv') || s.includes('pass') || s.includes('complet')) return false;
+      return s.includes('pending') || s.includes('review') || !n.hasInspection;
+    }).length;
+    const lowStockCount = valuation?.summary?.lowStockItems ?? stats?.lowStockItemsCount ?? 0;
+    const issuedCount = sivs.length;
+
     this.kpiCards.set([
-      { title: 'Total Items in Stock', value: stats.totalItems.toLocaleString(), secondary: 'Items in inventory', trend: '12% vs last month', color: 'orange', icon: 'bi bi-boxes', route: '/storekeeper/inventory' },
-      { title: 'Pending Issues', value: stats.pendingRequisitions.toString(), secondary: 'Awaiting fulfillment', trend: stats.pendingRequisitions > 0 ? 'Needs attention' : 'All clear', color: 'red', icon: 'bi bi-arrow-up-circle', route: '/storekeeper/issuing' },
-      { title: 'Pending Receivings', value: stats.pendingInspections.toString(), secondary: 'Awaiting inspection', trend: stats.pendingInspections > 0 ? 'Pending' : 'No items', color: 'yellow', icon: 'bi bi-arrow-down-circle', route: '/storekeeper/receiving' },
-      { title: 'Low Stock Alerts', value: stats.lowStockItemsCount.toString(), secondary: 'Items need reordering', trend: stats.lowStockItemsCount > 0 ? 'Action required' : 'Stock healthy', color: 'red', icon: 'bi bi-exclamation-triangle', route: '/storekeeper/inventory/low-stock' },
-      { title: 'Issued This Week', value: stats.issuedRequisitions.toString(), secondary: 'Items issued', trend: '---', color: 'green', icon: 'bi bi-check-circle', route: '/storekeeper/reports' },
+      {
+        title: 'Total Items in Stock',
+        value: totalUnits.toLocaleString(),
+        secondary:
+          catalogSkus > inStockSkus
+            ? `${inStockSkus} in-stock / ${catalogSkus} catalog SKUs`
+            : `${inStockSkus} distinct SKUs`,
+        trend: 'Live inventory',
+        color: 'orange',
+        icon: 'bi bi-boxes',
+        route: '/storekeeper/inventory',
+      },
+      {
+        title: 'Pending Issues',
+        value: pendingIssuesCount.toString(),
+        secondary: 'Awaiting fulfillment',
+        trend: pendingIssuesCount > 0 ? 'Needs attention' : 'All clear',
+        color: 'red',
+        icon: 'bi bi-arrow-up-circle',
+        route: '/storekeeper/issuing',
+      },
+      {
+        title: 'Pending Receivings',
+        value: pendingReceivingsCount.toString(),
+        secondary: 'Awaiting inspection',
+        trend: pendingReceivingsCount > 0 ? 'Pending' : 'No items',
+        color: 'yellow',
+        icon: 'bi bi-arrow-down-circle',
+        route: '/storekeeper/receiving',
+      },
+      {
+        title: 'Low Stock Alerts',
+        value: lowStockCount.toString(),
+        secondary: 'Items need reordering',
+        trend: lowStockCount > 0 ? 'Action required' : 'Stock healthy',
+        color: 'red',
+        icon: 'bi bi-exclamation-triangle',
+        route: '/storekeeper/inventory/low-stock',
+      },
+      {
+        title: 'Issued This Week',
+        value: issuedCount.toString(),
+        secondary: 'Vouchers issued',
+        trend: '---',
+        color: 'green',
+        icon: 'bi bi-check-circle',
+        route: '/storekeeper/reports',
+      },
     ]);
   }
 
+  private mapUrgencyToPriority(urgency?: string): Priority {
+    const u = (urgency || '').toLowerCase();
+    if (u === 'urgent' || u === 'high') return 'Urgent';
+    if (u === 'medium') return 'Medium';
+    return 'Normal';
+  }
+
+  private mapGrnStatus(status?: string, hasInspection?: boolean): GRNStatus {
+    if (hasInspection) return 'Received';
+    const s = (status || '').toLowerCase();
+    if (s.includes('approv') || s.includes('pass') || s.includes('receiv') || s.includes('complet')) return 'Received';
+    if (s.includes('reject') || s.includes('fail')) return 'Rejected';
+    return 'Pending';
+  }
+
   get trendChartOpts(): Record<string, unknown> {
+    const trends = this.weeklyTrends();
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
-      legend: { data: ['Total Stock', 'Electronics', 'Furniture'], bottom: 0, textStyle: { color: '#64748b', fontSize: 11 } },
-      grid: { left: '2%', right: '2%', bottom: '20%', top: '3%', containLabel: true },
-      xAxis: { type: 'category', data: this.weeklyTrends.map(w => w.label), axisLabel: { color: '#94a3b8', fontSize: 10 }, axisLine: { show: false }, axisTick: { show: false } },
-      yAxis: { type: 'value', axisLabel: { color: '#94a3b8', fontSize: 10 }, splitLine: { lineStyle: { color: 'rgba(148,163,184,0.12)', type: 'dashed' } } },
+      grid: { left: '3%', right: '3%', bottom: '15%', top: '10%', containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: trends.map((w) => w.label),
+        axisLabel: { color: '#94a3b8', fontSize: 11 },
+        axisLine: { show: false },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: '#94a3b8', fontSize: 11 },
+        splitLine: { lineStyle: { color: 'rgba(148,163,184,0.12)', type: 'dashed' } },
+      },
       series: [
         {
-          name: 'Total Stock', type: 'line', smooth: true,
-          data: this.weeklyTrends.map(w => w.total),
+          name: 'Stock Units',
+          type: 'line',
+          smooth: true,
+          data: trends.map((w) => w.value),
           lineStyle: { width: 3, color: '#6366f1' },
           itemStyle: { color: '#6366f1' },
-          areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(99,102,241,0.3)' }, { offset: 1, color: 'rgba(99,102,241,0.02)' }]) as any },
-          symbol: 'circle', symbolSize: 6,
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: 'rgba(99,102,241,0.35)' },
+              { offset: 1, color: 'rgba(99,102,241,0.02)' },
+            ]) as any,
+          },
+          symbol: 'circle',
+          symbolSize: 6,
           animationDuration: 1000,
         },
-        {
-          name: 'Electronics', type: 'line', smooth: true,
-          data: this.weeklyTrends.map(w => w.electronics),
-          lineStyle: { width: 2, color: '#10b981' },
-          itemStyle: { color: '#10b981' },
-          symbol: 'diamond', symbolSize: 5,
-          animationDuration: 1200,
-        },
-        {
-          name: 'Furniture', type: 'line', smooth: true,
-          data: this.weeklyTrends.map(w => w.furniture),
-          lineStyle: { width: 2, color: '#f59e0b' },
-          itemStyle: { color: '#f59e0b' },
-          symbol: 'triangle', symbolSize: 5,
-          animationDuration: 1400,
-        },
-      ]
+      ],
     };
   }
 
   get categoryChartOpts(): Record<string, unknown> {
+    const categories = this.stockCategories();
     return {
       tooltip: { trigger: 'item', formatter: '{b}: {c} units ({d}%)' },
-      series: [{
-        type: 'pie',
-        radius: ['45%', '70%'],
-        center: ['50%', '50%'],
-        avoidLabelOverlap: true,
-        padAngle: 2,
-        itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
-        label: { show: true, position: 'outside', formatter: '{b}\n{d}%', color: '#94a3b8', fontSize: 10, lineHeight: 14, fontWeight: 600 },
-        emphasis: { itemStyle: { shadowBlur: 15, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.15)' } },
-        animationDuration: 1000, animationEasing: 'cubicOut',
-        labelLine: { length: 8, length2: 12, smooth: true },
-        data: this.stockCategories.map(c => ({ name: c.name, value: c.units, itemStyle: { color: c.color } })),
-      }]
+      series: [
+        {
+          type: 'pie',
+          radius: ['45%', '70%'],
+          center: ['50%', '50%'],
+          avoidLabelOverlap: true,
+          padAngle: 2,
+          itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+          label: {
+            show: true,
+            position: 'outside',
+            formatter: '{b}\n{d}%',
+            color: '#94a3b8',
+            fontSize: 10,
+            lineHeight: 14,
+            fontWeight: 600,
+          },
+          emphasis: { itemStyle: { shadowBlur: 15, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.15)' } },
+          animationDuration: 1000,
+          animationEasing: 'cubicOut',
+          labelLine: { length: 8, length2: 12, smooth: true },
+          data:
+            categories.length > 0
+              ? categories.map((c) => ({ name: c.name, value: c.units, itemStyle: { color: c.color } }))
+              : [{ name: 'No Stock', value: 0, itemStyle: { color: '#e2e8f0' } }],
+        },
+      ],
     };
   }
 
@@ -287,7 +475,7 @@ export class StorekeeperDashboardComponent implements OnInit {
   }
 
   startInspection(id: string): void {
-    this.router.navigate(['/storekeeper/receiving']);
+    this.router.navigate(['/storekeeper/receiving'], { queryParams: { tab: 'inspection', id } });
   }
 
   toggleScanner(): void {
@@ -295,7 +483,7 @@ export class StorekeeperDashboardComponent implements OnInit {
   }
 
   viewItemDetails(): void {
-    this.router.navigate(['/storekeeper/inventory'], { queryParams: { search: this.scannedItem.sku } });
+    this.router.navigate(['/storekeeper/inventory'], { queryParams: { search: this.scannedItem().sku } });
   }
 
   issueItem(): void {
@@ -318,8 +506,8 @@ export class StorekeeperDashboardComponent implements OnInit {
     this.router.navigate(['/storekeeper/receiving']);
   }
 
-  receiveGRN(id: number): void {
-    this.router.navigate(['/storekeeper/receiving']);
+  receiveGRN(id: number | string): void {
+    this.router.navigate(['/storekeeper/receiving'], { queryParams: { id } });
   }
 
   viewGRN(grn: GRN): void {

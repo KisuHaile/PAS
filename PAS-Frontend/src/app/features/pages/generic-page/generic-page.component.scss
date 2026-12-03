@@ -597,10 +597,6 @@
   gap: 0.75rem;
 }
 
-// ============================================================
-// QR SCANNER � AFRICOM Asset Command Center
-// ============================================================
-
 .scanner-content {
   display: flex;
   flex-direction: column;
@@ -1616,9 +1612,56 @@
     flex-direction: column;
   }
 
-  .form-actions .action-btn {
-    width: 100%;
-    justify-content: center;
-  }
+    .form-actions .action-btn {
+      width: 100%;
+      justify-content: center;
+    }
+}
 
+.qr-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.qr-modal {
+  width: 100%;
+  max-width: 480px;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  animation: resultIn 0.2s ease-out;
+}
+
+.qr-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--surface-border);
+  background: var(--surface-section);
+}
+
+.qr-modal-body {
+  padding: 1.25rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.qr-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.9rem 1.25rem;
+  border-top: 1px solid var(--surface-border);
+  background: var(--surface-section);
 }
