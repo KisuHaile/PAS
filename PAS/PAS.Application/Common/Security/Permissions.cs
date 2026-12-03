@@ -25,6 +25,8 @@ namespace Application.Common.Security
             public const string Download = "Documents.Download";
             public const string Delete = "Documents.Delete";
             public const string View = "Documents.View";
+            public const string Verify = "Documents.Verify";
+            public const string Archive = "Documents.Archive";
         }
 
         public static class Notifications

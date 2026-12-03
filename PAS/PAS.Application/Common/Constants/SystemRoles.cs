@@ -86,7 +86,10 @@
                         Permissions.UserManagement.EditUser, Permissions.UserManagement.DeleteUser,
                         Permissions.Reports.ViewReports, Permissions.Reports.ExportReports,
                         Permissions.System.ViewSystemSettings, Permissions.System.EditSystemSettings,
-                        Permissions.Audit.ViewAuditTrail
+                        Permissions.Audit.ViewAuditTrail,
+                        Permissions.Documents.View, Permissions.Documents.Upload,
+                        Permissions.Documents.Download, Permissions.Documents.Verify,
+                        Permissions.Documents.Archive, Permissions.Documents.Delete
                     },
 
                     [Admin] = new List<string>
@@ -102,7 +105,10 @@
                         Permissions.UserManagement.ViewUsers, Permissions.UserManagement.CreateUser,
                         Permissions.UserManagement.EditUser, Permissions.UserManagement.ViewRoles,
                         Permissions.Reports.ViewReports, Permissions.Reports.ExportReports,
-                        Permissions.Disposal.ViewDisposals, Permissions.Disposal.CreateDisposal
+                        Permissions.Disposal.ViewDisposals, Permissions.Disposal.CreateDisposal,
+                        Permissions.Documents.View, Permissions.Documents.Upload,
+                        Permissions.Documents.Download, Permissions.Documents.Verify,
+                        Permissions.Documents.Archive, Permissions.Documents.Delete
                     },
 
                     [StoreManager] = new List<string>
@@ -113,7 +119,8 @@
                         Permissions.Requisition.ViewRequisitions, Permissions.Requisition.ApproveRequisition,
                         Permissions.Requisition.IssueRequisition,
                         Permissions.Receiving.ViewReceivingNotes, Permissions.Receiving.CreateReceivingNote,
-                        Permissions.Reports.ViewReports
+                        Permissions.Reports.ViewReports,
+                        Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
                     [StoreOfficer] = new List<string>
@@ -123,7 +130,8 @@
                         Permissions.Storage.ViewInventory, Permissions.Storage.CountStock,
                         Permissions.Requisition.ViewRequisitions, Permissions.Requisition.IssueRequisition,
                         Permissions.Receiving.ViewReceivingNotes, Permissions.Receiving.CreateReceivingNote,
-                        Permissions.Reports.ViewReports
+                        Permissions.Reports.ViewReports,
+                        Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
                     [PropertyManager] = new List<string>
@@ -135,7 +143,8 @@
                         Permissions.Property.ViewPropertyTypes, Permissions.Property.ManagePropertyTypes,
                         Permissions.Property.ViewLocations, Permissions.Property.ManageLocations,
                         Permissions.Requisition.ViewRequisitions, Permissions.Requisition.ApproveRequisition,
-                        Permissions.Reports.ViewReports
+                        Permissions.Reports.ViewReports,
+                        Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
                     [PropertyOfficer] = new List<string>
@@ -144,7 +153,8 @@
                         Permissions.Property.ViewProperties, Permissions.Property.CreateProperty,
                         Permissions.Property.EditProperty, Permissions.Property.ViewPropertyTypes,
                         Permissions.Property.ViewLocations,
-                        Permissions.Reports.ViewReports
+                        Permissions.Reports.ViewReports,
+                        Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
                     [RequisitionOfficer] = new List<string>
@@ -168,7 +178,10 @@
                         Permissions.Reports.ViewReports, Permissions.Reports.ExportReports,
                         Permissions.Audit.ViewAuditTrail,
                         Permissions.Storage.ViewInventory,
-                        Permissions.Property.ViewProperties
+                        Permissions.Property.ViewProperties,
+                        Permissions.Documents.View, Permissions.Documents.Upload,
+                        Permissions.Documents.Download, Permissions.Documents.Verify,
+                        Permissions.Documents.Archive
                     },
 
                     [ComplianceOfficer] = new List<string>
@@ -178,7 +191,18 @@
                         Permissions.Storage.ViewInventory,
                         Permissions.Property.ViewProperties,
                         Permissions.Disposal.ViewDisposals,
-                        Permissions.Disposal.ApproveDisposal
+                        Permissions.Disposal.ApproveDisposal,
+                        Permissions.Receiving.ViewInspections,
+                        Permissions.Documents.View, Permissions.Documents.Upload,
+                        Permissions.Documents.Download, Permissions.Documents.Verify,
+                        Permissions.Documents.Archive
+                    },
+
+                    [Inspector] = new List<string>
+                    {
+                        Permissions.Receiving.PerformInspection,
+                        Permissions.Receiving.ViewInspections,
+                        Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
                     [Staff] = new List<string>
@@ -204,7 +228,8 @@
                         Permissions.Storage.ViewInventory, Permissions.Storage.CountStock,
                         Permissions.Requisition.ViewRequisitions, Permissions.Requisition.IssueRequisition,
                         Permissions.Receiving.ViewReceivingNotes, Permissions.Receiving.CreateReceivingNote,
-                        Permissions.Reports.ViewReports
+                        Permissions.Reports.ViewReports,
+                        Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
                     [Manager] = new List<string>
@@ -215,7 +240,8 @@
                         Permissions.Requisition.ApproveRequisition,
                         Permissions.Requisition.RejectRequisition,
                         Permissions.TransferReturn.ViewTransfers,
-                        Permissions.TransferReturn.ApproveTransfer
+                        Permissions.TransferReturn.ApproveTransfer,
+                        Permissions.Documents.View, Permissions.Documents.Upload, Permissions.Documents.Download
                     },
 
                     [Viewer] = new List<string>

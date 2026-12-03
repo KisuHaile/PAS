@@ -204,6 +204,17 @@
             public const string ViewImportHistory = "ImportExport.History.View";
         }
 
+        // ========== DOCUMENTS PERMISSIONS ==========
+        public static class Documents
+        {
+            public const string View = "Documents.View";
+            public const string Upload = "Documents.Upload";
+            public const string Download = "Documents.Download";
+            public const string Verify = "Documents.Verify";
+            public const string Archive = "Documents.Archive";
+            public const string Delete = "Documents.Delete";
+        }
+
         // ========== API PERMISSIONS ==========
         public static class Api
         {
