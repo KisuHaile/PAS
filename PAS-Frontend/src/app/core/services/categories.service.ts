@@ -44,7 +44,7 @@ export class CategoriesService {
     return this.http.get<ApiResponse<PaginatedResponse<Category>>>(`${this.baseUrl}?pageNumber=${pageNumber}&pageSize=${pageSize}`);
   }
 
-  getCategory(id: number): Observable<ApiResponse<Category>> {
+  getCategory(id: string | number): Observable<ApiResponse<Category>> {
     return this.http.get<ApiResponse<Category>>(`${this.baseUrl}/${id}`);
   }
 
@@ -56,19 +56,19 @@ export class CategoriesService {
     return this.http.post<ApiResponse<Category>>(this.baseUrl, category);
   }
 
-  update(id: number, category: Partial<Category>): Observable<ApiResponse<Category>> {
+  update(id: string | number, category: Partial<Category>): Observable<ApiResponse<Category>> {
     return this.updateCategory(id, category);
   }
 
-  updateCategory(id: number, category: Partial<Category>): Observable<ApiResponse<Category>> {
+  updateCategory(id: string | number, category: Partial<Category>): Observable<ApiResponse<Category>> {
     return this.http.put<ApiResponse<Category>>(`${this.baseUrl}/${id}`, category);
   }
 
-  delete(id: number): Observable<ApiResponse<null>> {
+  delete(id: string | number): Observable<ApiResponse<null>> {
     return this.deleteCategory(id);
   }
 
-  deleteCategory(id: number): Observable<ApiResponse<null>> {
+  deleteCategory(id: string | number): Observable<ApiResponse<null>> {
     return this.http.delete<ApiResponse<null>>(`${this.baseUrl}/${id}`);
   }
 

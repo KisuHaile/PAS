@@ -18,6 +18,8 @@ export interface ShelfLocationDto {
   capacity?: number;
   currentUtilization?: number;
   isActive: boolean;
+  itemCount?: number;       
+  totalQuantity?: number
   description?: string;
   createdAt: string;
   updatedAt?: string;
@@ -130,15 +132,10 @@ export class ShelvesService {
     return this.apiService.get<unknown>('ShelfLocations', params).pipe(
       map((raw) => normalizePasListResponse<ShelfLocationDto>(raw)),
       catchError(() => {
-        console.warn('ShelfLocations API unavailable, using mock data');
-        const mockData = this.createMockShelves();
-        const filtered = params?.warehouseId
-          ? mockData.filter(s => s.warehouseId === params.warehouseId)
-          : mockData;
         return of({
           success: true,
-          message: 'Mock data (API unavailable)',
-          data: filtered,
+          message: '',
+          data: [],
           statusCode: 200,
         } as ApiResponse<ShelfLocationDto[]>);
       }),
@@ -151,16 +148,14 @@ export class ShelvesService {
     );
   }
 
-  create(data: CreateShelfLocationRequest): Observable<ApiResponse<string>> {
-    const body = { command: { ...data } };
-    return this.apiService.post<unknown>('ShelfLocations', body).pipe(
+  create(data: any): Observable<ApiResponse<string>> {
+    return this.apiService.post<unknown>('ShelfLocations', data).pipe(
       map((raw) => this.normalizeEnvelope<string>(raw)),
     );
   }
 
-  update(data: UpdateShelfLocationRequest): Observable<ApiResponse<unknown>> {
-    const body = { command: { ...data } };
-    return this.apiService.put<unknown>(`ShelfLocations/${data.id}`, body).pipe(
+  update(data: Record<string, any> & { id: string }): Observable<ApiResponse<unknown>> {
+    return this.apiService.put<unknown>(`ShelfLocations/${data.id}`, data).pipe(
       map((raw) => this.normalizeEnvelope(raw)),
     );
   }
