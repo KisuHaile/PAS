@@ -25,12 +25,12 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
 
         // Get all inventory stocks with related data
         var query = _context.InventoryStocks
-            .Include(i => i.Item)
-                .ThenInclude(i => i.Category)
-            .Include(i => i.Shelf)
-                .ThenInclude(s => s.Warehouse)
-            .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
-            .AsNoTracking();
+           .Include(i => i.Item)
+               .ThenInclude(i => i.Category)
+           .Include(i => i.ShelfLocation)
+               .ThenInclude(s => s.Warehouse)
+           .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
+           .AsNoTracking();
 
         // Apply filters
         if (request.CategoryId.HasValue)
@@ -40,7 +40,7 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
 
         if (request.WarehouseId.HasValue)
         {
-            query = query.Where(i => i.Shelf.WarehouseId == request.WarehouseId);
+            query = query.Where(i => i.ShelfLocation != null && i.ShelfLocation.WarehouseId == request.WarehouseId);
         }
 
         if (!request.IncludeZeroStock)
@@ -67,11 +67,11 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
                 TotalQuantity = g.Sum(i => i.CurrentQuantity),
                 Locations = g.Select(i => new InventoryLocationDto
                 {
-                    WarehouseName = i.Shelf?.Warehouse?.WarehouseName ?? "Unknown",
-                    ShelfLocation = i.Shelf != null ?
-                        $"{i.Shelf.Aisle}-{i.Shelf.Rack}-{i.Shelf.ShelfNumber}" : "Unknown",
+                    WarehouseName = i.ShelfLocation?.Warehouse?.WarehouseName ?? "Unknown",
+                    ShelfLocation = i.ShelfLocation != null ?
+                        $"{i.ShelfLocation.Aisle}-{i.ShelfLocation.Rack}-{i.ShelfLocation.ShelfNumber}" : "Unknown",
                     Quantity = i.CurrentQuantity,
-                    Value = i.CurrentQuantity * GetAverageCost(i.ItemId) // You'd need to calculate this
+                    Value = i.CurrentQuantity * (i.Item != null ? i.Item.UnitPrice : 0m)
                 }).ToList()
             })
             .ToList();
@@ -99,7 +99,7 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
             UnitOfMeasure = g.Item?.UnitOfMeasure ?? string.Empty,
             CurrentQuantity = g.TotalQuantity,
             ReservedQuantity = 0, // Would need to calculate from reservations
-            AverageCost = GetAverageCost(g.ItemId),
+            AverageCost = g.Item != null ? g.Item.UnitPrice : 0m,
             MinStockLevel = g.Item?.MinStockLevel ?? 0,
             Locations = g.Locations
         }).ToList();
@@ -121,15 +121,19 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
 
         // Group by warehouse
         var byWarehouse = stocks
-            .GroupBy(i => i.Shelf?.Warehouse?.WarehouseName ?? "Unknown")
-            .Select(g => new ValuationByWarehouseDto
+            .GroupBy(i => i.ShelfLocation?.Warehouse?.WarehouseName ?? "Unknown")
+            .Select(g =>
             {
-                WarehouseName = g.Key,
-                ItemCount = g.Select(i => i.ItemId).Distinct().Count(),
-                TotalQuantity = g.Sum(i => i.CurrentQuantity),
-                TotalValue = g.Sum(i => i.CurrentQuantity * GetAverageCost(i.ItemId)),
-                PercentageOfTotal = summary.TotalValue > 0 ?
-                    (g.Sum(i => i.CurrentQuantity * GetAverageCost(i.ItemId)) / summary.TotalValue) * 100 : 0
+                var warehouseValue = g.Sum(i => i.CurrentQuantity * (i.Item != null ? i.Item.UnitPrice : 0m));
+                return new ValuationByWarehouseDto
+                {
+                    WarehouseName = g.Key,
+                    ItemCount = g.Select(i => i.ItemId).Distinct().Count(),
+                    TotalQuantity = g.Sum(i => i.CurrentQuantity),
+                    TotalValue = warehouseValue,
+                    PercentageOfTotal = summary.TotalValue > 0 ?
+                        (warehouseValue / summary.TotalValue) * 100 : 0
+                };
             })
             .OrderByDescending(w => w.TotalValue)
             .ToList();
@@ -155,10 +159,4 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
         return Result<InventoryValuationReportDto>.Success(report);
     }
 
-    private decimal GetAverageCost(Guid itemId)
-    {
-        // This would calculate average cost from purchase history
-        // Simplified for now - in reality you'd calculate from StockLedger
-        return 100; // Placeholder
-    }
 }

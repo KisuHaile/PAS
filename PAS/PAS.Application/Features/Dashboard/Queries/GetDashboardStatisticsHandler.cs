@@ -26,18 +26,15 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
         {
             var dashboard = new DashboardDto();
 
-            // Get summary statistics in parallel for better performance
-            await Task.WhenAll(
-                GetSummaryStatistics(dashboard, cancellationToken),
-                GetRequisitionStatistics(dashboard, cancellationToken),
-                GetReceivingStatistics(dashboard, cancellationToken),
-                GetStockStatistics(dashboard, cancellationToken),
-                GetPropertyStatistics(dashboard, cancellationToken),
-                GetRecentActivities(dashboard, cancellationToken),
-                GetLowStockAlerts(dashboard, cancellationToken),
-                GetPendingTasks(dashboard, cancellationToken),
-                GetChartData(dashboard, cancellationToken)
-            );
+            await GetSummaryStatistics(dashboard, cancellationToken);
+            await GetRequisitionStatistics(dashboard, cancellationToken);
+            await GetReceivingStatistics(dashboard, cancellationToken);
+            await GetStockStatistics(dashboard, cancellationToken);
+            await GetPropertyStatistics(dashboard, cancellationToken);
+            await GetRecentActivities(dashboard, cancellationToken);
+            await GetLowStockAlerts(dashboard, cancellationToken);
+            await GetPendingTasks(dashboard, cancellationToken);
+            await GetChartData(dashboard, cancellationToken);
 
             // Add quick actions based on user permissions
             AddQuickActions(dashboard);
@@ -103,13 +100,13 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
     private async Task GetReceivingStatistics(DashboardDto dashboard, CancellationToken cancellationToken)
     {
         dashboard.PendingInspections = await _context.ReceivingNotes
-            .CountAsync(r => !r.IsDeleted && r.Status == "PendingInspection", cancellationToken);
+            .CountAsync(r => !r.IsDeleted && r.InspectionLog == null && (r.Status == "PendingInspection" || r.Status == "Under Review" || r.Status == "Pending"), cancellationToken);
 
         dashboard.ApprovedReceiving = await _context.ReceivingNotes
-            .CountAsync(r => !r.IsDeleted && r.Status == "Approved", cancellationToken);
+            .CountAsync(r => !r.IsDeleted && (r.InspectionLog != null || r.Status == "Approved" || r.Status == "Passed" || r.Status == "Received"), cancellationToken);
 
         dashboard.RejectedReceiving = await _context.ReceivingNotes
-            .CountAsync(r => !r.IsDeleted && r.Status == "Rejected", cancellationToken);
+            .CountAsync(r => !r.IsDeleted && (r.Status == "Rejected" || r.Status == "Failed"), cancellationToken);
 
         // Chart data for receiving by status
         dashboard.ReceivingByStatus = new List<ChartDataDto>
@@ -124,9 +121,10 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
     {
         var inventoryStocks = await _context.InventoryStocks
             .Include(i => i.Item)
-            .Where(i => !i.IsDeleted)
+            .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
             .ToListAsync(cancellationToken);
 
+        dashboard.TotalStockQuantity = inventoryStocks.Sum(i => i.CurrentQuantity);
         dashboard.TotalStockValue = inventoryStocks.Sum(i => i.CurrentQuantity * (i.Item?.UnitPrice ?? 0));
 
         dashboard.LowStockItemsCount = inventoryStocks
@@ -204,7 +202,7 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
     {
         var lowStockItems = await _context.InventoryStocks
             .Include(i => i.Item)
-            .Include(i => i.Shelf)
+            .Include(i => i.ShelfLocation)
             .Where(i => i.Item != null && i.CurrentQuantity <= i.Item.MinStockLevel && !i.IsDeleted)
             .OrderBy(i => i.CurrentQuantity)
             .Take(10)
@@ -334,11 +332,13 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
     {
         var sevenDaysAgo = DateTime.UtcNow.AddDays(-6).Date;
 
-        var createdProperties = await _context.Properties
+        var createdProperties = (await _context.Properties
             .Where(p => p.CreatedAt >= sevenDaysAgo && !p.IsDeleted)
-            .GroupBy(p => p.CreatedAt.Date)
+            .Select(p => p.CreatedAt)
+            .ToListAsync(cancellationToken))
+            .GroupBy(d => d.Date)
             .Select(g => new { Date = g.Key, Count = g.Count() })
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         dashboard.DailyCreatedProperties = Enumerable.Range(0, 7)
             .Select(i => sevenDaysAgo.AddDays(i))
