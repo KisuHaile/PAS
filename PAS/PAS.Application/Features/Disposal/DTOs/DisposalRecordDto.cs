@@ -15,7 +15,7 @@ public class DisposalRecordDto : IMapFrom<Domain.Disposal.DisposalRecord>
     public Guid DisposedBy { get; set; }
     public string DisposedByName { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
-    public string Status { get; set; } = "Pending";
+    public string Status { get; set; } = string.Empty;
     public Guid? ApprovedById { get; set; }
     public string? ApprovedByName { get; set; }
     public DateTime? ApprovedDate { get; set; }
@@ -31,7 +31,7 @@ public class DisposalRecordDto : IMapFrom<Domain.Disposal.DisposalRecord>
             .ForMember(d => d.UnitOfMeasure, opt => opt.MapFrom(s => s.Item != null ? s.Item.UnitOfMeasure : string.Empty))
             .ForMember(d => d.DisposedBy, opt => opt.MapFrom(s => s.DisposedById))
             .ForMember(d => d.DisposedByName, opt => opt.Ignore())
-            .ForMember(d => d.Status, opt => opt.Ignore())
+            .ForMember(d => d.Status, opt => opt.MapFrom(s => s.Status))
             .ForMember(d => d.ApprovedById, opt => opt.MapFrom(s => s.ApprovedById))
             .ForMember(d => d.ApprovedByName, opt => opt.Ignore())
             .ForMember(d => d.ApprovedDate, opt => opt.MapFrom(s => s.ApprovedDate))

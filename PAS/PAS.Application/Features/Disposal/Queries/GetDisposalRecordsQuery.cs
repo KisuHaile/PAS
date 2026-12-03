@@ -164,6 +164,18 @@ public class GetDisposalRecordsHandler : IRequestHandler<GetDisposalRecordsQuery
                 {
                     record.Status = "Pending";
                 }
+                else if (record.Status.Equals("Approved", StringComparison.OrdinalIgnoreCase))
+                {
+                    record.Status = "Approved";
+                }
+                else if (record.Status.Equals("Rejected", StringComparison.OrdinalIgnoreCase))
+                {
+                    record.Status = "Rejected";
+                }
+                else if (record.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+                {
+                    record.Status = "Pending";
+                }
 
                 // Estimated value from real UnitPrice * Quantity
                 var unitPrice = itemPrices.GetValueOrDefault(record.ItemId, 0m);

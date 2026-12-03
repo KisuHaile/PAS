@@ -55,7 +55,7 @@ public class ApproveDisposalCommandHandler : IRequestHandler<ApproveDisposalComm
 
         if (!isPending)
         {
-            return Result.Failure($"Only pending disposal records can be decided. Current status is '{record.Status ?? (hasDisposedLedger ? "Approved" : "Pending")}'.");
+            return Result.Failure("This disposal request has already been decided");
         }
 
         // Segregation of duties: user cannot approve or reject their own disposal request
@@ -67,6 +67,8 @@ public class ApproveDisposalCommandHandler : IRequestHandler<ApproveDisposalComm
         if (request.IsApproved)
         {
             record.Approve(currentUserId, request.Remarks, request.ActualValue);
+            record.Status = "Approved";
+            _context.DisposalRecords.Update(record);
 
             // Update stock ledger entries: DISPOSAL_PENDING -> DISPOSED
             var pendingLedgers = await _context.StockLedgers
@@ -99,6 +101,8 @@ public class ApproveDisposalCommandHandler : IRequestHandler<ApproveDisposalComm
             }
 
             record.Reject(currentUserId, request.Remarks);
+            record.Status = "Rejected";
+            _context.DisposalRecords.Update(record);
 
             // Revert the pending ledger entry: mark as DISPOSAL_REJECTED and set QuantityChange to 0
             var pendingLedgers = await _context.StockLedgers

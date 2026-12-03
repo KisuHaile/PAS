@@ -14,7 +14,7 @@ namespace Domain.Disposal
 
         public string Reason { get; private set; } = string.Empty;
 
-        public string? Status { get; private set; }
+        public string? Status { get; set; }
 
         public string? DisposalMethod { get; private set; }
 
