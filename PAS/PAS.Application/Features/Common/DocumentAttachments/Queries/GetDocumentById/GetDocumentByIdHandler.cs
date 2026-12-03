@@ -1,6 +1,8 @@
 ﻿using Application.Features.Common.DocumentAttachments.Dtos;
 using AutoMapper;
 using MediatR;
+using Microsoft.AspNetCore.Identity;
+using Persistence.Identity;
 
 namespace Application.Features.Common.DocumentAttachments.Queries.GetDocumentById;
 
@@ -8,16 +10,19 @@ public class GetDocumentByIdHandler : IRequestHandler<GetDocumentByIdQuery, Resu
 {
     private readonly IApplicationDbContext _context;
     private readonly IMapper _mapper;
-    private readonly IFileStorageService _fileStorage;
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly ICurrentUserService _currentUser;
 
     public GetDocumentByIdHandler(
         IApplicationDbContext context,
         IMapper mapper,
-        IFileStorageService fileStorage)
+        UserManager<ApplicationUser> userManager,
+        ICurrentUserService currentUser)
     {
         _context = context;
         _mapper = mapper;
-        _fileStorage = fileStorage;
+        _userManager = userManager;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<DocumentAttachmentDto>> Handle(GetDocumentByIdQuery request, CancellationToken cancellationToken)
@@ -32,7 +37,15 @@ public class GetDocumentByIdHandler : IRequestHandler<GetDocumentByIdQuery, Resu
         }
 
         var documentDto = _mapper.Map<DocumentAttachmentDto>(document);
-        documentDto.DownloadUrl = await _fileStorage.GetFileUrlAsync(document.FilePath);
+        await DocumentAttachmentHelper.EnrichDtosAsync(new[] { documentDto }, _userManager, cancellationToken);
+
+        var auditTrail = new Domain.Common.AuditTrail(
+            _currentUser.UserGuid ?? Guid.Empty,
+            "VIEW_DOCUMENT",
+            nameof(DocumentAttachment),
+            document.Id);
+        _context.AuditTrails.Add(auditTrail);
+        await _context.SaveChangesAsync(cancellationToken);
 
         return Result<DocumentAttachmentDto>.Success(documentDto);
     }

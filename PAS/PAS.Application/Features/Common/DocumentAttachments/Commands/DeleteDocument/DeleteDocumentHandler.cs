@@ -6,18 +6,15 @@ namespace Application.Features.Common.DocumentAttachments.Commands.DeleteDocumen
 public class DeleteDocumentCommandHandler : IRequestHandler<DeleteDocumentCommand, Result>
 {
     private readonly IApplicationDbContext _context;
-    private readonly IFileStorageService _fileStorage;
     private readonly ICurrentUserService _currentUser;
     private readonly IMediator _mediator;
 
     public DeleteDocumentCommandHandler(
         IApplicationDbContext context,
-        IFileStorageService fileStorage,
         ICurrentUserService currentUser,
         IMediator mediator)
     {
         _context = context;
-        _fileStorage = fileStorage;
         _currentUser = currentUser;
         _mediator = mediator;
     }
@@ -32,18 +29,14 @@ public class DeleteDocumentCommandHandler : IRequestHandler<DeleteDocumentComman
             throw new NotFoundException(nameof(DocumentAttachment), request.Id);
         }
 
-        // Delete from file storage
-        await _fileStorage.DeleteFileAsync(attachment.FilePath, cancellationToken);
-
-        // Soft delete record
+        // Soft delete metadata only; preserve physical file for compliance audit integrity
         attachment.SoftDelete();
 
-        // Create audit trail
         var auditTrail = new Domain.Common.AuditTrail(
             _currentUser.UserGuid ?? Guid.Empty,
             "DELETE_DOCUMENT",
-            attachment.RelatedEntityName,
-            attachment.RelatedEntityId);
+            nameof(DocumentAttachment),
+            attachment.Id);
         _context.AuditTrails.Add(auditTrail);
 
         await _context.SaveChangesAsync(cancellationToken);

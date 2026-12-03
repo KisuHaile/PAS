@@ -8,6 +8,12 @@ namespace Application.Features.Common.DocumentAttachments.Commands.UploadDocumen
 public record UploadDocumentCommand : IRequest<Result<Guid>>
 {
     public IFormFile File { get; init; } = null!;
-    public Guid RelatedEntityId { get; init; }
-    public string RelatedEntityName { get; init; } = string.Empty;
+    public Guid? RelatedEntityId { get; init; }
+    public string RelatedEntityName { get; init; } = "General";
+    public string? RelatedEntityReference { get; init; }
+    public string? Title { get; init; }
+    public string? Category { get; init; }
+    public string? Description { get; init; }
+    public string? Classification { get; init; }
+    public DateTime? ExpiryDate { get; init; }
 }

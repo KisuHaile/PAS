@@ -5,4 +5,4 @@ using MediatR;
 namespace Application.Features.Common.DocumentAttachments.Commands.DownloadDocument;
 
 [Authorize(Permissions = Permissions.Documents.Download)]
-public record DownloadDocumentCommand(Guid Id) : IRequest<Result<FileDto>>;
+public record DownloadDocumentCommand(Guid Id, bool Inline = false) : IRequest<Result<FileDto>>;

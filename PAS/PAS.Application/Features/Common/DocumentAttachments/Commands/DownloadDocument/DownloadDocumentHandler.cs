@@ -31,11 +31,12 @@ public class DownloadDocumentCommandHandler : IRequestHandler<DownloadDocumentCo
 
         var fileContent = await _fileStorage.GetFileAsync(attachment.FilePath, cancellationToken);
 
+        var action = request.Inline ? "VIEW_DOCUMENT" : "DOWNLOAD_DOCUMENT";
         var auditTrail = new Domain.Common.AuditTrail(
             _currentUser.UserGuid ?? Guid.Empty,
-            "DOWNLOAD_DOCUMENT",
-            attachment.RelatedEntityName,
-            attachment.RelatedEntityId);
+            action,
+            nameof(DocumentAttachment),
+            attachment.Id);
         _context.AuditTrails.Add(auditTrail);
         await _context.SaveChangesAsync(cancellationToken);
 

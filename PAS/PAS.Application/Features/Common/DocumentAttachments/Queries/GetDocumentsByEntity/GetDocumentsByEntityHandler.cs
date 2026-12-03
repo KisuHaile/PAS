@@ -1,6 +1,8 @@
 ﻿using Application.Features.Common.DocumentAttachments.Dtos;
 using AutoMapper;
 using MediatR;
+using Microsoft.AspNetCore.Identity;
+using Persistence.Identity;
 
 namespace Application.Features.Common.DocumentAttachments.Queries.GetDocumentsByEntity;
 
@@ -8,16 +10,16 @@ public class GetDocumentsByEntityHandler : IRequestHandler<GetDocumentsByEntityQ
 {
     private readonly IApplicationDbContext _context;
     private readonly IMapper _mapper;
-    private readonly IFileStorageService _fileStorage;
+    private readonly UserManager<ApplicationUser> _userManager;
 
     public GetDocumentsByEntityHandler(
         IApplicationDbContext context,
         IMapper mapper,
-        IFileStorageService fileStorage)
+        UserManager<ApplicationUser> userManager)
     {
         _context = context;
         _mapper = mapper;
-        _fileStorage = fileStorage;
+        _userManager = userManager;
     }
 
     public async Task<Result<List<DocumentAttachmentDto>>> Handle(GetDocumentsByEntityQuery request, CancellationToken cancellationToken)
@@ -30,11 +32,7 @@ public class GetDocumentsByEntityHandler : IRequestHandler<GetDocumentsByEntityQ
             .ProjectTo<DocumentAttachmentDto>(_mapper.ConfigurationProvider)
             .ToListAsync(cancellationToken);
 
-        // Add download URLs
-        foreach (var doc in documents)
-        {
-            doc.DownloadUrl = await _fileStorage.GetFileUrlAsync(doc.FilePath);
-        }
+        await DocumentAttachmentHelper.EnrichDtosAsync(documents, _userManager, cancellationToken);
 
         return Result<List<DocumentAttachmentDto>>.Success(documents);
     }
