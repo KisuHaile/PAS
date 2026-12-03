@@ -49,6 +49,12 @@ export interface PaginatedInspectionResponse {
   hasNextPage: boolean;
 }
 
+export interface InspectionSummaryDto {
+  totalCount: number;
+  passedCount: number;
+  failedCount: number;
+}
+
 export interface CreateInspectionCommand {
   receivingNoteId: string;
   items: InspectionItemCommand[];
@@ -84,29 +90,44 @@ export class InspectionsService {
     pageNumber?: number;
     pageSize?: number;
   }): Observable<ApiResponseModel<PaginatedInspectionResponse>> {
-    let httpParams = new HttpParams();
+    return this.apiService.get<PaginatedInspectionResponse>('Inspections', this.buildParams(params));
+  }
 
-    if (params) {
-      for (const [key, value] of Object.entries(params)) {
-        if (value === undefined || value === null) {
-          continue;
-        }
-        if (typeof value === 'boolean') {
+  getSummary(params?: {
+    receivingNoteId?: string;
+    isPassed?: boolean;
+    fromDate?: string;
+    toDate?: string;
+    searchTerm?: string;
+  }): Observable<ApiResponseModel<InspectionSummaryDto>> {
+    return this.apiService.get<InspectionSummaryDto>('Inspections/summary', this.buildParams(params));
+  }
+
+  private buildParams(params?: Record<string, unknown>): HttpParams {
+    let httpParams = new HttpParams();
+    if (!params) {
+      return httpParams;
+    }
+
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null) {
+        continue;
+      }
+      if (typeof value === 'boolean') {
+        httpParams = httpParams.set(key, value.toString());
+      } else if (typeof value === 'number') {
+        if (!Number.isNaN(value)) {
           httpParams = httpParams.set(key, value.toString());
-        } else if (typeof value === 'number') {
-          if (!Number.isNaN(value)) {
-            httpParams = httpParams.set(key, value.toString());
-          }
-        } else if (typeof value === 'string') {
-          const trimmed = value.trim();
-          if (trimmed.length > 0) {
-            httpParams = httpParams.set(key, trimmed);
-          }
+        }
+      } else if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (trimmed.length > 0) {
+          httpParams = httpParams.set(key, trimmed);
         }
       }
     }
 
-    return this.apiService.get<PaginatedInspectionResponse>('Inspections', httpParams);
+    return httpParams;
   }
 
   getById(id: string): Observable<ApiResponseModel<InspectionDto>> {

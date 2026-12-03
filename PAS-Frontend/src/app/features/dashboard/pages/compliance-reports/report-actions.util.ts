@@ -230,3 +230,115 @@ export async function downloadReportPdf(
 
   doc.save(`${toFileName(`${pageTitle} ${reportName}`)}.pdf`);
 }
+
+export interface TabularReportExportOptions {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly fileBaseName: string;
+  readonly headers: readonly string[];
+  readonly rows: ReadonlyArray<ReadonlyArray<ReportValue>>;
+  readonly summaryRows?: ReadonlyArray<ReportDetailRow>;
+  readonly filterNotes?: readonly string[];
+}
+
+function formatCellValue(value: ReportValue): string {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  return String(value);
+}
+
+export function exportReportCsv(
+  fileBaseName: string,
+  headers: readonly string[],
+  rows: ReadonlyArray<ReadonlyArray<ReportValue>>,
+): void {
+  const escapeCsv = (cell: ReportValue): string => {
+    const str = formatCellValue(cell).replaceAll('"', '""');
+    return `"${str}"`;
+  };
+
+  const lines = [
+    headers.map(escapeCsv).join(','),
+    ...rows.map((row) => row.map(escapeCsv).join(',')),
+  ];
+
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${toFileName(fileBaseName)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadTabularReportPdf(
+  options: TabularReportExportOptions,
+): Promise<void> {
+  const { jsPDF } = await import('jspdf');
+  const { default: autoTable } = await import('jspdf-autotable');
+
+  const doc = new jsPDF({ orientation: 'landscape' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const leftMargin = 14;
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageWidth, 28, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text(options.title, leftMargin, 13);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  const generatedText = `Generated: ${new Date().toLocaleString()}${options.subtitle ? ` | ${options.subtitle}` : ''}`;
+  doc.text(generatedText, leftMargin, 22);
+
+  let cursorY = 36;
+
+  if (options.filterNotes && options.filterNotes.length > 0) {
+    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(9);
+    const filterText = `Filters: ${options.filterNotes.join(' | ')}`;
+    const wrapped = doc.splitTextToSize(filterText, pageWidth - leftMargin * 2);
+    doc.text(wrapped, leftMargin, cursorY);
+    cursorY += wrapped.length * 4.5 + 3;
+  }
+
+  if (options.summaryRows && options.summaryRows.length > 0) {
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    const summaryText = options.summaryRows
+      .map((s) => `${s.label}: ${formatCellValue(s.value)}`)
+      .join('   |   ');
+    doc.text(summaryText, leftMargin, cursorY);
+    cursorY += 6;
+  }
+
+  autoTable(doc, {
+    startY: cursorY,
+    head: [options.headers.map((h) => h)],
+    body: options.rows.map((row) => row.map(formatCellValue)),
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 2.5,
+      textColor: [15, 23, 42],
+    },
+    headStyles: {
+      fillColor: [30, 41, 59],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+    margin: { left: leftMargin, right: leftMargin },
+  });
+
+  doc.save(`${toFileName(options.fileBaseName)}.pdf`);
+}
