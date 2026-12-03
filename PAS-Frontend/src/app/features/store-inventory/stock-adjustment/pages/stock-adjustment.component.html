@@ -10,9 +10,6 @@
       </div>
     </div>
     <div class="header-actions">
-      @if (isUsingMock()) {
-        <span class="mock-badge" title="API unavailable - showing sample data"><i class="bi bi-database"></i> Sample</span>
-      }
       <button type="button" class="action-btn secondary" (click)="loadData()">
         <i class="bi bi-arrow-clockwise"></i> Refresh
       </button>
@@ -519,13 +516,23 @@
           </div>
         </div>
         @if (sel.notes) {
-          <div class="detail-section">
-            <h4>Notes</h4>
-            <p class="detail-notes">{{ sel.notes }}</p>
-          </div>
+        <div class="detail-section">
+          <h4>Notes</h4>
+          <p class="detail-notes">{{ sel.notes }}</p>
+        </div>
         }
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+        <div>
+          @if (sel.status === 'Pending') {
+          <button type="button" class="action-btn danger" style="margin-right: 0.5rem;" (click)="rejectPendingAdjustment(sel)">
+            <i class="bi bi-x-circle"></i> Reject Adjustment
+          </button>
+          <button type="button" class="action-btn primary" (click)="approvePendingAdjustment(sel)">
+            <i class="bi bi-check-circle"></i> Approve & Apply Stock Change
+          </button>
+          }
+        </div>
         <button type="button" class="action-btn secondary" (click)="closeDetail()">Close</button>
       </div>
     </div>

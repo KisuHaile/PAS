@@ -145,25 +145,29 @@
                   <i class="bi bi-box-arrow-up"></i> From Warehouse <span class="required">*</span>
                 </label>
                 <div class="select-wrapper">
-                  <select [(ngModel)]="fromWarehouse" (change)="onFromWarehouseChange()" [disabled]="warehouses().length === 0">
+                  <select [ngModel]="fromWarehouse()" (ngModelChange)="onFromWarehouseSelect($event)" [disabled]="warehouses().length === 0">
+                    <option value="" disabled>Select source warehouse...</option>
                     @for (wh of warehouses(); track wh.id) {
-                      <option [value]="wh.id">{{ wh.name }}</option>
+                    <option [value]="wh.id">{{ wh.name }}</option>
                     }
                   </select>
                   <i class="bi bi-chevron-down select-icon"></i>
                 </div>
               </div>
+
               <div class="form-group transfer-arrow">
                 <div class="arrow-icon"><i class="bi bi-arrow-right"></i></div>
               </div>
+
               <div class="form-group">
                 <label>
                   <i class="bi bi-box-arrow-in-down"></i> To Warehouse <span class="required">*</span>
                 </label>
                 <div class="select-wrapper">
-                  <select [(ngModel)]="toWarehouse" [disabled]="warehouses().length === 0">
+                  <select [ngModel]="toWarehouse()" (ngModelChange)="toWarehouse.set($event)" [disabled]="warehouses().length === 0">
+                    <option value="" disabled>Select destination warehouse...</option>
                     @for (wh of warehouses(); track wh.id) {
-                      <option [value]="wh.id" [disabled]="wh.id === fromWarehouse()">{{ wh.name }}</option>
+                    <option [value]="wh.id" [disabled]="wh.id === fromWarehouse()">{{ wh.name }}</option>
                     }
                   </select>
                   <i class="bi bi-chevron-down select-icon"></i>
@@ -171,7 +175,7 @@
               </div>
             </div>
             @if (fromWarehouse() && fromWarehouse() === toWarehouse()) {
-              <small class="field-error"><i class="bi bi-exclamation-circle"></i> Source and destination must be different</small>
+            <small class="field-error"><i class="bi bi-exclamation-circle"></i> Source and destination must be different</small>
             }
           </div>
 
@@ -186,7 +190,7 @@
             } @else {
               <div class="search-bar">
                 <i class="bi bi-search"></i>
-                <input type="text" placeholder="Search items by name or SKU..." [(ngModel)]="itemSearch" />
+                <input type="text" placeholder="Search items by name or SKU..." [ngModel]="itemSearch()" (ngModelChange)="itemSearch.set($event)" />
               </div>
               <div class="items-grid">
                 @for (item of filteredTransferItems(); track item.sku) {
@@ -196,7 +200,8 @@
                       <span class="item-detail">
                         <i class="bi bi-upc-scan"></i> {{ item.sku }} &nbsp;|&nbsp;
                         <i class="bi bi-box"></i> Available: <strong>{{ item.available }}</strong>
-                        @if (item.price) { &nbsp;|&nbsp; <i class="bi bi-currency-dollar"></i> {{ item.price.toFixed(2) }}
+                        @if (item.price && item.price > 0) {
+                        &nbsp;|&nbsp; <i class="bi bi-currency-dollar"></i> {{ item.price.toFixed(2) }}
                         }
                       </span>
                     </div>
@@ -223,7 +228,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label><i class="bi bi-chat-dots"></i> Reason for Transfer <span class="required">*</span></label>
-                <select [(ngModel)]="transferReason">
+                <select [ngModel]="transferReason()" (ngModelChange)="transferReason.set($event)">
                   <option value="" disabled>Select reason...</option>
                   <option value="restock">Restock Inventory</option>
                   <option value="rebalance">Stock Rebalancing</option>
@@ -234,12 +239,12 @@
               </div>
               <div class="form-group">
                 <label><i class="bi bi-calendar-event"></i> Required By Date <span class="required">*</span></label>
-                <input type="date" [(ngModel)]="requiredByDate" />
+                <input type="date" [ngModel]="requiredByDate()" (ngModelChange)="requiredByDate.set($event)" />
               </div>
             </div>
             <div class="form-group">
               <label><i class="bi bi-sticky"></i> Additional Notes</label>
-              <textarea [(ngModel)]="notes" rows="3" placeholder="Optional notes about this transfer..."></textarea>
+              <textarea [ngModel]="notes()" (ngModelChange)="notes.set($event)" rows="3" placeholder="Optional notes about this transfer..."></textarea>
             </div>
           </div>
 

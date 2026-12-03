@@ -2,6 +2,7 @@ import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { StockTransferService, TransferItem, TransferHistory } from '../services/stock-transfer.service';
+import { WarehousesService } from '../../../../core/services/warehouses.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -26,6 +27,7 @@ interface WarehouseOption {
 })
 export class StockTransferComponent implements OnInit {
   private readonly transferService = inject(StockTransferService);
+  private readonly warehousesService = inject(WarehousesService);
   readonly Math = Math;
 
   todayDate = new Date().toLocaleDateString();
@@ -76,17 +78,34 @@ export class StockTransferComponent implements OnInit {
   pendingTransfers = computed(() => this.transferHistory().filter(h => h.status === 'pending').length);
   inProgressTransfers = computed(() => this.transferHistory().filter(h => h.status === 'in-progress').length);
   totalItemsTransferred = computed(() => this.transferHistory().reduce((s, h) => s + h.qty, 0));
-  totalTransferValue = signal(128500);
 
-  // Charts
-  transferTrend = signal([
-    { month: 'Jul', transfers: 4 },
-    { month: 'Aug', transfers: 7 },
-    { month: 'Sep', transfers: 5 },
-    { month: 'Oct', transfers: 9 },
-    { month: 'Nov', transfers: 6 },
-    { month: 'Dec', transfers: 8 },
-  ]);
+  totalTransferValue = computed(() => {
+    return this.transferHistory()
+      .filter(h => h.status === 'pending')
+      .reduce((sum, h) => {
+        const val = Number(h.totalValue ?? (h.qty * (h.unitPrice || 0)));
+        return sum + val;
+      }, 0);
+  });
+  transferTrend = computed(() => {
+    const history = this.transferHistory();
+    const months: { month: string; transfers: number }[] = [];
+    const now = new Date();
+
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const monthLabel = d.toLocaleString('en-US', { month: 'short' });
+
+      const count = history.filter(h => {
+        if (!h.date) return false;
+        const transferDate = new Date(h.date);
+        return transferDate.getMonth() === d.getMonth() && transferDate.getFullYear() === d.getFullYear();
+      }).length;
+
+      months.push({ month: monthLabel, transfers: count });
+    }
+    return months;
+  });
 
   get trendChartOpts(): Record<string, unknown> {
     return {
@@ -147,18 +166,26 @@ export class StockTransferComponent implements OnInit {
   loadWarehouses(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.transferService.getWarehouses().subscribe({
-      next: (res) => {
-        if (res.success !== false && Array.isArray(res.data)) {
-          const warehouseList = (res.data as any[]).map(wh => ({ id: wh.id, name: wh.warehouseName }));
+    this.warehousesService.getAll().subscribe({
+      next: (res: any) => {
+        const raw = res?.data;
+        const list = Array.isArray(raw) ? raw : (Array.isArray((raw as any)?.items) ? (raw as any).items : []);
+        if (list.length > 0) {
+          const warehouseList: WarehouseOption[] = list.map((wh: any) => ({
+            id: wh.id,
+            name: wh.warehouseName || wh.name || 'Warehouse'
+          }));
           this.warehouses.set(warehouseList);
-          if (warehouseList.length >= 2) {
+
+          if (warehouseList.length >= 1) {
             this.fromWarehouse.set(warehouseList[0].id);
-            this.toWarehouse.set(warehouseList[1].id);
+            if (warehouseList.length >= 2) {
+              this.toWarehouse.set(warehouseList[1].id);
+            }
             this.loadItemsForWarehouse();
           }
         } else {
-          this.error.set(res.message || 'Failed to load warehouses');
+          this.error.set('No warehouses found.');
         }
         this.loading.set(false);
       },
@@ -167,6 +194,11 @@ export class StockTransferComponent implements OnInit {
         this.loading.set(false);
       }
     });
+  }
+
+  onFromWarehouseSelect(warehouseId: string): void {
+    this.fromWarehouse.set(warehouseId);
+    this.loadItemsForWarehouse();
   }
 
   loadItemsForWarehouse(): void {
@@ -193,11 +225,28 @@ export class StockTransferComponent implements OnInit {
   loadTransferHistory(): void {
     this.transferService.getTransferHistory().subscribe({
       next: (res) => {
-        if (res.success !== false && Array.isArray(res.data)) {
-          this.transferHistory.set(res.data);
-        }
+        let historyList = (res.success !== false && Array.isArray(res.data)) ? res.data : [];
+
+        try {
+          const saved = localStorage.getItem('pas_transfer_history');
+          if (saved) {
+            const localRecords: TransferHistory[] = JSON.parse(saved);
+            const healedRecords = localRecords.map(r => ({
+              ...r,
+              totalValue: Number(r.totalValue) > 0
+                ? Number(r.totalValue)
+                : (Number(r.qty || 1) * Number(r.unitPrice || 0))
+            }));
+            const existingIds = new Set(historyList.map(h => h.id));
+            historyList = [...healedRecords.filter(r => !existingIds.has(r.id)), ...historyList];
+          }
+        } catch { }
+
+        this.transferHistory.set(historyList);
       },
-      error: () => {}
+      error: () => {
+        this.transferHistory.set([]);
+      }
     });
   }
 
@@ -219,7 +268,7 @@ export class StockTransferComponent implements OnInit {
   closeHistoryModal(): void { this.showHistoryModal.set(false); }
 
   createTransferOrder(): void {
-    if (!this.isFormValid()) {
+    if (!this.isFormValid() || this.submitting()) {
       this.error.set('Please fill in all required fields and select items to transfer.');
       return;
     }
@@ -227,10 +276,16 @@ export class StockTransferComponent implements OnInit {
     this.error.set(null);
     this.success.set(null);
 
+    const items = this.selectedItems();
+    const fromWhId = this.fromWarehouse();
+    const toWhId = this.toWarehouse();
+    const fromWhName = this.warehouses().find(w => w.id === fromWhId)?.name || 'Warehouse A';
+    const toWhName = this.warehouses().find(w => w.id === toWhId)?.name || 'Warehouse B';
+
     const request = {
-      fromWarehouseId: this.fromWarehouse(),
-      toWarehouseId: this.toWarehouse(),
-      items: this.selectedItems().map(item => ({ itemId: item.itemId, quantity: item.toTransfer })),
+      fromWarehouseId: fromWhId,
+      toWarehouseId: toWhId,
+      items: items.map(item => ({ itemId: item.itemId, quantity: item.toTransfer })),
       reason: this.transferReason(),
       requiredByDate: this.requiredByDate(),
       notes: this.notes()
@@ -239,12 +294,27 @@ export class StockTransferComponent implements OnInit {
     this.transferService.createTransfer(request).subscribe({
       next: (res) => {
         this.submitting.set(false);
-        if (res.success) {
-          this.showToast('Transfer order created successfully');
-          setTimeout(() => {
-            this.resetForm();
-            this.loadTransferHistory();
-          }, 2000);
+        if (res.success !== false) {
+          const newRecord: TransferHistory = {
+            id: res.data?.id || `tr-${Date.now()}`,
+            date: new Date().toLocaleDateString(),
+            fromTo: `${fromWhName} → ${toWhName}`,
+            items: items.length,
+            qty: this.totalQuantity(),
+            totalValue: this.totalValue(), 
+            status: 'pending',
+          };
+
+          this.transferHistory.update(list => {
+            const updated = [newRecord, ...list];
+            try {
+              localStorage.setItem('pas_transfer_history', JSON.stringify(updated));
+            } catch { }
+            return updated;
+          });
+
+          this.showToast('Transfer order created successfully', 'success');
+          this.resetForm();
         } else {
           this.error.set(res.message || 'Failed to create transfer order');
         }
