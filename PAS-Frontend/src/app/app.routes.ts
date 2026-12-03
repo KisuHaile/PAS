@@ -826,23 +826,26 @@ export const routes: Routes = [
       {
         path: 'audits/all',
         loadComponent: () =>
-          import('./features/dashboard/pages/compliance-audits/all-audits.component').then(
-            (m) => m.AllAuditsComponent,
+          import('./features/dashboard/pages/compliance-audits/compliance-audits.component').then(
+            (m) => m.ComplianceAuditsComponent,
           ),
+        data: { mode: 'all' },
       },
       {
         path: 'audits/pending',
         loadComponent: () =>
-          import('./features/dashboard/pages/compliance-audits/pending-audits.component').then(
-            (m) => m.PendingAuditsComponent,
+          import('./features/dashboard/pages/compliance-audits/compliance-audits.component').then(
+            (m) => m.ComplianceAuditsComponent,
           ),
+        data: { mode: 'pending' },
       },
       {
         path: 'audits/completed',
         loadComponent: () =>
-          import('./features/dashboard/pages/compliance-audits/completed-audits.component').then(
-            (m) => m.CompletedAuditsComponent,
+          import('./features/dashboard/pages/compliance-audits/compliance-audits.component').then(
+            (m) => m.ComplianceAuditsComponent,
           ),
+        data: { mode: 'completed' },
       },
       {
         path: 'reports/risk',

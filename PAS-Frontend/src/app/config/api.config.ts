@@ -232,6 +232,15 @@ export const API_ENDPOINTS = {
     FILTERS: 'AuditTrails/filters'
   },
 
+  AUDITS: {
+    GET_ALL: 'Audits',
+    SUMMARY: 'Audits/summary',
+    GET_BY_ID: (id: string) => `Audits/${id}`,
+    CREATE: 'Audits',
+    UPDATE: (id: string) => `Audits/${id}`,
+    UPDATE_STATUS: (id: string) => `Audits/${id}/status`
+  },
+
   // Administration
   EMPLOYEES: {
     GET_ALL: 'Employees',

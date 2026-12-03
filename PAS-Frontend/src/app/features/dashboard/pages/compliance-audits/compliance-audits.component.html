@@ -1,0 +1,578 @@
+<div class="audits-container">
+  <!-- Toast Notification -->
+  @if (notification(); as toast) {
+    <div class="toast-notification" [class.success]="toast.type === 'success'" [class.error]="toast.type === 'error'">
+      <div class="toast-content">
+        <i class="bi" [class.bi-check-circle-fill]="toast.type === 'success'" [class.bi-exclamation-triangle-fill]="toast.type === 'error'"></i>
+        <span>{{ toast.message }}</span>
+      </div>
+      <button type="button" class="toast-close" (click)="dismissNotification()" aria-label="Dismiss">&times;</button>
+    </div>
+  }
+
+  <!-- Page Header -->
+  <div class="page-header">
+    <div class="header-titles">
+      <h1>{{ pageTitle() }}</h1>
+      <p class="subtitle">{{ pageSubtitle() }}</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-secondary" (click)="refreshAll()" [disabled]="loading()">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+      </button>
+      @if (canCreate()) {
+        <button type="button" class="btn btn-primary" (click)="openCreateModal()">
+          <i class="bi bi-plus-circle-fill"></i> New Audit
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Summary KPI Cards -->
+  @if (summary(); as s) {
+    <div class="summary-cards-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Audits</span>
+        <strong class="kpi-value">{{ s.totalCount }}</strong>
+        <span class="kpi-note">All compliance reviews</span>
+      </div>
+      <div class="kpi-card kpi-planned">
+        <span class="kpi-label">Planned</span>
+        <strong class="kpi-value">{{ s.plannedCount }}</strong>
+        <span class="kpi-note">Scheduled to start</span>
+      </div>
+      <div class="kpi-card kpi-progress">
+        <span class="kpi-label">In Progress</span>
+        <strong class="kpi-value">{{ s.inProgressCount }}</strong>
+        <span class="kpi-note">Active reviews</span>
+      </div>
+      <div class="kpi-card kpi-completed">
+        <span class="kpi-label">Completed</span>
+        <strong class="kpi-value">{{ s.completedCount }}</strong>
+        <span class="kpi-note">Closed with findings</span>
+      </div>
+      <div class="kpi-card kpi-overdue">
+        <span class="kpi-label">Overdue</span>
+        <strong class="kpi-value">{{ s.overdueCount }}</strong>
+        <span class="kpi-note">Past due date</span>
+      </div>
+    </div>
+  }
+
+  <!-- Controls Bar -->
+  <div class="controls-bar">
+    @if (statusTabs().length > 1) {
+      <div class="status-tabs">
+        @for (tab of statusTabs(); track tab.value) {
+          <button
+            type="button"
+            class="tab-btn"
+            [class.active]="activeStatus() === tab.value"
+            (click)="onStatusTab(tab.value)">
+            {{ tab.label }}
+          </button>
+        }
+      </div>
+    }
+
+    <div class="search-wrap">
+      <div class="search-box">
+        <i class="bi bi-search search-icon"></i>
+        <input
+          type="text"
+          class="search-input"
+          placeholder="Search by reference, title, scope, or auditor..."
+          [value]="searchTerm()"
+          (input)="onSearch($event)" />
+        @if (searchTerm()) {
+          <button type="button" class="clear-search-btn" (click)="clearSearch()" aria-label="Clear search">
+            <i class="bi bi-x-circle-fill"></i>
+          </button>
+        }
+      </div>
+
+      @if (hasActiveFilters()) {
+        <button type="button" class="btn btn-secondary btn-sm" (click)="resetFilters()">
+          <i class="bi bi-x-circle"></i> Reset
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Main Content States -->
+  @if (loading()) {
+    <div class="loading-state">
+      <div class="spinner-large"></div>
+      <p>Loading compliance audits...</p>
+    </div>
+  } @else if (error()) {
+    <div class="error-panel">
+      <div class="error-panel-icon"><i class="bi bi-exclamation-triangle-fill"></i></div>
+      <h3>Unable to Load Audits</h3>
+      <p>{{ error() }}</p>
+      <button type="button" class="btn btn-primary" (click)="refreshAll()">
+        <i class="bi bi-arrow-clockwise"></i> Retry
+      </button>
+    </div>
+  } @else if (audits().length === 0) {
+    <div class="empty-state">
+      <div class="empty-icon"><i class="bi bi-clipboard-check"></i></div>
+      @if (hasActiveFilters()) {
+        <h3>No matching compliance audits</h3>
+        <p>No audits match your active search or status filter.</p>
+        <button type="button" class="btn btn-secondary mt-3" (click)="resetFilters()">
+          <i class="bi bi-arrow-counterclockwise"></i> Reset Filters
+        </button>
+      } @else {
+        <h3>No compliance audits found</h3>
+        <p>
+          @if (mode() === 'completed') {
+            No audits have been completed yet.
+          } @else if (mode() === 'pending') {
+            There are no planned or in-progress audits right now.
+          } @else {
+            Create your first compliance audit engagement to start tracking reviews and findings.
+          }
+        </p>
+        @if (canCreate() && mode() !== 'completed') {
+          <button type="button" class="btn btn-primary mt-3" (click)="openCreateModal()">
+            <i class="bi bi-plus-circle-fill"></i> Create First Audit
+          </button>
+        }
+      }
+    </div>
+  } @else {
+    <div class="audits-list">
+      @for (audit of audits(); track audit.id) {
+        <div class="audit-card" [class.overdue-card]="isOverdue(audit)">
+          <div class="audit-header">
+            <div class="audit-title-wrap">
+              <span class="audit-ref">{{ audit.reference }}</span>
+              <h3 class="audit-title">{{ audit.title }}</h3>
+            </div>
+            <div class="badges-wrap">
+              <span
+                class="status-badge"
+                [class.planned]="audit.status === 'Planned'"
+                [class.in-progress]="audit.status === 'In Progress'"
+                [class.completed]="audit.status === 'Completed'">
+                {{ audit.status }}
+              </span>
+              @if (isOverdue(audit)) {
+                <span class="overdue-badge">
+                  <i class="bi bi-exclamation-octagon-fill"></i> Overdue
+                </span>
+              }
+            </div>
+          </div>
+
+          <div class="audit-details">
+            <div class="detail-row">
+              <span class="label">Scope / Module</span>
+              <span class="value">{{ audit.scope }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Lead Auditor</span>
+              <span class="value">{{ audit.leadAuditorName }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Planned Start</span>
+              <span class="value">{{ formatDate(audit.plannedStartDate) }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Due Date</span>
+              <span class="value" [class.text-danger]="isOverdue(audit)">{{ formatDate(audit.dueDate) }}</span>
+            </div>
+            @if (audit.completedDate) {
+              <div class="detail-row">
+                <span class="label">Completed Date</span>
+                <span class="value">{{ formatDate(audit.completedDate) }}</span>
+              </div>
+            }
+            @if (audit.findings) {
+              <div class="detail-row col-span-2">
+                <span class="label">Summary / Findings</span>
+                <span class="value findings-preview">{{ audit.findings }}</span>
+              </div>
+            }
+          </div>
+
+          <div class="audit-actions">
+            <button type="button" class="btn btn-secondary" (click)="openDetailModal(audit)">
+              <i class="bi bi-eye"></i> View Details
+            </button>
+
+            @if (canEdit() && audit.status !== 'Completed') {
+              <button type="button" class="btn btn-secondary" (click)="openEditModal(audit)">
+                <i class="bi bi-pencil"></i> Edit
+              </button>
+            }
+
+            @if (canEdit() && audit.status === 'Planned') {
+              <button
+                type="button"
+                class="btn btn-primary"
+                [disabled]="startingAuditId() === audit.id"
+                (click)="startAudit(audit)">
+                @if (startingAuditId() === audit.id) {
+                  <span class="spinner"></span> Starting...
+                } @else {
+                  <i class="bi bi-play-fill"></i> Start Audit
+                }
+              </button>
+            }
+
+            @if (canComplete() && audit.status === 'In Progress') {
+              <button type="button" class="btn btn-success" (click)="openCompleteModal(audit)">
+                <i class="bi bi-check2-circle"></i> Complete Audit
+              </button>
+            }
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Pagination -->
+    @if (totalPages() > 1) {
+      <div class="pagination-bar">
+        <div class="pagination-info">
+          Showing page {{ currentPage() }} of {{ totalPages() }} ({{ totalCount() }} total audits)
+        </div>
+        <div class="pagination-buttons">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasPreviousPage()"
+            (click)="goToPage(currentPage() - 1)">
+            <i class="bi bi-chevron-left"></i> Previous
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasNextPage()"
+            (click)="goToPage(currentPage() + 1)">
+            Next <i class="bi bi-chevron-right"></i>
+          </button>
+        </div>
+      </div>
+    }
+  }
+
+  <!-- Create / Edit Audit Modal -->
+  @if (showFormModal()) {
+    <div class="modal-backdrop" (click)="closeFormModal()">
+      <div class="modal-card modal-form" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h2>
+            <i class="bi" [class.bi-plus-circle-fill]="!editingAudit()" [class.bi-pencil-square]="!!editingAudit()"></i>
+            {{ editingAudit() ? 'Edit Audit ' + editingAudit()!.reference : 'Schedule New Compliance Audit' }}
+          </h2>
+          <button type="button" class="btn-close-modal" (click)="closeFormModal()" aria-label="Close">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          @if (formError()) {
+            <div class="modal-error-banner">
+              <i class="bi bi-exclamation-triangle-fill"></i>
+              <span>{{ formError() }}</span>
+            </div>
+          }
+
+          <div class="form-grid">
+            <div class="form-group col-span-2">
+              <label for="auditTitle">Audit Title <span class="required">*</span></label>
+              <input
+                id="auditTitle"
+                type="text"
+                class="form-control"
+                maxlength="200"
+                placeholder="e.g., Q4 Main Warehouse Inventory Compliance Review"
+                [ngModel]="formTitle()"
+                (ngModelChange)="formTitle.set($event)" />
+            </div>
+
+            <div class="form-group">
+              <label for="auditScope">Scope / Module Audited <span class="required">*</span></label>
+              <input
+                id="auditScope"
+                type="text"
+                class="form-control"
+                maxlength="200"
+                list="auditScopeList"
+                placeholder="e.g., Inventory, Properties, Disposals"
+                [ngModel]="formScope()"
+                (ngModelChange)="formScope.set($event)" />
+              <datalist id="auditScopeList">
+                @for (scope of scopeSuggestions; track scope) {
+                  <option [value]="scope"></option>
+                }
+              </datalist>
+            </div>
+
+            <div class="form-group">
+              <label for="auditLead">Lead Auditor <span class="required">*</span></label>
+              <input
+                id="auditLead"
+                type="text"
+                class="form-control"
+                maxlength="150"
+                placeholder="Lead auditor full name"
+                [ngModel]="formLeadAuditor()"
+                (ngModelChange)="formLeadAuditor.set($event)" />
+            </div>
+
+            <div class="form-group">
+              <label for="auditStartDate">Planned Start Date <span class="required">*</span></label>
+              <input
+                id="auditStartDate"
+                type="date"
+                class="form-control"
+                [ngModel]="formPlannedStartDate()"
+                (ngModelChange)="formPlannedStartDate.set($event)" />
+            </div>
+
+            <div class="form-group">
+              <label for="auditDueDate">Due Date <span class="required">*</span></label>
+              <input
+                id="auditDueDate"
+                type="date"
+                class="form-control"
+                [ngModel]="formDueDate()"
+                (ngModelChange)="formDueDate.set($event)" />
+            </div>
+
+            <div class="form-group col-span-2">
+              <label for="auditFindings">Summary / Initial Notes (Optional)</label>
+              <textarea
+                id="auditFindings"
+                class="form-control"
+                rows="3"
+                maxlength="2000"
+                placeholder="Audit objectives, checklist notes, or preliminary observations..."
+                [ngModel]="formFindings()"
+                (ngModelChange)="formFindings.set($event)"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" [disabled]="formSubmitting()" (click)="closeFormModal()">
+            Cancel
+          </button>
+          <button type="button" class="btn btn-primary" [disabled]="formSubmitting()" (click)="submitForm()">
+            @if (formSubmitting()) {
+              <span class="spinner"></span> Saving...
+            } @else {
+              <i class="bi bi-check-lg"></i> {{ editingAudit() ? 'Save Changes' : 'Create Audit' }}
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Complete Audit Modal -->
+  @if (showCompleteModal() && completeTarget(); as target) {
+    <div class="modal-backdrop" (click)="closeCompleteModal()">
+      <div class="modal-card modal-small" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h2><i class="bi bi-check2-circle"></i> Complete Audit {{ target.reference }}</h2>
+          <button type="button" class="btn-close-modal" (click)="closeCompleteModal()" aria-label="Close">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          @if (completeError()) {
+            <div class="modal-error-banner">
+              <i class="bi bi-exclamation-triangle-fill"></i>
+              <span>{{ completeError() }}</span>
+            </div>
+          }
+
+          <p class="complete-prompt">
+            Closing <strong>{{ target.title }}</strong> will record today's completion date automatically and lock the audit from further edits.
+          </p>
+
+          <div class="form-group">
+            <label for="completeFindingsInput">Final Summary &amp; Findings <span class="required">*</span></label>
+            <textarea
+              id="completeFindingsInput"
+              class="form-control"
+              rows="4"
+              maxlength="2000"
+              placeholder="Summarize audit outcomes, compliance status, discrepancies, or corrective actions..."
+              [ngModel]="completeFindings()"
+              (ngModelChange)="completeFindings.set($event)"></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" [disabled]="completeSubmitting()" (click)="closeCompleteModal()">
+            Cancel
+          </button>
+          <button type="button" class="btn btn-success" [disabled]="completeSubmitting()" (click)="submitComplete()">
+            @if (completeSubmitting()) {
+              <span class="spinner"></span> Completing...
+            } @else {
+              <i class="bi bi-check2-circle"></i> Confirm Completion
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Audit Detail Modal -->
+  @if (showDetailModal()) {
+    <div class="modal-backdrop" (click)="closeDetailModal()">
+      <div class="modal-card modal-detail" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h2>
+            <i class="bi bi-clipboard2-data"></i>
+            {{ selectedDetail() ? selectedDetail()!.reference + ' — ' + selectedDetail()!.title : 'Audit Details' }}
+          </h2>
+          <button type="button" class="btn-close-modal" (click)="closeDetailModal()" aria-label="Close">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          @if (detailLoading()) {
+            <div class="modal-loading">
+              <div class="spinner-large"></div>
+              <p>Loading audit details...</p>
+            </div>
+          } @else if (detailError()) {
+            <div class="modal-error-banner">
+              <i class="bi bi-exclamation-triangle-fill"></i>
+              <span>{{ detailError() }}</span>
+            </div>
+          } @else if (selectedDetail(); as detail) {
+            <div class="detail-section">
+              <h3>Overview</h3>
+              <div class="metadata-grid">
+                <div class="grid-item">
+                  <label>Reference</label>
+                  <span class="mono-text">{{ detail.reference }}</span>
+                </div>
+                <div class="grid-item">
+                  <label>Status</label>
+                  <div class="badges-wrap">
+                    <span
+                      class="status-badge"
+                      [class.planned]="detail.status === 'Planned'"
+                      [class.in-progress]="detail.status === 'In Progress'"
+                      [class.completed]="detail.status === 'Completed'">
+                      {{ detail.status }}
+                    </span>
+                    @if (isOverdue(detail)) {
+                      <span class="overdue-badge"><i class="bi bi-exclamation-octagon-fill"></i> Overdue</span>
+                    }
+                  </div>
+                </div>
+                <div class="grid-item">
+                  <label>Scope / Module</label>
+                  <span>{{ detail.scope }}</span>
+                </div>
+                <div class="grid-item">
+                  <label>Lead Auditor</label>
+                  <span>{{ detail.leadAuditorName }}</span>
+                </div>
+                <div class="grid-item">
+                  <label>Planned Start Date</label>
+                  <span>{{ formatDate(detail.plannedStartDate) }}</span>
+                </div>
+                <div class="grid-item">
+                  <label>Due Date</label>
+                  <span [class.text-danger]="isOverdue(detail)">{{ formatDate(detail.dueDate) }}</span>
+                </div>
+                <div class="grid-item">
+                  <label>Completed Date</label>
+                  <span>{{ formatDate(detail.completedDate) }}</span>
+                </div>
+                <div class="grid-item">
+                  <label>Created By</label>
+                  <span>{{ detail.createdByName }} ({{ formatDate(detail.createdAt) }})</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-section">
+              <h3>Summary &amp; Findings</h3>
+              @if (detail.findings) {
+                <p class="findings-box">{{ detail.findings }}</p>
+              } @else {
+                <p class="muted-note">No findings recorded yet.</p>
+              }
+            </div>
+
+            <div class="detail-section">
+              <h3>Linked Compliance Documents ({{ detail.linkedDocuments.length }})</h3>
+              @if (detail.linkedDocuments.length > 0) {
+                <div class="table-responsive">
+                  <table class="detail-table">
+                    <thead>
+                      <tr>
+                        <th>Title</th>
+                        <th>File</th>
+                        <th>Category</th>
+                        <th>Status</th>
+                        <th>Uploaded</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (doc of detail.linkedDocuments; track doc.id) {
+                        <tr>
+                          <td>{{ doc.title || doc.fileName }}</td>
+                          <td>{{ doc.fileName }}</td>
+                          <td>{{ doc.category }}</td>
+                          <td>{{ doc.status }}</td>
+                          <td>{{ formatDate(doc.uploadedAt) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <p class="muted-note">No compliance documents are linked to this audit yet.</p>
+              }
+            </div>
+
+            @if (detail.auditHistory.length > 0) {
+              <div class="detail-section">
+                <h3>Audit Trail History</h3>
+                <div class="table-responsive">
+                  <table class="detail-table">
+                    <thead>
+                      <tr>
+                        <th>Date &amp; Time (EAT)</th>
+                        <th>Action</th>
+                        <th>Performed By</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (item of detail.auditHistory; track item.date + item.action) {
+                        <tr>
+                          <td>{{ formatDateTime(item.date) }}</td>
+                          <td><span class="badge-action">{{ item.action }}</span></td>
+                          <td>{{ item.performedBy }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            }
+          }
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" (click)="closeDetailModal()">Close</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>
