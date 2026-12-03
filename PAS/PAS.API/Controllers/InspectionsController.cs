@@ -30,6 +30,7 @@ public class InspectionsController : BaseApiController
         [FromQuery] bool? isPassed = null,
         [FromQuery] DateTime? fromDate = null,
         [FromQuery] DateTime? toDate = null,
+        [FromQuery] string? searchTerm = null,
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 10)
     {
@@ -39,6 +40,7 @@ public class InspectionsController : BaseApiController
             IsPassed = isPassed,
             FromDate = fromDate,
             ToDate = toDate,
+            SearchTerm = searchTerm,
             PageNumber = pageNumber,
             PageSize = pageSize
         };

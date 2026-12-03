@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { ApiService } from './api.service';
 import { ApiResponseModel } from '../models/api-response.model';
@@ -7,6 +8,7 @@ export interface InspectionDto {
   id: string;
   receivingNoteId: string;
   grnNumber?: string;
+  supplierName?: string;
   inspectorId: string;
   inspectorName?: string;
   isPassed: boolean;
@@ -15,6 +17,15 @@ export interface InspectionDto {
   inspectionDate: string;
   receivedQuantity: number;
   items: InspectionItemDto[];
+  receivingNoteSummary?: {
+    id: string;
+    grnNumber: string;
+    supplierName: string;
+    receivedDate: string;
+    receivedBy: string;
+    totalItems: number;
+    totalQuantity: number;
+  };
 }
 
 export interface InspectionItemDto {
@@ -69,10 +80,33 @@ export class InspectionsService {
     isPassed?: boolean;
     fromDate?: string;
     toDate?: string;
+    searchTerm?: string;
     pageNumber?: number;
     pageSize?: number;
   }): Observable<ApiResponseModel<PaginatedInspectionResponse>> {
-    return this.apiService.get<PaginatedInspectionResponse>('Inspections', params);
+    let httpParams = new HttpParams();
+
+    if (params) {
+      for (const [key, value] of Object.entries(params)) {
+        if (value === undefined || value === null) {
+          continue;
+        }
+        if (typeof value === 'boolean') {
+          httpParams = httpParams.set(key, value.toString());
+        } else if (typeof value === 'number') {
+          if (!Number.isNaN(value)) {
+            httpParams = httpParams.set(key, value.toString());
+          }
+        } else if (typeof value === 'string') {
+          const trimmed = value.trim();
+          if (trimmed.length > 0) {
+            httpParams = httpParams.set(key, trimmed);
+          }
+        }
+      }
+    }
+
+    return this.apiService.get<PaginatedInspectionResponse>('Inspections', httpParams);
   }
 
   getById(id: string): Observable<ApiResponseModel<InspectionDto>> {

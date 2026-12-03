@@ -1,52 +1,188 @@
 <div class="inspections-container">
+  <!-- Page Header -->
   <div class="page-header">
-    <h1>Inspections</h1>
-    <p class="subtitle">Goods inspection records &amp; QA compliance tracking</p>
+    <div class="header-titles">
+      <h1>Inspections</h1>
+      <p class="subtitle">Goods inspection records &amp; QA compliance tracking</p>
+    </div>
   </div>
 
-  <div class="inspections-list">
-    @for (inspection of inspections(); track inspection.id) {
-      <div class="inspection-card">
-        <div class="inspection-header">
-          <div class="inspection-number">
-            <i class="bi bi-shield-check file-icon"></i>
-            {{ inspection.inspectionNumber }}
+  <!-- PDF Error Notification -->
+  @if (pdfError()) {
+    <div class="alert-banner">
+      <div class="alert-text">
+        <i class="bi bi-exclamation-circle-fill"></i>
+        <span>{{ pdfError() }}</span>
+      </div>
+      <button class="btn-close-alert" (click)="pdfError.set(null)" aria-label="Dismiss alert">
+        <i class="bi bi-x"></i>
+      </button>
+    </div>
+  }
+
+  <!-- Controls Bar: Filter Tabs + Search -->
+  <div class="controls-bar">
+    <div class="status-tabs">
+      @for (tab of statusTabs; track tab) {
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeStatus() === tab"
+          (click)="onStatusTab(tab)">
+          {{ tab }}
+        </button>
+      }
+    </div>
+
+    <div class="search-box">
+      <i class="bi bi-search search-icon"></i>
+      <input
+        type="text"
+        class="search-input"
+        placeholder="Search by GRN, supplier, notes..."
+        [value]="searchTerm()"
+        (input)="onSearch($event)" />
+      @if (searchTerm()) {
+        <button class="clear-search-btn" (click)="clearSearch()" aria-label="Clear search">
+          <i class="bi bi-x-circle-fill"></i>
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Main Content Area -->
+  @if (loading()) {
+    <div class="loading-state">
+      <div class="spinner-large"></div>
+      <p>Loading inspection records...</p>
+    </div>
+  } @else if (error()) {
+    <!-- On load error, show only error state with Retry (not empty state) -->
+    <div class="error-panel">
+      <div class="error-panel-icon"><i class="bi bi-exclamation-triangle-fill"></i></div>
+      <h3>Failed to Load Inspections</h3>
+      <p>{{ error() }}</p>
+      <button class="btn btn-primary" (click)="triggerLoad()">
+        <i class="bi bi-arrow-clockwise"></i> Retry
+      </button>
+    </div>
+  } @else if (inspections().length === 0) {
+    <!-- Empty State: Context-aware messaging -->
+    <div class="empty-state">
+      <div class="empty-icon"><i class="bi bi-shield-x"></i></div>
+      @if (hasActiveFilters()) {
+        <h3>No matching inspection records</h3>
+        <p>No inspection records match the current filter or search criteria.</p>
+      } @else {
+        <h3>No inspection records yet</h3>
+        <p>No goods inspection records have been recorded yet.</p>
+      }
+    </div>
+  } @else {
+    <div class="inspections-list">
+      @for (inspection of inspections(); track inspection.id) {
+        <div class="inspection-card">
+          <div class="inspection-header">
+            <div class="inspection-number">
+              <i class="bi bi-shield-check file-icon"></i>
+              {{ inspection.inspectionNumber }}
+            </div>
+            <div
+              class="status-badge"
+              [class.pending]="inspection.status === 'Pending'"
+              [class.passed]="inspection.status === 'Passed'"
+              [class.failed]="inspection.status === 'Failed'">
+              {{ inspection.status }}
+            </div>
           </div>
-          <div class="status-badge" [class.pending]="inspection.status === 'Pending'" [class.passed]="inspection.status === 'Passed'" [class.failed]="inspection.status === 'Failed'">
-            {{ inspection.status }}
+
+          <div class="inspection-details">
+            <div class="detail-row">
+              <span class="label">Supplier:</span>
+              <span class="value">{{ inspection.supplierName }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">GRN Number:</span>
+              <span class="value mono-val">{{ inspection.receivingNoteNumber }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Inspection Date:</span>
+              <span class="value">{{ inspection.inspectionDate }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Inspector:</span>
+              <span class="value">{{ inspection.inspector }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Inspected Units:</span>
+              <span class="value font-semibold">{{ inspection.itemsInspected }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Accepted Units:</span>
+              <span class="value text-success font-semibold">{{ inspection.itemsPassed }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="label">Rejected Units:</span>
+              <span class="value" [class.text-danger]="inspection.itemsFailed > 0">{{ inspection.itemsFailed }}</span>
+            </div>
+          </div>
+
+          <div class="inspection-actions">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              (click)="onDownload(inspection)"
+              [disabled]="downloadingInspectionId() !== null">
+              @if (downloadingInspectionId() === inspection.id) {
+                <span class="spinner"></span> Generating...
+              } @else {
+                <i class="bi bi-file-pdf"></i> Download PDF
+              }
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              (click)="onView(inspection)">
+              <i class="bi bi-eye"></i> View Details
+            </button>
           </div>
         </div>
-        <div class="inspection-details">
-          <div class="detail-row"><span class="label">GRN Number:</span><span class="value">{{ inspection.receivingNoteNumber }}</span></div>
-          <div class="detail-row"><span class="label">Inspection Date:</span><span class="value">{{ inspection.inspectionDate }}</span></div>
-          <div class="detail-row"><span class="label">Inspector:</span><span class="value">{{ inspection.inspector }}</span></div>
-          <div class="detail-row"><span class="label">Items Inspected:</span><span class="value">{{ inspection.itemsInspected }}</span></div>
-          <div class="detail-row"><span class="label">Passed:</span><span class="value">{{ inspection.itemsPassed }}</span></div>
-          <div class="detail-row"><span class="label">Failed:</span><span class="value">{{ inspection.itemsFailed }}</span></div>
+      }
+    </div>
+
+    <!-- Pagination -->
+    @if (totalPages() > 1) {
+      <div class="pagination-bar">
+        <div class="pagination-info">
+          Showing page {{ currentPage() }} of {{ totalPages() }} ({{ totalCount() }} total records)
         </div>
-        <div class="inspection-actions">
-          <button class="btn btn-secondary" (click)="onDownload(inspection)" [disabled]="downloadingInspectionId() !== null">
-            @if (downloadingInspectionId() === inspection.id) {
-              <span class="spinner"></span> Downloading {{ downloadProgress() }}%
-            } @else {
-              <i class="bi bi-file-pdf"></i> Download PDF
-            }
+        <div class="pagination-buttons">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasPreviousPage()"
+            (click)="goToPage(currentPage() - 1)">
+            <i class="bi bi-chevron-left"></i> Previous
           </button>
-          <button class="btn btn-primary" (click)="onView(inspection)">
-            <i class="bi bi-eye"></i> View
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="!hasNextPage()"
+            (click)="goToPage(currentPage() + 1)">
+            Next <i class="bi bi-chevron-right"></i>
           </button>
         </div>
       </div>
     }
-  </div>
+  }
 
-  <!-- Merged View Checklist & Deep QA Parameters Modal Overlay -->
+  <!-- View Details Modal -->
   @if (activeViewInspection(); as insp) {
     <div class="modal-backdrop" (click)="closeModal()">
       <div class="modal-card view-insp-modal" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <h2>
-            <i class="bi bi-clipboard2-pulse-fill text-primary"></i> 
+            <i class="bi bi-clipboard2-pulse-fill text-primary"></i>
             QA Inspection File: {{ insp.inspectionNumber }}
           </h2>
           <button class="btn-close-modal" (click)="closeModal()" aria-label="Close modal">
@@ -54,33 +190,90 @@
           </button>
         </div>
         <div class="modal-body">
+          @if (pdfError()) {
+            <div class="alert-banner modal-alert">
+              <div class="alert-text">
+                <i class="bi bi-exclamation-circle-fill"></i>
+                <span>{{ pdfError() }}</span>
+              </div>
+              <button class="btn-close-alert" (click)="pdfError.set(null)" aria-label="Dismiss alert">
+                <i class="bi bi-x"></i>
+              </button>
+            </div>
+          }
+
+          @if (modalLoading()) {
+            <div class="modal-loading-banner">
+              <span class="spinner"></span> Loading complete inspection records...
+            </div>
+          }
+
+          @if (modalError()) {
+            <div class="modal-error-banner">
+              <div class="modal-error-text">
+                <i class="bi bi-exclamation-triangle-fill"></i>
+                <span>{{ modalError() }}</span>
+              </div>
+              <button class="btn btn-secondary btn-sm" (click)="retryModalDetail()">
+                <i class="bi bi-arrow-clockwise"></i> Retry
+              </button>
+            </div>
+          }
+
           <div class="insp-status-strip" [class.passed]="insp.status === 'Passed'">
             <div class="strip-text">
-              <strong>Status:</strong> {{ insp.status }} | Passed {{ insp.itemsPassed }}/{{ insp.itemsInspected }} items checked
+              <strong>Status:</strong> {{ insp.status }} &bull; Inspected: {{ insp.itemsInspected }} units (Accepted: {{ insp.itemsPassed }}, Rejected: {{ insp.itemsFailed }})
             </div>
           </div>
-          
-          <div class="section-title">Standard Operating QA Checklist</div>
-          <div class="checklist-section">
-            <ul class="checklist-ul">
-              @for (item of insp.checklist; track item.task) {
-                <li class="checklist-li" [class.passed]="item.passed">
-                  <span class="chk-icon">
-                    <i class="bi" [class.bi-check-circle-fill]="item.passed" [class.bi-x-circle-fill]="!item.passed"></i>
-                  </span>
-                  <span class="chk-task">{{ item.task }}</span>
-                </li>
-              }
-            </ul>
+
+          <!-- Inspected Item Results Table -->
+          <div class="section-title">Inspected Item Results</div>
+          <div class="item-results-section">
+            @if (insp.itemResults.length === 0) {
+              <p class="empty-note">No individual item results recorded for this inspection.</p>
+            } @else {
+              <div class="item-results-table-wrapper">
+                <table class="item-results-table">
+                  <thead>
+                    <tr>
+                      <th>Item Name</th>
+                      <th>SKU</th>
+                      <th>Accepted</th>
+                      <th>Rejected</th>
+                      <th>Result</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (item of insp.itemResults; track item.sku + item.itemName) {
+                      <tr>
+                        <td class="font-medium">{{ item.itemName }}</td>
+                        <td class="mono-text">{{ item.sku }}</td>
+                        <td class="text-success font-semibold">{{ item.acceptedQuantity }}</td>
+                        <td [class.text-danger]="item.rejectedQuantity > 0">{{ item.rejectedQuantity }}</td>
+                        <td>
+                          <span
+                            class="result-badge"
+                            [class.passed]="item.isPassed"
+                            [class.failed]="!item.isPassed">
+                            {{ item.isPassed ? 'Passed' : 'Failed' }}
+                          </span>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
           </div>
 
-          <div class="section-title">Inspector Findings</div>
+          <!-- Inspector Deviation Notes -->
+          <div class="section-title">Inspector Deviation Notes</div>
           <div class="notes-section">
             <p class="notes-para">{{ insp.notes }}</p>
           </div>
 
-          <!-- Deep QA Parameters Section merged here -->
-          <div class="section-title">Deep QA Audit Parameters</div>
+          <!-- Real Inspection Metadata Section -->
+          <div class="section-title">Inspection Details</div>
           <div class="metadata-grid">
             <div class="grid-item">
               <label>Associated Supplier</label>
@@ -91,36 +284,39 @@
               <span class="mono-text">{{ insp.receivingNoteNumber }}</span>
             </div>
             <div class="grid-item">
-              <label>QA Standard Reference</label>
-              <span>{{ insp.referenceStandard }}</span>
+              <label>Inspector</label>
+              <span>{{ insp.inspector }}</span>
             </div>
             <div class="grid-item">
-              <label>Physical Storage Depot</label>
-              <span>{{ insp.warehouseLocation }}</span>
+              <label>Inspection Date (EAT)</label>
+              <span>{{ insp.inspectionDate }}</span>
             </div>
             <div class="grid-item">
-              <label>Calibration Log</label>
-              <span>{{ insp.calibrationDate }}</span>
+              <label>Inspected Units</label>
+              <span>{{ insp.itemsInspected }}</span>
             </div>
             <div class="grid-item">
-              <label>Environmental Temp Log</label>
-              <span>{{ insp.temperatureLog }}</span>
+              <label>Accepted Units</label>
+              <span class="text-success font-semibold">{{ insp.itemsPassed }}</span>
             </div>
             <div class="grid-item">
-              <label>Actions for Failed Units</label>
-              <span class="quarantine-action">{{ insp.quarantineAction }}</span>
+              <label>Rejected Units</label>
+              <span [class.text-danger]="insp.itemsFailed > 0">{{ insp.itemsFailed }}</span>
             </div>
-          </div>
-
-          <div class="info-note">
-            <i class="bi bi-shield-fill-check text-success"></i>
-            <span>This log meets the compliance requirements set by the internal asset management framework.</span>
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-secondary" (click)="closeModal()">Close</button>
-          <button class="btn btn-primary" (click)="onDownload(insp)">
-            <i class="bi bi-file-pdf"></i> Download PDF
+          <button type="button" class="btn btn-secondary" (click)="closeModal()">Close</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            (click)="onDownload(insp)"
+            [disabled]="downloadingInspectionId() !== null">
+            @if (downloadingInspectionId() === insp.id) {
+              <span class="spinner"></span> Generating...
+            } @else {
+              <i class="bi bi-file-pdf"></i> Download PDF
+            }
           </button>
         </div>
       </div>

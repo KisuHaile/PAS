@@ -12,6 +12,7 @@ public class InspectionDto : IMapFrom<Domain.Receiving.InspectionLog>
     public string InspectorName { get; set; } = string.Empty;
     public bool IsPassed { get; set; }
     public string Status => IsPassed ? "Passed" : "Failed";
+    public string SupplierName { get; set; } = string.Empty;
     public string DeviationNotes { get; set; } = string.Empty;
     public DateTime InspectionDate { get; set; }
     public int ReceivedQuantity { get; set; }
@@ -21,6 +22,7 @@ public class InspectionDto : IMapFrom<Domain.Receiving.InspectionLog>
     {
         profile.CreateMap<Domain.Receiving.InspectionLog, InspectionDto>()
             .ForMember(d => d.GRNNumber, opt => opt.MapFrom(s => s.ReceivingNote != null ? s.ReceivingNote.GRNNumber : string.Empty))
+            .ForMember(d => d.SupplierName, opt => opt.MapFrom(s => s.ReceivingNote != null && s.ReceivingNote.Supplier != null ? s.ReceivingNote.Supplier.SupplierName : string.Empty))
             .ForMember(d => d.InspectorName, opt => opt.Ignore())
             .ForMember(d => d.Items, opt => opt.Ignore());
     }
