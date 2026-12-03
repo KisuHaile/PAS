@@ -25,7 +25,7 @@ namespace Persistence.Configurations.Storage
                 .OnDelete(DeleteBehavior.Restrict);
 
             builder.HasOne(i => i.ShelfLocation)
-                .WithMany()
+                .WithMany(s => s.InventoryStocks)
                 .HasForeignKey(i => i.ShelfId)
                 .OnDelete(DeleteBehavior.Restrict);
 

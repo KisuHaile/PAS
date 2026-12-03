@@ -38,6 +38,12 @@ namespace Domain.Storage
 
         public ICollection<StockLedger> StockLedgerEntries { get; private set; } = new List<StockLedger>();
 
+        public void SetCurrentQuantity(int quantity)
+        {
+            CurrentQuantity = quantity;
+            MarkUpdated();
+        }
+
         public bool CheckAvailability(int qty)
         {
             return (CurrentQuantity - ReservedQuantity) >= qty;
