@@ -91,6 +91,14 @@ export class ApiService {
     );
   }
 
+  patch<T>(path: string, body?: unknown): Observable<ApiResponse<T>> {
+    const url = this.buildUrl(path);
+    return this.http.patch<PasResponse<T>>(url, body ?? {}).pipe(
+      map(res => toApiResponse<T>(res)),
+      catchError((err: HttpErrorResponse) => throwError(() => err))
+    );
+  }
+
   delete<T>(path: string): Observable<ApiResponse<T>> {
     const url = this.buildUrl(path);
     return this.http.delete<PasResponse<T>>(url).pipe(

@@ -207,10 +207,13 @@ export const API_ENDPOINTS = {
   },
 
   DOCUMENTS: {
+    GET_ALL: 'Documents',
+    SUMMARY: 'Documents/summary',
     BY_ENTITY: 'Documents/by-entity',
     GET_BY_ID: (id: string) => `Documents/${id}`,
     UPLOAD: 'Documents/upload',
     DOWNLOAD: (id: string) => `Documents/${id}/download`,
+    UPDATE_STATUS: (id: string) => `Documents/${id}/status`,
     DELETE: (id: string) => `Documents/${id}`
   },
 
