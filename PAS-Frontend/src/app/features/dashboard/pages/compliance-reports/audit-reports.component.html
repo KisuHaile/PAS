@@ -1,118 +1,285 @@
 <div class="audit-reports-container">
-  <div class="page-header">
-    <h1>Audit Reports</h1>
-    <p class="subtitle">Compliance audit reports &amp; operational review details</p>
-  </div>
+  <header class="page-header">
+    <div class="header-titles">
+      <h1>Audit Reports</h1>
+      <p class="subtitle">
+        Read-only summary of compliance audits · {{ activePeriodSummary() }}
+      </p>
+    </div>
 
-  <div class="reports-list">
-    @for (report of reports(); track report.id) {
-      <div class="report-card">
-        <div class="report-header">
-          <div class="report-name">
-            <i class="bi bi-file-earmark-spreadsheet-fill file-icon"></i>
-            {{ report.reportName }}
-          </div>
-        </div>
-        <div class="report-details">
-          <div class="detail-row"><span class="label">Generated:</span><span class="value">{{ report.generatedDate }}</span></div>
-          <div class="detail-row"><span class="label">Total Audits:</span><span class="value">{{ report.totalAudits }}</span></div>
-          <div class="detail-row"><span class="label">Completed:</span><span class="value">{{ report.completedAudits }}</span></div>
-          <div class="detail-row"><span class="label">Findings:</span><span class="value text-danger">{{ report.findings }}</span></div>
-        </div>
-        <div class="report-actions">
-          <button type="button" class="btn btn-secondary" (click)="downloadReport(report)" [disabled]="downloadingReportId() !== null">
-            @if (downloadingReportId() === report.id) {
-              <span class="spinner"></span> Downloading {{ downloadProgress() }}%
-            } @else {
-              <i class="bi bi-file-pdf"></i> Download PDF
-            }
-          </button>
-          <button type="button" class="btn btn-primary" (click)="viewReport(report)">
-            <i class="bi bi-eye"></i> View
-          </button>
-        </div>
+    <div class="header-actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="loading() || exportingFormat() !== null || isCustomRangeInvalid()"
+        (click)="triggerLoad()">
+        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="!canExport()"
+        (click)="exportCsv()">
+        @if (exportingFormat() === 'csv') {
+          <span class="spinner" aria-hidden="true"></span> Exporting CSV...
+        } @else {
+          <i class="bi bi-filetype-csv" aria-hidden="true"></i> Export CSV
+        }
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="!canExport()"
+        (click)="exportPdf()">
+        @if (exportingFormat() === 'pdf') {
+          <span class="spinner spinner-light" aria-hidden="true"></span> Exporting PDF...
+        } @else {
+          <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Export PDF
+        }
+      </button>
+    </div>
+  </header>
+
+  @if (exportError()) {
+    <div class="alert-banner" role="alert">
+      <div class="alert-text">
+        <i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i>
+        <span>{{ exportError() }}</span>
+      </div>
+      <button
+        type="button"
+        class="btn-close-alert"
+        aria-label="Dismiss export error"
+        (click)="exportError.set(null)">
+        <i class="bi bi-x" aria-hidden="true"></i>
+      </button>
+    </div>
+  }
+
+  <section class="period-toolbar" aria-label="Report period filter">
+    <div class="period-tabs" role="tablist" aria-label="Period presets">
+      @for (opt of periodOptions; track opt.value) {
+        <button
+          type="button"
+          role="tab"
+          class="period-tab"
+          [attr.aria-selected]="selectedPeriod() === opt.value"
+          [class.active]="selectedPeriod() === opt.value"
+          [disabled]="loading()"
+          (click)="onPeriodChange(opt.value)">
+          {{ opt.label }}
+        </button>
+      }
+    </div>
+
+    @if (selectedPeriod() === 'custom') {
+      <div class="custom-range-inputs">
+        <label class="date-field">
+          <span class="field-label">From (EAT)</span>
+          <input
+            type="date"
+            class="date-input"
+            aria-label="Custom range start date"
+            [value]="customFromDate()"
+            [disabled]="loading()"
+            (change)="onCustomFromChange($event)" />
+        </label>
+
+        <label class="date-field">
+          <span class="field-label">To (EAT)</span>
+          <input
+            type="date"
+            class="date-input"
+            aria-label="Custom range end date"
+            [value]="customToDate()"
+            [disabled]="loading()"
+            (change)="onCustomToChange($event)" />
+        </label>
       </div>
     }
-  </div>
+  </section>
 
-  <!-- Merged View Modal -->
-  @if (activeViewReport(); as rep) {
-    <div class="modal-backdrop" (click)="closeModal()">
-      <div class="modal-card" (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <h2>
-            <i class="bi bi-file-earmark-spreadsheet-fill text-primary"></i> 
-            Audit Report Details
-          </h2>
-          <button class="btn-close-modal" (click)="closeModal()" aria-label="Close modal">
-            <i class="bi bi-x-lg"></i>
-          </button>
-        </div>
-        <div class="modal-body">
-          <div class="section-title">General Information</div>
-          <div class="metadata-grid">
-            <div class="grid-item">
-              <label>Report Name</label>
-              <span>{{ rep.reportName }}</span>
-            </div>
-            <div class="grid-item">
-              <label>Scope Period</label>
-              <span>{{ rep.scopePeriod }}</span>
-            </div>
-            <div class="grid-item">
-              <label>Generated Date</label>
-              <span>{{ rep.generatedDate }}</span>
-            </div>
-            <div class="grid-item">
-              <label>Lead Auditor</label>
-              <span>{{ rep.auditorName }}</span>
-            </div>
-          </div>
+  @if (customRangeValidationError(); as validationMsg) {
+    <p class="date-warning" role="alert">
+      <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+      {{ validationMsg }}
+    </p>
+  }
 
-          <div class="section-title">Audit Metrics</div>
-          <div class="metadata-grid">
-            <div class="grid-item">
-              <label>Total Audits Scheduled</label>
-              <span>{{ rep.totalAudits }}</span>
-            </div>
-            <div class="grid-item">
-              <label>Successfully Completed</label>
-              <span>{{ rep.completedAudits }}</span>
-            </div>
-            <div class="grid-item">
-              <label>Compliance Level Score</label>
-              <span class="text-success" style="font-weight: 700;">{{ rep.complianceLevel }}</span>
-            </div>
-            <div class="grid-item">
-              <label>Major Non-Compliance Findings</label>
-              <span class="text-danger" style="font-weight: 700;">{{ rep.findings }}</span>
-            </div>
-          </div>
-
-          <div class="section-title">Audit Summary &amp; Status</div>
-          <div style="background: var(--surface-section); border-left: 4px solid var(--primary-color); padding: 1rem; border-radius: 0 8px 8px 0; margin-bottom: 1.25rem;">
-            <p style="margin: 0 0 0.5rem 0; font-size: 0.9rem; line-height: 1.5; color: var(--text-color);">
-              The operational review has concluded that the asset management controls align with regional procedures. 
-              The minor finding items have been flagged for corrective action.
-            </p>
-            <div>
-              <strong>Current Status: </strong>
-              <span class="badge" style="background: #d1fae5; color: #065f46;">{{ rep.status }}</span>
-            </div>
-          </div>
-
-          <div class="info-note">
-            <i class="bi bi-shield-fill-check text-success"></i>
-            <span>This compliance summary report is automatically verified and logged in the digital archives.</span>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" (click)="closeModal()">Close</button>
-          <button class="btn btn-primary" (click)="downloadReport(rep)">
-            <i class="bi bi-file-pdf"></i> Download PDF
-          </button>
-        </div>
-      </div>
+  @if (loading()) {
+    <div class="state-card" role="status" aria-live="polite">
+      <div class="spinner-large" aria-hidden="true"></div>
+      <p>Loading compliance audit report...</p>
     </div>
+  } @else if (error()) {
+    <div class="state-card state-error" role="alert">
+      <div class="state-icon error-icon">
+        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+      </div>
+      <h2>Unable to Load Audit Report</h2>
+      <p>{{ error() }}</p>
+      <button type="button" class="btn btn-primary" (click)="triggerLoad()">
+        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Retry
+      </button>
+    </div>
+  } @else if (report(); as r) {
+    <app-compliance-report-summary-cards [cards]="summaryCards()" />
+
+    @if (r.totalCount === 0) {
+      <div class="state-card" role="status">
+        <div class="state-icon">
+          <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+        </div>
+        <h2>No compliance audits in this period</h2>
+        <p>
+          No compliance audits match {{ r.fromDateEat }} to {{ r.toDateEat }} (EAT, UTC+3).
+          Completed audits count by completion date; Planned and In Progress audits count by planned date (or created date if unset).
+        </p>
+        @if (selectedPeriod() !== 'this_year') {
+          <div class="empty-actions">
+            <button type="button" class="btn btn-secondary" (click)="onPeriodChange('this_year')">
+              View This Year
+            </button>
+            @if (selectedPeriod() !== 'this_month') {
+              <button type="button" class="btn btn-secondary" (click)="resetToDefaultPeriod()">
+                Reset to This month
+              </button>
+            }
+          </div>
+        }
+      </div>
+    } @else {
+      <section class="charts-grid" aria-label="Audit report charts">
+        <article class="chart-card">
+          <div class="chart-card-header">
+            <h2>Status Breakdown</h2>
+            <span class="chart-meta">Planned · In Progress · Completed</span>
+          </div>
+
+          <div
+            echarts
+            [options]="donutChartOptions()"
+            class="echart-box"
+            aria-label="Donut chart of audit counts by status"></div>
+
+          <ul class="status-legend-list" aria-label="Status counts summary">
+            @for (item of statusBreakdownItems(); track item.key) {
+              <li class="legend-item">
+                <span class="legend-label-wrap">
+                  <span class="legend-marker" [class]="'marker-' + item.key" aria-hidden="true"></span>
+                  <span class="legend-label">{{ item.label }}</span>
+                </span>
+                <span class="legend-value">{{ item.count }} ({{ item.percent }}%)</span>
+              </li>
+            }
+          </ul>
+        </article>
+
+        <article class="chart-card">
+          <div class="chart-card-header">
+            <h2>Completed Audits per Month</h2>
+            <span class="chart-meta">Grouped by completion month (EAT)</span>
+          </div>
+
+          @if (r.completedCount === 0) {
+            <div class="chart-empty-state" role="status">
+              <i class="bi bi-bar-chart" aria-hidden="true"></i>
+              <p>No completed audits in this period. {{ r.stillOpenCount }} audit(s) remain open.</p>
+            </div>
+          } @else {
+            <div
+              echarts
+              [options]="barChartOptions()"
+              class="echart-box"
+              aria-label="Bar chart of completed audits per month"></div>
+          }
+        </article>
+      </section>
+
+      <section class="findings-section" aria-label="Findings from completed audits">
+        <div class="section-header">
+          <div>
+            <h2>Findings from Completed Audits</h2>
+            <p class="section-subtitle">
+              {{ findingsTotalCount() }} completed audit finding record(s) in {{ r.periodLabel }}
+            </p>
+          </div>
+
+          <a class="btn btn-secondary btn-sm" routerLink="/compliance-officer/audits/all">
+            <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+            Compliance &gt; Audits
+          </a>
+        </div>
+
+        @if (findingsItems().length === 0) {
+          <div class="state-card state-compact" role="status">
+            <p>
+              @if (r.completedCount === 0) {
+                No audits were completed during {{ r.fromDateEat }} to {{ r.toDateEat }} (EAT), so there are no completed audit findings for this period.
+              } @else {
+                No recorded findings were found for completed audits in this period.
+              }
+            </p>
+          </div>
+        } @else {
+          <div class="table-card">
+            <div class="table-responsive">
+              <table class="findings-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Reference</th>
+                    <th scope="col">Audit Title</th>
+                    <th scope="col">Scope</th>
+                    <th scope="col">Lead Auditor</th>
+                    <th scope="col">Completed (EAT)</th>
+                    <th scope="col">Findings</th>
+                    <th scope="col" class="actions-col">Audits</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of findingsItems(); track item.auditId) {
+                    <tr>
+                      <td>
+                        <a
+                          class="ref-link"
+                          routerLink="/compliance-officer/audits/all">
+                          {{ item.reference }}
+                        </a>
+                      </td>
+                      <td class="title-cell">{{ item.title }}</td>
+                      <td>
+                        <span class="scope-pill">{{ item.scope }}</span>
+                      </td>
+                      <td>{{ item.leadAuditorName }}</td>
+                      <td class="nowrap-cell">{{ formatEatDate(item.completedDate) }}</td>
+                      <td class="findings-cell">{{ item.findings }}</td>
+                      <td class="actions-col">
+                        <a
+                          class="btn btn-secondary btn-sm"
+                          routerLink="/compliance-officer/audits/all">
+                          View in Audits
+                        </a>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <app-compliance-report-pagination
+            [currentPage]="currentPage()"
+            [pageSize]="pageSize()"
+            [totalCount]="findingsTotalCount()"
+            [totalPages]="findingsTotalPages()"
+            [hasPreviousPage]="findingsHasPrevious()"
+            [hasNextPage]="findingsHasNext()"
+            [disabled]="loading()"
+            (pageChange)="onPageChange($event)" />
+        }
+      </section>
+    }
   }
 </div>

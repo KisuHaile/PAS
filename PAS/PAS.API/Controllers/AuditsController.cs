@@ -3,6 +3,7 @@ using Application.Features.Compliance.Audits.Commands.UpdateComplianceAudit;
 using Application.Features.Compliance.Audits.Commands.UpdateComplianceAuditStatus;
 using Application.Features.Compliance.Audits.Dtos;
 using Application.Features.Compliance.Audits.Queries.GetComplianceAuditById;
+using Application.Features.Compliance.Audits.Queries.GetComplianceAuditReport;
 using Application.Features.Compliance.Audits.Queries.GetComplianceAudits;
 using Application.Features.Compliance.Audits.Queries.GetComplianceAuditSummary;
 using Microsoft.AspNetCore.Authorization;
@@ -74,6 +75,60 @@ public class AuditsController : BaseApiController
     public async Task<ActionResult<ApiResponse<ComplianceAuditSummaryDto>>> GetAuditsSummary()
     {
         var result = await Mediator.Send(new GetComplianceAuditSummaryQuery());
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Get period-scoped compliance audit report summary, charts, and paginated findings
+    /// </summary>
+    [HttpGet("report")]
+    [SwaggerOperation(Summary = "Get compliance audit report for a chosen EAT period")]
+    [ProducesResponseType(typeof(ApiResponse<ComplianceAuditReportDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ApiResponse<ComplianceAuditReportDto>>> GetAuditReport(
+        [FromQuery] string period = "this_month",
+        [FromQuery] string? fromDate = null,
+        [FromQuery] string? toDate = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 10)
+    {
+        var query = new GetComplianceAuditReportQuery
+        {
+            Period = period,
+            FromDate = fromDate,
+            ToDate = toDate,
+            PageNumber = pageNumber,
+            PageSize = pageSize
+        };
+
+        var result = await Mediator.Send(query);
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Get all matching compliance audits and findings for export in the chosen EAT period
+    /// </summary>
+    [HttpGet("report/export")]
+    [SwaggerOperation(Summary = "Get full compliance audit report dataset for export")]
+    [ProducesResponseType(typeof(ApiResponse<ComplianceAuditReportExportDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ApiResponse<ComplianceAuditReportExportDto>>> GetAuditReportExport(
+        [FromQuery] string period = "this_month",
+        [FromQuery] string? fromDate = null,
+        [FromQuery] string? toDate = null)
+    {
+        var query = new GetComplianceAuditReportExportQuery
+        {
+            Period = period,
+            FromDate = fromDate,
+            ToDate = toDate
+        };
+
+        var result = await Mediator.Send(query);
         return HandleResult(result);
     }
 
