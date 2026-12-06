@@ -42,10 +42,10 @@ public class RequisitionReportsController : BaseApiController
     }
 
     /// <summary>
-    /// Export requisition history report to Excel
+    /// Export requisition history report to CSV
     /// </summary>
     [HttpGet("export")]
-    [SwaggerOperation(Summary = "Export requisition history report to Excel")]
+    [SwaggerOperation(Summary = "Export requisition history report to CSV")]
     [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportRequisitionHistoryReport(
         [FromQuery] DateTime? fromDate = null,
@@ -65,15 +65,15 @@ public class RequisitionReportsController : BaseApiController
 
         if (result.Succeeded && result.Data != null)
         {
-            var excelBytes = GenerateExcelReport(result.Data);
-            return File(excelBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                $"Requisition_History_{DateTime.Now:yyyyMMdd}.xlsx");
+            var csvBytes = GenerateCsvReport(result.Data);
+            return File(csvBytes, "text/csv; charset=utf-8",
+                $"Requisition_History_{DateTime.Now:yyyyMMdd}.csv");
         }
 
         return HandleResult(result);
     }
 
-    private byte[] GenerateExcelReport(RequisitionHistoryReportDto data)
+    private byte[] GenerateCsvReport(RequisitionHistoryReportDto data)
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("SR Number,Request Date,Requester,Department,Status,Item Count,Total Quantity,Issued Quantity,Approver,Approved Date");
