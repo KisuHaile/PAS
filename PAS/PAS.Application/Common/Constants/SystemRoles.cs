@@ -234,7 +234,17 @@ namespace Application.Constants
 
         public static class RolePermissions
         {
-            public static readonly string[] AdminPermissions = { Permissions.System.ViewSystemSettings, Permissions.Reports.ViewReports };
+            public static readonly string[] AdminPermissions =
+            {
+                Permissions.System.ViewSystemSettings,
+                Permissions.Reports.ViewReports,
+                Permissions.Requisition.ApproveRequisition,
+                Permissions.Requisition.RejectRequisition,
+                Permissions.Workflow.CreateWorkflow,
+                Permissions.Workflow.EditWorkflow,
+                Permissions.Workflow.DeleteWorkflow,
+                Permissions.Workflow.ManageApprovers,
+            };
             public static readonly string[] StoreOfficerPermissions = { Permissions.Storage.ViewInventory, Permissions.Requisition.ViewRequisitions };
             public static readonly string[] StaffPermissions = { Permissions.Requisition.CreateRequisition, Permissions.Reports.ViewDashboard };
             public static readonly string[] InspectorPermissions = { Permissions.Receiving.PerformInspection, Permissions.Receiving.ViewInspections };
@@ -250,6 +260,7 @@ namespace Application.Constants
                 Permissions.Workflow.ViewWorkflows,
                 Permissions.Workflow.CreateWorkflow,
                 Permissions.Workflow.EditWorkflow,
+                Permissions.Workflow.DeleteWorkflow,
                 Permissions.Workflow.ManageApprovers,
                 Permissions.Storage.ViewInventory,
                 Permissions.Catalog.ViewItems
