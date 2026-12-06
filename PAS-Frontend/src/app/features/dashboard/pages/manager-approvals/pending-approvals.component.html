@@ -52,10 +52,10 @@
           <button class="btn btn-secondary" (click)="viewDetails(request.id)">
             <i class="bi bi-eye"></i> View Details
           </button>
-          <button class="btn btn-danger" (click)="openRejectModal(request)">
+          <button class="btn btn-danger" (click)="openRejectModal(request)" [disabled]="!canReject">
             <i class="bi bi-x-circle"></i> Reject
           </button>
-          <button class="btn btn-primary" (click)="approve(request.id)">
+          <button class="btn btn-primary" (click)="approve(request.id)" [disabled]="!canApprove">
             <i class="bi bi-check-circle"></i> Approve
           </button>
         </div>
@@ -94,8 +94,8 @@
         </div>
         <div class="modal-footer">
           <button class="btn btn-secondary" (click)="closeDetails()">Close</button>
-          <button class="btn btn-danger" (click)="closeDetails(); openRejectModal(req)">Reject</button>
-          <button class="btn btn-primary" (click)="closeDetails(); approve(req.id)">Approve</button>
+          <button class="btn btn-danger" (click)="closeDetails(); openRejectModal(req)" [disabled]="!canReject">Reject</button>
+          <button class="btn btn-primary" (click)="closeDetails(); approve(req.id)" [disabled]="!canApprove">Approve</button>
         </div>
       </div>
     </div>

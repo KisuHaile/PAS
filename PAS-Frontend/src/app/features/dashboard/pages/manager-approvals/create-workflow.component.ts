@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApprovalWorkflowService } from '../../../workflow/approval-workflows/services/approval-workflow.service';
+import { CurrentUserService } from '../../../../core/services/current-user.service';
 
 @Component({
   selector: 'app-create-workflow',
@@ -15,6 +16,12 @@ export class CreateWorkflowComponent implements OnInit {
   private readonly workflowService = inject(ApprovalWorkflowService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly currentUserService = inject(CurrentUserService);
+
+  protected get canSubmit(): boolean {
+    const permission = this.isEditMode() ? 'Workflow.Edit' : 'Workflow.Create';
+    return this.currentUserService.getCurrentUserValue()?.permissions?.includes(permission) ?? false;
+  }
 
   protected readonly isEditMode = signal(false);
   protected readonly workflowId = signal<string | null>(null);

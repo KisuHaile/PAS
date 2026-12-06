@@ -1,21 +1,35 @@
 import { Component, signal, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { ApprovalWorkflowService, WorkflowResponse } from '../../../workflow/approval-workflows/services/approval-workflow.service';
+import { CurrentUserService } from '../../../../core/services/current-user.service';
 
 @Component({
   selector: 'app-all-workflows',
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule],
   templateUrl: './all-workflows.component.html',
   styleUrls: ['./all-workflows.component.scss']
 })
 export class AllWorkflowsComponent implements OnInit {
   private readonly workflowService = inject(ApprovalWorkflowService);
   private readonly router = inject(Router);
+  private readonly currentUserService = inject(CurrentUserService);
 
   protected readonly workflows = signal<WorkflowResponse[]>([]);
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
+
+  protected get canCreate(): boolean {
+    return this.currentUserService.getCurrentUserValue()?.permissions?.includes('Workflow.Create') ?? false;
+  }
+
+  protected get canEdit(): boolean {
+    return this.currentUserService.getCurrentUserValue()?.permissions?.includes('Workflow.Edit') ?? false;
+  }
+
+  protected get canDelete(): boolean {
+    return this.currentUserService.getCurrentUserValue()?.permissions?.includes('Workflow.Delete') ?? false;
+  }
 
   ngOnInit(): void {
     this.loadWorkflows();

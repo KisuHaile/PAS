@@ -30,6 +30,14 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
   protected rejectionReason = '';
   protected readonly feedbackMessage = signal<{ text: string; type: 'success' | 'error' } | null>(null);
 
+  protected get canApprove(): boolean {
+    return this.currentUserService.getCurrentUserValue()?.permissions?.includes('Requisition.Approve') ?? false;
+  }
+
+  protected get canReject(): boolean {
+    return this.currentUserService.getCurrentUserValue()?.permissions?.includes('Requisition.Reject') ?? false;
+  }
+
   ngOnInit(): void {
     this.loadRequests();
     this.subs.push(this.workflowService.getRequestUpdates().subscribe(() => this.loadRequests()));
