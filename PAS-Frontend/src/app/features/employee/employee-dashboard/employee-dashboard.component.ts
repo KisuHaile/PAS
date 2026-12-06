@@ -82,7 +82,7 @@ export class EmployeeDashboardComponent implements OnInit {
   }
 
   createNewRequest(): void {
-    this.router.navigate(['/create-request']);
+    this.router.navigate(['/employee/requests/create']);
   }
 
   viewAllActivities(): void {
