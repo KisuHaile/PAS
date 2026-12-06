@@ -50,6 +50,7 @@ namespace Domain.Storage
             : this(warehouseId, aisle, rack, shelf)
         {
             Id = id;
+            QRCodeValue = $"QR-{aisle}-{rack}-{shelf}";
         }
     }
 }
