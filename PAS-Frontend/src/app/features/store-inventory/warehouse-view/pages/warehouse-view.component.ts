@@ -1,7 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
+import { ShelvesService, ShelfLocationDto } from '../../../../core/services/shelves.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -43,25 +45,113 @@ interface Shelf {
   styleUrls: ['./warehouse-view.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class WarehouseViewComponent {
+export class WarehouseViewComponent implements OnInit {
   readonly Math = Math;
   readonly router = inject(Router);
+  private readonly warehousesService = inject(WarehousesService);
+  private readonly shelvesService = inject(ShelvesService);
 
-  selectedWarehouse = signal('Warehouse A');
+  warehousesList = signal<any[]>([]);
+  selectedWarehouseId = signal<string>('');
+  selectedWarehouse = signal<any | null>(null);
+
   viewMode = signal('grid');
-  warehouses = ['Warehouse A', 'Warehouse B', 'Warehouse C', 'Warehouse D'];
-
-  shelves = signal<Shelf[]>([
-    { aisle: 'A-01', rack: 'R-01', items: 234, value: 45678, occupancy: 78, status: '\uD83D\uDFE2', lastUpdated: 'Dec 15, 2024' },
-    { aisle: 'A-01', rack: 'R-02', items: 189, value: 34567, occupancy: 63, status: '\uD83D\uDFE2', lastUpdated: 'Dec 14, 2024' },
-    { aisle: 'A-01', rack: 'R-03', items: 98, value: 12345, occupancy: 33, status: '\uD83D\uDFE1', lastUpdated: 'Dec 13, 2024' },
-    { aisle: 'A-01', rack: 'R-04', items: 156, value: 8901, occupancy: 52, status: '\uD83D\uDFE2', lastUpdated: 'Dec 15, 2024' },
-    { aisle: 'A-02', rack: 'R-01', items: 67, value: 4567, occupancy: 22, status: '\uD83D\uDFE1', lastUpdated: 'Dec 12, 2024' },
-    { aisle: 'A-02', rack: 'R-02', items: 34, value: 2345, occupancy: 11, status: '\uD83D\uDD34', lastUpdated: 'Dec 10, 2024' },
-  ]);
+  shelves = signal<Shelf[]>([]);
 
   showWarehouseDetailsModal = signal(false);
   loading = signal(false);
+
+  ngOnInit(): void {
+    this.loadWarehouses();
+  }
+
+  loadWarehouses(): void {
+    this.loading.set(true);
+    this.warehousesService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        this.warehousesList.set(list);
+
+        if (list.length > 0) {
+          const first = list[0];
+          this.selectedWarehouseId.set(first.id);
+          this.selectedWarehouse.set(first);
+          this.loadShelvesForWarehouse(first.id);
+        } else {
+          this.loading.set(false);
+          this.shelves.set([]);
+        }
+      },
+      error: (err) => {
+        console.error('Failed to load warehouses', err);
+        this.loading.set(false);
+      }
+    });
+  }
+
+  loadShelvesForWarehouse(warehouseId: string): void {
+    if (!warehouseId) {
+      this.shelves.set([]);
+      this.loading.set(false);
+      return;
+    }
+
+    this.loading.set(true);
+    this.shelvesService.getAll({ warehouseId, pageSize: 200 }).subscribe({
+      next: (res: any) => {
+        this.loading.set(false);
+        const raw = res?.data;
+        const list: any[] = Array.isArray(raw)
+          ? raw
+          : Array.isArray(raw?.items)
+            ? raw.items
+            : [];
+
+        const mapped: Shelf[] = list.map((s: any) => {
+          const items = Number(s.itemCount ?? s.items ?? 0);
+          const totalQty = Number(s.totalQuantity ?? s.currentQuantity ?? items);
+          const effectiveQty = totalQty > 0 ? totalQty : items;
+
+          // Use shelf capacity if defined and > 0, otherwise default to 100 or max
+          const cap = Number(s.capacity) > 0 ? Number(s.capacity) : 100;
+
+          // If there are items/quantity, ensure at least 1% is displayed so it doesn't show 0%
+          let occ = 0;
+          if (effectiveQty > 0) {
+            const rawPct = (effectiveQty / cap) * 100;
+            occ = Math.min(100, Math.max(1, Math.round(rawPct)));
+          }
+
+          let statusIcon = '🟢';
+          if (occ >= 85) statusIcon = '🔴';
+          else if (occ >= 50) statusIcon = '🟡';
+          else if (effectiveQty === 0) statusIcon = '⚪';
+
+          const parts = (s.fullAddress || s.shelfCode || '').split('-');
+          const aisle = s.aisle || parts[0] || 'A1';
+          const rack = s.rack || parts[1] || 'R1';
+
+          return {
+            id: s.id,
+            aisle: aisle,
+            rack: rack,
+            items: items > 0 ? items : effectiveQty,
+            value: Number(s.totalValue ?? 0),
+            occupancy: occ,
+            status: statusIcon,
+            lastUpdated: s.updatedAt ? new Date(s.updatedAt).toLocaleDateString() : 'Active',
+          };
+        });
+
+        this.shelves.set(mapped);
+      },
+      error: (err) => {
+        console.error('[WarehouseView] Failed to load shelves:', err);
+        this.shelves.set([]);
+        this.loading.set(false);
+      }
+    });
+  }
 
   totalItems = computed(() => this.shelves().reduce((sum, s) => sum + s.items, 0));
   totalShelves = computed(() => this.shelves().length);
@@ -162,8 +252,11 @@ export class WarehouseViewComponent {
     };
   });
 
-  onWarehouseChange(value: string): void {
-    this.selectedWarehouse.set(value);
+  onWarehouseChange(warehouseId: string): void {
+    this.selectedWarehouseId.set(warehouseId);
+    const found = this.warehousesList().find(w => w.id === warehouseId);
+    this.selectedWarehouse.set(found || null);
+    this.loadShelvesForWarehouse(warehouseId);
   }
 
   setViewMode(mode: string): void {

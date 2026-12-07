@@ -53,6 +53,13 @@ public class GetCategoryByIdHandler : IRequestHandler<GetCategoryByIdQuery, Resu
             })
             .ToList() ?? new();
 
+        var itemIds = category.Items?.Select(i => i.Id).ToList() ?? new List<Guid>();
+        var stockQuantities = await _context.InventoryStocks
+            .Where(s => (itemIds.Contains(s.ItemId) || (EF.Property<Guid?>(s, "ItemMasterId").HasValue && itemIds.Contains(EF.Property<Guid?>(s, "ItemMasterId")!.Value))) && !s.IsDeleted)
+            .GroupBy(s => s.ItemId)
+            .Select(g => new { ItemId = g.Key, Total = g.Sum(s => s.CurrentQuantity) })
+            .ToDictionaryAsync(x => x.ItemId, x => x.Total, cancellationToken);
+
         categoryDto.Items = category.Items?
             .Select(i => new CategoryItemDto
             {
@@ -60,7 +67,8 @@ public class GetCategoryByIdHandler : IRequestHandler<GetCategoryByIdQuery, Resu
                 SKU = i.SKU,
                 ItemName = i.ItemName,
                 UnitOfMeasure = i.UnitOfMeasure,
-                CurrentStock = i.InventoryStocks?.Sum(s => s.CurrentQuantity) ?? 0
+                UnitPrice = i.UnitPrice,
+                CurrentStock = stockQuantities.TryGetValue(i.Id, out var total) ? total : 0
             })
             .ToList() ?? new();
 

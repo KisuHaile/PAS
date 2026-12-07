@@ -68,4 +68,7 @@ public class WarehouseListDto
     public bool IsActive { get; set; }
     public int ShelfCount { get; set; }
     public int ItemCount { get; set; }
+    public int TotalQuantity { get; set; }
+    public decimal TotalStockValue { get; set; }
+    public int Capacity { get; set; } 
 }

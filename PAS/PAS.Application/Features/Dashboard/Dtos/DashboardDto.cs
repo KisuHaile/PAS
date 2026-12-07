@@ -26,6 +26,7 @@ public class DashboardDto
     public decimal TotalStockValue { get; set; }
     public int LowStockItemsCount { get; set; }
     public int OutOfStockItemsCount { get; set; }
+    public int TotalStockQuantity { get; set; }
 
     // Property Statistics
     public decimal TotalPropertyValue { get; set; }

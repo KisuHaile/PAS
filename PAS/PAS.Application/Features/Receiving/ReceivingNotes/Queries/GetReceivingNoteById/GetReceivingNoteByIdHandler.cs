@@ -18,11 +18,13 @@ public class GetReceivingNoteByIdQueryHandler : IRequestHandler<GetReceivingNote
     public async Task<Result<ReceivingNoteDetailDto>> Handle(GetReceivingNoteByIdQuery request, CancellationToken cancellationToken)
     {
         var receivingNote = await _context.ReceivingNotes
-            .Include(r => r.Supplier)
-            .Include(r => r.InspectionLog)
-            .Include(r => r.Attachments)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == request.Id && !r.IsDeleted, cancellationToken);
+    .Include(r => r.Supplier)
+    .Include(r => r.InspectionLog)
+    .Include(r => r.Attachments)
+    .Include(r => r.Items)
+        .ThenInclude(i => i.Item)
+    .AsNoTracking()
+    .FirstOrDefaultAsync(r => r.Id == request.Id && !r.IsDeleted, cancellationToken);
 
         if (receivingNote == null)
         {
@@ -31,26 +33,42 @@ public class GetReceivingNoteByIdQueryHandler : IRequestHandler<GetReceivingNote
 
         var noteDto = _mapper.Map<ReceivingNoteDetailDto>(receivingNote);
 
-        // Get items from stock ledger
-        var items = await _context.StockLedgers
-            .Include(l => l.Item)
-            .Where(l => l.ReferenceId == request.Id &&
-                       (l.TransactionType == "RECEIVED_PENDING_INSPECTION" ||
-                        l.TransactionType == "RECEIVED"))
-            .Select(l => new ReceivingItemDetailDto
+        if (receivingNote.Items != null && receivingNote.Items.Any())
+        {
+            noteDto.Items = receivingNote.Items.Select(i => new ReceivingItemDetailDto
             {
-                ItemId = l.ItemId,
-                ItemName = l.Item != null ? l.Item.ItemName : string.Empty,
-                SKU = l.Item != null ? l.Item.SKU : string.Empty,
-                ReceivedQuantity = l.QuantityChange,
-                AcceptedQuantity = l.QuantityChange,
+                ItemId = i.ItemId,
+                ItemName = i.Item != null ? i.Item.ItemName : "Item",
+                SKU = i.Item != null ? i.Item.SKU : "N/A",
+                ReceivedQuantity = i.Quantity,
+                AcceptedQuantity = i.Quantity,
                 RejectedQuantity = 0,
-                UnitOfMeasure = l.Item != null ? l.Item.UnitOfMeasure : string.Empty,
+                UnitPrice = i.UnitPrice,
+                UnitOfMeasure = i.Item != null ? i.Item.UnitOfMeasure : "PCS",
                 RequiresInspection = true
-            })
-            .ToListAsync(cancellationToken);
-
-        noteDto.Items = items;
+            }).ToList();
+        }
+        else
+        {
+            noteDto.Items = await _context.StockLedgers
+                .Include(l => l.Item)
+                .Where(l => l.ReferenceId == request.Id &&
+                           (l.TransactionType == "RECEIVED_PENDING_INSPECTION" ||
+                            l.TransactionType == "RECEIVED"))
+                .Select(l => new ReceivingItemDetailDto
+                {
+                    ItemId = l.ItemId,
+                    ItemName = l.Item != null ? l.Item.ItemName : string.Empty,
+                    SKU = l.Item != null ? l.Item.SKU : string.Empty,
+                    ReceivedQuantity = l.QuantityChange,
+                    AcceptedQuantity = l.QuantityChange,
+                    RejectedQuantity = 0,
+                    UnitPrice = l.Item != null ? l.Item.UnitPrice : 100m,
+                    UnitOfMeasure = l.Item != null ? l.Item.UnitOfMeasure : "PCS",
+                    RequiresInspection = true
+                })
+                .ToListAsync(cancellationToken);
+        }
 
         // Add inspection info
         if (receivingNote.InspectionLog != null)
@@ -62,8 +80,8 @@ public class GetReceivingNoteByIdQueryHandler : IRequestHandler<GetReceivingNote
                 InspectorName = string.Empty,
                 IsPassed = receivingNote.InspectionLog.IsPassed,
                 DeviationNotes = receivingNote.InspectionLog.DeviationNotes,
-                AcceptedQuantity = items.Sum(i => i.AcceptedQuantity),
-                RejectedQuantity = items.Sum(i => i.RejectedQuantity)
+                AcceptedQuantity = noteDto.Items.Sum(i => i.AcceptedQuantity),
+                RejectedQuantity = noteDto.Items.Sum(i => i.RejectedQuantity)
             };
         }
 

@@ -1,12 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 import { InventoryService, StockMovementDto } from '../../../../core/services/inventory.service';
 import { MovementTrendDto, ReportsService, StockMovementDetailDto } from '../../../../core/services/reports.service';
-import { SignalRService } from '../../../../core/services/signalr.service';
 
 type MovementType = 'Inflow' | 'Outflow' | 'Transfer' | 'Adjustment' | 'Other';
 
@@ -91,27 +89,15 @@ function getMonday(d: Date): Date {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StockMovementsComponent implements OnInit, OnDestroy {
-  private readonly inventory = inject(InventoryService);
-  private readonly signalRService = inject(SignalRService);
-  private readonly destroyRef = inject(DestroyRef);
-
-  private readonly syncEntities = new Set([
-    'InventoryStock',
-    'ReceivingNote',
-    'Inspection',
-    'StoreIssueVoucher',
-    'TransferRecord',
-    'DisposalRecord',
-  ]);
+  private inventory = inject(InventoryService);
 
   searchTerm = signal('');
   typeFilter = signal<string>('All');
-  dateFrom = signal(toYmd(addDays(new Date(), -180)));
+  dateFrom = signal(toYmd(addDays(new Date(), -84)));
   dateTo = signal(toYmd(new Date()));
 
   loading = signal(false);
   loadError = signal<string | null>(null);
-  isUsingMock = signal(false);
   allMovements = signal<Movement[]>([]);
 
   sortField = signal<SortField>('dateTime');
@@ -272,13 +258,6 @@ export class StockMovementsComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadMovements();
-    this.signalRService.entityChanged$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((evt) => {
-        if (evt && this.syncEntities.has(evt.entityType)) {
-          this.loadMovements();
-        }
-      });
   }
 
   ngOnDestroy(): void {
@@ -288,7 +267,6 @@ export class StockMovementsComponent implements OnInit, OnDestroy {
   loadMovements(): void {
     this.loading.set(true);
     this.loadError.set(null);
-    this.isUsingMock.set(false);
 
     this.inventory
       .getStockMovements({
@@ -303,42 +281,43 @@ export class StockMovementsComponent implements OnInit, OnDestroy {
             this.allMovements.set(res.data.map((d) => this.mapDto(d)));
           } else {
             this.allMovements.set([]);
-            this.loadError.set(res.message || 'Unable to load stock movements.');
-            this.showNotification(res.message || 'Failed to load stock movements', 'error');
           }
         },
         error: () => {
           this.loading.set(false);
           this.allMovements.set([]);
-          this.isUsingMock.set(false);
-          this.loadError.set('Unable to load stock movements from server.');
-          this.showNotification('Failed to load stock movements', 'error');
+          this.loadError.set('Failed to load stock movements.');
         },
       });
   }
 
-  private mapDto(d: StockMovementDto): Movement {
+  private mapDto(d: any): Movement {
+    const qty = Number(d.quantityChange ?? d.quantity) || 0;
+    const rawType = d.transactionType || d.movementType || d.referenceType || '';
+
     return {
       id: d.id,
-      dateTime: d.movementDate || '',
-      type: this.mapMovementType(d.movementType, d.referenceType, Number(d.quantity) || 0),
+      dateTime: d.createdDate || d.movementDate || d.date || new Date().toISOString(),
+      type: this.mapMovementType(rawType, qty),
       item: d.itemName || '\u2014',
       sku: d.sku || '\u2014',
-      quantity: Number(d.quantity) || 0,
-      refNumber: d.referenceNumber || d.referenceType || '\u2014',
+      quantity: qty,
+      refNumber: d.referenceNumber || d.referenceId || '\u2014',
       performedBy: d.performedBy || 'System',
-      notes: d.notes || '',
+      notes: d.remarks || d.notes || d.reason || '',
     };
   }
 
-  private mapMovementType(movementType: string, referenceType?: string, quantity: number = 0): MovementType {
-    const u = `${movementType || ''} ${referenceType || ''}`.toUpperCase();
+  private mapMovementType(rawType: string, qty: number): MovementType {
+    const u = (rawType || '').toUpperCase();
     if (u.includes('TRANSFER')) return 'Transfer';
-    if (u.includes('ADJUST')) return 'Adjustment';
-    if (u.includes('INITIAL') || u.includes('IN') || u.includes('RECEIV') || u.includes('GRN')) return 'Inflow';
-    if (u.includes('OUT') || u.includes('ISSUE') || u.includes('SIV') || u.includes('DISPOS')) return 'Outflow';
-    if (quantity > 0) return 'Inflow';
-    if (quantity < 0) return 'Outflow';
+    if (u.includes('ADJUST') || u.includes('COUNT')) return 'Adjustment';
+    if (u.includes('IN') || u.includes('RECEIV') || u.includes('GRN') || u.includes('PURCHASE')) return 'Inflow';
+    if (u.includes('OUT') || u.includes('ISSUE') || u.includes('SIV') || u.includes('SALE')) return 'Outflow';
+
+    // If type is not explicitly labeled, determine by sign of quantity
+    if (qty > 0) return 'Inflow';
+    if (qty < 0) return 'Outflow';
     return 'Adjustment';
   }
 

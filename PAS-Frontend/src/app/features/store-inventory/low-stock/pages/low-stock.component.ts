@@ -1,13 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { InventoryService, InventoryStockDto, StockMovementDto } from '../../../../core/services/inventory.service';
+import { InventoryService, InventoryStockDto } from '../../../../core/services/inventory.service';
 import { WarehousesService } from '../../../../core/services/warehouses.service';
 import { forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
-import { ItemMaster, ItemMasterService } from '../../../../core/services/item-master.service';
-import { SignalRService } from '../../../../core/services/signalr.service';
+import { catchError, map } from 'rxjs/operators';
+import { ItemMasterService } from '../../../../core/services/item-master.service';
+import { InventoryValuationItemDto, ReportsService } from '../../../../core/services/reports.service';
 
 type AlertSeverity = 'Critical' | 'Warning' | 'Info';
 type AlertThreshold = 'Critical Only' | 'Critical & Warning' | 'All Low Stock';
@@ -70,8 +69,8 @@ function addDays(d: Date, n: number): Date {
   return x;
 }
 
+
 function computeSeverity(current: number, minStock: number): LowStockItem['severity'] {
-  if (current <= 0) return 'Critical';
   if (minStock <= 0) return 'Info';
   const ratio = current / minStock;
   if (ratio <= 0.25) return 'Critical';
@@ -97,21 +96,7 @@ function estimateDaysUntilEmpty(current: number, minStock: number): number {
 export class LowStockComponent implements OnInit {
   private readonly inventory = inject(InventoryService);
   private readonly warehousesService = inject(WarehousesService);
-  private readonly itemMasterService = inject(ItemMasterService);
-  private readonly signalRService = inject(SignalRService);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly warehouseNameToId = new Map<string, string>();
-  private readonly movements = signal<StockMovementDto[]>([]);
-  private readonly syncEntities = new Set([
-    'InventoryStock',
-    'ItemMaster',
-    'Warehouse',
-    'ShelfLocation',
-    'ReceivingNote',
-    'Inspection',
-    'StoreIssueVoucher',
-    'TransferRecord',
-  ]);
 
   loading = signal(false);
   loadError = signal<string | null>(null);
@@ -222,26 +207,15 @@ export class LowStockComponent implements OnInit {
     this.warehousesService.getAll({ isActive: true }).subscribe({
       next: (res) => {
         this.warehouseNameToId.clear();
-        const whNames: string[] = [];
         if (res.success !== false && Array.isArray(res.data)) {
           for (const w of res.data) {
             this.warehouseNameToId.set(w.warehouseName, w.id);
-            whNames.push(w.warehouseName);
           }
+          this.warehouses.set(['All Warehouses', ...res.data.map(w => w.warehouseName)]);
         }
-        this.warehouses.set(['All Warehouses', ...whNames, 'Unassigned']);
       },
       complete: () => this.loadLowStock(),
-      error: () => this.loadLowStock(),
     });
-
-    this.signalRService.entityChanged$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((evt) => {
-        if (evt && this.syncEntities.has(evt.entityType)) {
-          this.loadLowStock();
-        }
-      });
   }
 
   loadLowStock(): void {
@@ -252,114 +226,25 @@ export class LowStockComponent implements OnInit {
       pageSize: 500,
     };
     const wname = this.warehouseFilter();
-    if (wname !== 'All Warehouses' && wname !== 'Unassigned') {
+    if (wname !== 'All Warehouses') {
       const id = this.warehouseNameToId.get(wname);
       if (id) params.warehouseId = id;
     }
-
-    forkJoin({
-      stock: this.inventory.getLowStockItems(params).pipe(catchError(() => of(null))),
-      catalog: this.itemMasterService.getItemMasters(1, 500).pipe(catchError(() => of(null))),
-      movements: this.inventory.getStockMovements({ pageSize: 500 }).pipe(catchError(() => of(null))),
-    }).subscribe({
-      next: ({ stock, catalog, movements }) => {
+    this.inventory.getLowStockItems(params).subscribe({
+      next: (res: any) => {
         this.loading.set(false);
-        if (stock === null && catalog === null) {
-          this.allLowStock.set([]);
-          this.movements.set([]);
-          this.loadError.set('Unable to load low stock alerts from server.');
-          this.notification.set({ type: 'error', message: 'Failed to load low stock data' });
-          this.autoDismiss();
-          return;
-        }
-
-        this.movements.set(
-          movements && movements.success !== false && Array.isArray(movements.data) ? movements.data : [],
-        );
-
-        const rawCatalogData = catalog?.data as { items?: ItemMaster[] } | ItemMaster[] | null | undefined;
-        const catalogItems: ItemMaster[] = Array.isArray((rawCatalogData as { items?: ItemMaster[] })?.items)
-          ? (rawCatalogData as { items: ItemMaster[] }).items
-          : Array.isArray(rawCatalogData)
-            ? rawCatalogData
-            : [];
-
-        const catalogById = new Map<string, ItemMaster>();
-        const catalogBySku = new Map<string, ItemMaster>();
-        for (const c of catalogItems) {
-          if (c.id !== undefined && c.id !== null) catalogById.set(String(c.id).toLowerCase(), c);
-          if (c.sku) catalogBySku.set(String(c.sku).toLowerCase(), c);
-        }
-
-        const stockRows: InventoryStockDto[] =
-          stock && stock.success !== false && Array.isArray(stock.data) ? stock.data : [];
-
-        const seenItemIds = new Set<string>();
-        const seenSkus = new Set<string>();
-        const rows: LowStockItem[] = [];
-
-        if (wname !== 'Unassigned') {
-          for (const r of stockRows) {
-            const itemKey = String(r.itemId || '').toLowerCase();
-            const skuKey = String(r.sku || '').toLowerCase();
-            if (itemKey) seenItemIds.add(itemKey);
-            if (skuKey) seenSkus.add(skuKey);
-            const cat = catalogById.get(itemKey) ?? catalogBySku.get(skuKey);
-            rows.push(this.mapRow(r, cat));
-          }
+        if (res.success !== false && Array.isArray(res.data)) {
+          const rows = res.data.map((r: any) => this.mapRow(r));
+          this.allLowStock.set(rows);
+          this.loadError.set(null);
         } else {
-          for (const r of stockRows) {
-            if (r.itemId) seenItemIds.add(String(r.itemId).toLowerCase());
-            if (r.sku) seenSkus.add(String(r.sku).toLowerCase());
-          }
+          this.allLowStock.set([]);
         }
-
-        if (wname === 'All Warehouses' || wname === 'Unassigned') {
-          for (const cat of catalogItems) {
-            if (cat.isActive === false) continue;
-            const idKey = String(cat.id ?? '').toLowerCase();
-            const skuKey = String(cat.sku ?? '').toLowerCase();
-            if ((idKey && seenItemIds.has(idKey)) || (skuKey && seenSkus.has(skuKey))) continue;
-
-            const cur = Number(cat.currentStock ?? cat.stockQuantity) || 0;
-            const min = Number(cat.minStockLevel) || 0;
-            if (!(cat.isLowStock || cur <= 0 || (min > 0 && cur <= min))) continue;
-
-            rows.push({
-              id: `catalog-${String(cat.id)}`,
-              severity: computeSeverity(cur, min),
-              name: cat.itemName || '\u2014',
-              sku: cat.sku || '\u2014',
-              current: cur,
-              minStock: min,
-              deficit: Math.max(0, min - cur),
-              warehouse: 'Unassigned',
-              location: 'Not shelved',
-              locations: ['Unassigned - Not shelved'],
-              warehouses: ['Unassigned'],
-              category: cat.categoryName || cat.unitOfMeasure || 'General',
-              available: Number(cat.availableStock ?? cur) || 0,
-              reserved: Number(cat.reservedStock) || 0,
-              unitOfMeasure: cat.unitOfMeasure || 'Units',
-              lastOrder: String(cat['updatedAt'] || cat['createdAt'] || ''),
-              daysUntilEmpty: estimateDaysUntilEmpty(cur, min),
-              itemId: String(cat.id),
-              suggestedOrder: Math.max(1, min - cur),
-              unit: cat.unitOfMeasure || 'Units',
-            });
-          }
-        }
-
-        this.allLowStock.set(rows);
-        this.loadError.set(null);
       },
       error: () => {
         this.loading.set(false);
         this.allLowStock.set([]);
-        this.movements.set([]);
-        this.loadError.set('Unable to load low stock alerts from server.');
-        this.notification.set({ type: 'error', message: 'Failed to load low stock data' });
-        this.autoDismiss();
+        this.loadError.set('Failed to load low stock data');
       },
     });
   }
@@ -372,14 +257,14 @@ export class LowStockComponent implements OnInit {
     this.notification.set(null);
   }
 
-  private mapRow(r: InventoryStockDto, cat?: ItemMaster): LowStockItem {
-    const cur = Number(r.currentStock) || 0;
-    const min = Number(r.minimumThreshold ?? cat?.minStockLevel) || 0;
+  private mapRow(r: any): LowStockItem {
+    const cur = Number(r.currentQuantity ?? r.currentStock ?? r.availableQuantity) || 0;
+    const min = Number(r.minStockLevel ?? r.minimumThreshold) || 0;
     const warehouseName = r.warehouseName || '\u2014';
     return {
       id: r.id,
       severity: computeSeverity(cur, min),
-      name: r.itemName || '\u2014',
+      name: r.itemName || r.name || '\u2014',
       sku: r.sku || '\u2014',
       current: cur,
       minStock: min,
@@ -388,15 +273,15 @@ export class LowStockComponent implements OnInit {
       location: [r.warehouseName, r.shelfLocation].filter(Boolean).join(' \u2014 ') || '\u2014',
       locations: [warehouseName, r.shelfLocation].filter(Boolean).join(' - ') ? [[warehouseName, r.shelfLocation].filter(Boolean).join(' - ')] : [],
       warehouses: warehouseName !== '\u2014' ? [warehouseName] : [],
-      category: r.categoryName || cat?.categoryName || r.unitOfMeasure || 'General',
-      available: Number(r.availableStock ?? cur) || 0,
-      reserved: Number(r.reservedStock) || 0,
-      unitOfMeasure: r.unitOfMeasure || cat?.unitOfMeasure || 'Units',
-      lastOrder: r.lastUpdated || '',
+      category: r.categoryName || r.category || 'General',
+      available: cur,
+      reserved: Number(r.reservedQuantity) || 0,
+      unitOfMeasure: r.unitOfMeasure || 'Units',
+      lastOrder: r.lastUpdated || r.createdDate || new Date().toISOString(),
       daysUntilEmpty: estimateDaysUntilEmpty(cur, min),
-      itemId: r.itemId,
+      itemId: r.itemId || r.id,
       suggestedOrder: Math.max(0, min - cur),
-      unit: r.unitOfMeasure || cat?.unitOfMeasure || 'Units',
+      unit: r.unitOfMeasure || 'Units',
     };
   }
 
@@ -415,32 +300,26 @@ export class LowStockComponent implements OnInit {
 
   openDetailModal(item: LowStockItem): void {
     this.selectedItem.set(item);
-    const itemKey = String(item.itemId || '').toLowerCase();
-    const skuKey = String(item.sku || '').toLowerCase();
-    const history: StockHistoryEntry[] = this.movements()
-      .filter((m) => {
-        const mItem = String(m.itemId || '').toLowerCase();
-        const mSku = String(m.sku || '').toLowerCase();
-        return (itemKey && mItem === itemKey) || (skuKey && skuKey !== '\u2014' && mSku === skuKey);
-      })
-      .map((m) => {
-        const u = `${m.movementType || ''} ${m.referenceType || ''}`.toUpperCase();
-        const q = Number(m.quantity) || 0;
-        const type = u.includes('IN') || u.includes('RECEIV') || u.includes('GRN') || q > 0
-          ? 'In'
-          : u.includes('OUT') || u.includes('ISSUE') || u.includes('SIV') || q < 0
-            ? 'Out'
-            : 'Adjustment';
-        return {
-          date: m.movementDate || '',
-          type,
-          quantity: Math.abs(q),
-          reference: m.referenceNumber || m.referenceType || '\u2014',
-          performedBy: m.performedBy || 'System',
-        };
-      });
-    this.selectedHistory.set(history);
+    this.selectedHistory.set([]);
     this.showDetailModal.set(true);
+
+    if (item.itemId) {
+      this.inventory.getStockMovements({ itemId: item.itemId, pageSize: 20 }).subscribe({
+        next: (res: any) => {
+          if (res?.success !== false && Array.isArray(res.data)) {
+            this.selectedHistory.set(
+              res.data.map((m: any) => ({
+                date: m.createdDate || m.movementDate || m.date || new Date().toISOString(),
+                type: m.quantityChange > 0 ? 'In' : 'Out',
+                quantity: Math.abs(m.quantityChange ?? m.quantity ?? 0),
+                reference: m.referenceNumber || m.transactionType || 'Adjustment',
+                performedBy: m.performedBy || 'System'
+              }))
+            );
+          }
+        }
+      });
+    }
   }
 
   closeDetailModal(): void {

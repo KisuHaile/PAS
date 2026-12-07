@@ -22,8 +22,6 @@ public class GetShelfLocationsQueryHandler : IRequestHandler<GetShelfLocationsQu
         try
         {
             var query = _context.ShelfLocations
-                .Include(s => s.Warehouse)
-                .Include(s => s.InventoryStocks)
                 .Where(s => !s.IsDeleted)
                 .AsNoTracking();
 
@@ -43,19 +41,18 @@ public class GetShelfLocationsQueryHandler : IRequestHandler<GetShelfLocationsQu
                 query = query.Where(s => s.BinType == request.BinType);
             }
 
-
             if (request.IsActive.HasValue)
             {
                 query = query.Where(s => s.IsActive == request.IsActive);
             }
 
-        if (request.HasInventory.HasValue)
-        {
-            if (request.HasInventory.Value)
-                    query = query.Where(s => s.InventoryStocks.Any(i => i.CurrentQuantity > 0));
-            else
-                    query = query.Where(s => !s.InventoryStocks.Any(i => i.CurrentQuantity > 0));
-        }
+            if (request.HasInventory.HasValue)
+            {
+                if (request.HasInventory.Value)
+                    query = query.Where(s => _context.InventoryStocks.Any(i => i.ShelfId == s.Id && !i.IsDeleted && i.CurrentQuantity > 0));
+                else
+                    query = query.Where(s => !_context.InventoryStocks.Any(i => i.ShelfId == s.Id && !i.IsDeleted && i.CurrentQuantity > 0));
+            }
 
             if (!string.IsNullOrWhiteSpace(request.SearchTerm))
             {
@@ -83,26 +80,28 @@ public class GetShelfLocationsQueryHandler : IRequestHandler<GetShelfLocationsQu
                 ShelfNumber = s.ShelfNumber,
                 Zone = s.Zone ?? string.Empty,
                 BinType = s.BinType ?? string.Empty,
-                FullAddress = s.Aisle + "-" + s.Rack + "-" + s.ShelfNumber,
-                QRCodeValue = s.QRCodeValue,
+                FullAddress = (s.Aisle != null ? s.Aisle : "") + "-" + (s.Rack != null ? s.Rack : "") + "-" + (s.ShelfNumber != null ? s.ShelfNumber : ""),
+                QRCodeValue = s.QRCodeValue ?? string.Empty,
                 IsActive = s.IsActive,
-                ItemCount = _context.InventoryStocks.Count(i => i.ShelfId == s.Id && !i.IsDeleted && i.CurrentQuantity > 0),
-                TotalQuantity = _context.InventoryStocks
-                    .Where(i => i.ShelfId == s.Id && !i.IsDeleted && i.CurrentQuantity > 0)
-                    .Sum(i => (int?)i.CurrentQuantity) ?? 0,
+                ItemCount = s.InventoryStocks.Count(i => !i.IsDeleted && i.CurrentQuantity > 0),
+                TotalQuantity = s.InventoryStocks.Where(i => !i.IsDeleted).Sum(i => (int?)i.CurrentQuantity) ?? 0,
+                TotalValue = s.InventoryStocks.Where(i => !i.IsDeleted).Sum(i => (decimal?)(i.CurrentQuantity * (i.Item != null ? i.Item.UnitPrice : 0m))) ?? 0m,
                 Capacity = s.Capacity,
                 CreatedAt = s.CreatedAt
             });
 
             var paginatedShelves = await projectedQuery
+                .OrderBy(s => s.Aisle)
+                .ThenBy(s => s.Rack)
+                .ThenBy(s => s.ShelfNumber)
                 .PaginatedListAsync(request.PageNumber, request.PageSize);
 
             return Result<PaginatedList<ShelfLocationListDto>>.Success(paginatedShelves);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error retrieving shelf locations");
-            return Result<PaginatedList<ShelfLocationListDto>>.Failure("An error occurred while retrieving shelf locations.");
+            _logger.LogError(ex, "Error retrieving shelf locations: {Message}", ex.Message);
+            return Result<PaginatedList<ShelfLocationListDto>>.Failure($"An error occurred while retrieving shelf locations: {ex.Message}");
         }
     }
 }

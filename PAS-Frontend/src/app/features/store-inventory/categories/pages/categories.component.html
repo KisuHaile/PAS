@@ -224,8 +224,8 @@
             <i class="bi bi-folder-plus"></i>
           </div>
           <div>
-            <h3>Add New Category</h3>
-            <p class="modal-subtitle">Create a new category in the hierarchy</p>
+            <h3>{{ isEditingCategory() ? 'Edit Category' : 'Add New Category' }}</h3>
+            <p class="modal-subtitle">{{ isEditingCategory() ? 'Update category details' : 'Create a new category in the hierarchy' }}</p>
           </div>
         </div>
         <button class="btn-close" (click)="closeAddModal()">
@@ -264,9 +264,9 @@
             <button type="button" class="btn btn-secondary" (click)="closeAddModal()" [disabled]="loading()">Cancel</button>
             <button type="submit" class="btn btn-primary" [disabled]="loading()">
               @if (loading()) {
-                <i class="bi bi-arrow-repeat spinning"></i> Saving...
+              <i class="bi bi-arrow-repeat spinning"></i> Saving...
               } @else {
-                <i class="bi bi-check-lg"></i> Create Category
+              <i class="bi bi-check-lg"></i> {{ isEditingCategory() ? 'Update Category' : 'Create Category' }}
               }
             </button>
           </div>
@@ -349,9 +349,9 @@
                     <td><span class="value-tag">{{ formatValue(item.totalValue) }}</span></td>
                     <td>
                       <div class="actions-cell">
-                        <button class="action-btn" title="View"><i class="bi bi-eye"></i></button>
-                        <button class="action-btn" title="Edit"><i class="bi bi-pencil"></i></button>
-                        <button class="action-btn" title="Stock"><i class="bi bi-box-seam"></i></button>
+                        <button class="action-btn" title="View in Catalog" (click)="viewItem(item)"><i class="bi bi-eye"></i></button>
+                        <button class="action-btn" title="Edit in Catalog" (click)="editItem(item)"><i class="bi bi-pencil"></i></button>
+                        <button class="action-btn" title="Adjust Stock in Catalog" (click)="adjustItemStock(item)"><i class="bi bi-box-seam"></i></button>
                       </div>
                     </td>
                   </tr>

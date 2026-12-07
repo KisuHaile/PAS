@@ -1,15 +1,14 @@
-import { Component, DestroyRef, signal, computed, inject, effect } from '@angular/core';
+import { Component, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
 import { BarChart, PieChart } from 'echarts/charts';
 import { TooltipComponent, GridComponent, LegendComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
-import { SignalRService } from '../../../../core/services/signalr.service';
+import { ShelvesService } from '../../../../core/services/shelves.service';
 
 echarts.use([BarChart, PieChart, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer]);
 
@@ -48,8 +47,7 @@ interface ShelfInfo {
 })
 export class WarehousesComponent {
   private readonly warehousesService = inject(WarehousesService);
-  private readonly signalRService = inject(SignalRService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly shelvesService = inject(ShelvesService);
 
   searchTerm = signal('');
   statusFilter = signal('All');
@@ -64,7 +62,6 @@ export class WarehousesComponent {
   warehouseToDelete = signal<Warehouse | null>(null);
 
   statuses = ['All', 'Active', 'Limited', 'Inactive'];
-  mockUsed = false;
 
   modalForm = {
     warehouseName: '',
@@ -233,98 +230,56 @@ export class WarehousesComponent {
       }
     });
     this.loadWarehouses();
-    this.signalRService.entityChanged$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((evt) => {
-        if (['Warehouse', 'ShelfLocation', 'InventoryStock'].includes(evt.entityType)) {
-          this.loadWarehouses();
-        }
-      });
-  }
-
-  private createMockWarehouses(): Warehouse[] {
-    return [
-      { id: 'wh-001', name: 'Main Warehouse', code: 'MW-001', location: 'Addis Ababa, Main District', items: 3250, value: 4875000, capacity: 5000, occupancy: 65, shelfCount: 24, status: 'Active', managerName: 'Ahmed Hassan', contactNumber: '+251 911 000 001', createdAt: '2025-01-15T08:00:00.000Z', description: 'Primary storage facility for general merchandise' },
-      { id: 'wh-002', name: 'Branch Warehouse A', code: 'BW-A-001', location: 'Addis Ababa, Branch Zone', items: 1350, value: 2025000, capacity: 3000, occupancy: 45, shelfCount: 16, status: 'Active', managerName: 'Fatima Ali', contactNumber: '+251 911 000 002', createdAt: '2025-02-10T08:00:00.000Z', description: 'Secondary storage for regional distribution' },
-      { id: 'wh-003', name: 'Cold Storage Facility', code: 'CS-001', location: 'Addis Ababa, Industrial Area', items: 1200, value: 3600000, capacity: 1500, occupancy: 80, shelfCount: 12, status: 'Active', managerName: 'Mohammed Seid', contactNumber: '+251 911 000 003', createdAt: '2025-03-05T08:00:00.000Z', description: 'Temperature controlled storage for perishables' },
-      { id: 'wh-004', name: 'Bole Logistics Hub', code: 'BLH-001', location: 'Addis Ababa, Bole', items: 2800, value: 4200000, capacity: 4000, occupancy: 70, shelfCount: 20, status: 'Active', managerName: 'Sara Tekle', contactNumber: '+251 911 000 004', createdAt: '2025-01-20T08:00:00.000Z', description: 'Central logistics hub near Bole International Airport' },
-      { id: 'wh-005', name: 'Eastern Distribution Center', code: 'EDC-002', location: 'Dire Dawa, Industrial Zone', items: 900, value: 1350000, capacity: 2500, occupancy: 36, shelfCount: 10, status: 'Limited', managerName: 'Kebede Assefa', contactNumber: '+251 911 000 005', createdAt: '2025-04-01T08:00:00.000Z', description: 'Regional distribution for eastern Ethiopia' },
-      { id: 'wh-006', name: 'Northern Regional WH', code: 'NRW-001', location: 'Mekelle, Quiha District', items: 450, value: 675000, capacity: 2000, occupancy: 23, shelfCount: 8, status: 'Limited', managerName: 'Tigist Hailu', contactNumber: '+251 911 000 006', createdAt: '2025-04-15T08:00:00.000Z', description: 'Regional warehouse serving Tigray region' },
-      { id: 'wh-007', name: 'Hawassa Textile Storage', code: 'HTS-001', location: 'Hawassa, Industrial Park', items: 1800, value: 2700000, capacity: 2200, occupancy: 82, shelfCount: 14, status: 'Active', managerName: 'Dawit Eshetu', contactNumber: '+251 911 000 007', createdAt: '2025-02-20T08:00:00.000Z', description: 'Specialized storage for textile and garment industry' },
-      { id: 'wh-008', name: 'Jimma Agricultural WH', code: 'JAW-001', location: 'Jimma, Coffee Zone', items: 600, value: 900000, capacity: 1800, occupancy: 33, shelfCount: 9, status: 'Inactive', managerName: 'Lemlem Berhanu', contactNumber: '+251 911 000 008', createdAt: '2025-05-01T08:00:00.000Z', description: 'Agricultural product storage, currently under renovation' },
-      { id: 'wh-009', name: 'Gondar Historic Depot', code: 'GHD-003', location: 'Gondar, City Center', items: 300, value: 450000, capacity: 1200, occupancy: 25, shelfCount: 6, status: 'Inactive', managerName: 'Tesfaye Ayele', contactNumber: '+251 911 000 009', createdAt: '2025-03-20T08:00:00.000Z', description: 'Heritage storage facility, pending structural upgrades' },
-      { id: 'wh-010', name: 'Adama Industrial Park WH', code: 'AIPW-002', location: 'Adama, Oromia Special Zone', items: 2200, value: 3300000, capacity: 3500, occupancy: 63, shelfCount: 18, status: 'Active', managerName: 'Meron Tadesse', contactNumber: '+251 911 000 010', createdAt: '2025-01-10T08:00:00.000Z', description: 'Industrial park warehouse for manufacturing inputs' },
-    ];
   }
 
   loadWarehouses(): void {
     this.isLoading.set(true);
     this.loadError.set(null);
     this.bulkSelection.set(new Set());
+
     this.warehousesService.getAll().subscribe({
-      next: (response) => {
-        const rows = Array.isArray(response.data) ? response.data : [];
+      next: (response: any) => {
+        const rows = Array.isArray(response?.data) ? response.data : [];
         this.warehouses.set(
-          rows.map((wh: WarehouseDto) => ({
-            id: wh.id,
-            name: wh.warehouseName,
-            code: wh.warehouseCode,
-            location: wh.location || '',
-            items: wh.currentUtilization ?? 0,
-            value: (wh.currentUtilization ?? 0) * 1500,
-            capacity: wh.capacity ?? 10000,
-            occupancy: wh.capacity ? Math.round(((wh.currentUtilization ?? 0) / wh.capacity) * 100) : 0,
-            shelfCount: Math.max(1, Math.round((wh.currentUtilization ?? 0) / 100)),
-            status: wh.isActive ? 'Active' : 'Inactive' as 'Active' | 'Inactive',
-            managerName: wh.managerName || '',
-            contactNumber: wh.contactNumber || '',
-            createdAt: wh.createdAt || new Date().toISOString(),
-            description: wh.description || '',
-          })),
+          rows.map((wh: any) => {
+            const itemCount = Number(wh.itemCount ?? wh.itemsCount ?? 0);
+            const totalQty = Number(wh.totalQuantity ?? wh.currentUtilization ?? 0);
+            const capacity = Number(wh.capacity) || 0;
+            const stockValue = Number(wh.totalStockValue ?? 0);
+            const occupancy = capacity > 0 ? Math.min(100, Math.round((totalQty / capacity) * 100)) : 0;
+            return {
+              id: wh.id,
+              name: wh.warehouseName || wh.name || 'Unnamed',
+              code: wh.warehouseCode || wh.locationCode || wh.code || '—',
+              location: wh.city || wh.location || wh.address || '',
+              items: itemCount > 0 ? itemCount : totalQty,
+              value: stockValue,
+              capacity: capacity,
+              occupancy: occupancy,
+              shelfCount: Number(wh.shelfCount) || 0,
+              status: wh.isActive !== false ? 'Active' : 'Inactive' as 'Active' | 'Inactive',
+              managerName: wh.managerName || wh.contactPerson || '',
+              contactNumber: wh.contactNumber || wh.contactPhone || '',
+              createdAt: wh.createdAt || new Date().toISOString(),
+              description: wh.description || '',
+            };
+          }),
         );
-        if (rows.length === 0) {
-          this.loadError.set(
-            response.success === false
-              ? response.message || 'No warehouses returned from the API.'
-              : 'No warehouses in the database yet.',
-          );
-        } else {
-          this.loadError.set(null);
-        }
-        this.mockUsed = false;
+
         this.page.set(1);
         this.isLoading.set(false);
       },
       error: (error: unknown) => {
         console.error('Error loading warehouses:', error);
-        let msg = 'Failed to reach the server.';
-        if (error instanceof HttpErrorResponse) {
-          if (error.status === 0) {
-            msg = 'Cannot reach the API (network). Is the backend running on port 5028?';
-          } else {
-            msg = `HTTP ${error.status}: ${error.message || 'request failed'}.`;
-          }
-        }
         this.warehouses.set([]);
-        this.mockUsed = false;
-        this.loadError.set(msg);
-        this.notification.set({ type: 'error', message: msg });
+        this.page.set(1);
         this.isLoading.set(false);
+        this.notification.set({
+          type: 'error',
+          message: 'Unable to connect to the warehouse service. Please check your backend connection.'
+        });
       },
     });
-  }
-
-  private useMockFallback(): void {
-    if (this.mockUsed) return;
-    this.mockUsed = true;
-    const existing = this.warehouses();
-    const mock = this.createMockWarehouses();
-    if (existing.length < 5) {
-      const existingIds = new Set(existing.map(w => w.id));
-      const merged = [...existing, ...mock.filter(w => !existingIds.has(w.id))];
-      this.warehouses.set(merged);
-      this.page.set(1);
-    }
   }
 
   onSearchChange(value: string): void {
@@ -421,22 +376,39 @@ export class WarehousesComponent {
 
   openDetailModal(warehouse: Warehouse): void {
     this.selectedWarehouse.set(warehouse);
-    const shelfCount = warehouse.shelfCount || 8;
-    const perShelf = Math.round(warehouse.items / shelfCount);
-    const perOcc = Math.round(warehouse.occupancy / shelfCount);
-    const shelves: ShelfInfo[] = [];
-    for (let i = 0; i < Math.min(shelfCount, 12); i++) {
-      const aisle = String.fromCharCode(65 + (i % 8));
-      const rack = `R-${String(i + 1).padStart(2, '0')}`;
-      shelves.push({
-        label: `${aisle}-${rack}`,
-        items: perShelf + (i === 0 ? warehouse.items - perShelf * shelfCount : 0),
-        occupancy: Math.min(100, perOcc + (i % 5) * 3),
-      });
-    }
-    this.detailShelves.set(shelves);
+    this.detailShelves.set([]);
     this.modalMode.set('detail');
     this.showModal.set(true);
+
+    this.shelvesService.getAll({ warehouseId: warehouse.id, pageSize: 200 }).subscribe({
+      next: (res: any) => {
+        const raw = res?.data;
+        const list: any[] = Array.isArray(raw)
+          ? raw
+          : Array.isArray(raw?.items)
+            ? raw.items
+            : [];
+
+        const mapped: ShelfInfo[] = list.map((s: any) => {
+          const totalQty = Number(s.totalQuantity ?? s.currentQuantity ?? 0);
+          const cap = Number(s.capacity) > 0 ? Number(s.capacity) : Math.max(100, totalQty);
+          const occ = totalQty > 0 ? Math.min(100, Math.round((totalQty / cap) * 100)) : 0;
+          const label = s.fullAddress || (s.aisle && s.rack ? `${s.aisle}-${s.rack}` : s.shelfCode || 'Shelf');
+
+          return {
+            label,
+            items: Number(s.itemCount ?? s.currentQuantity ?? totalQty),
+            occupancy: occ,
+          };
+        });
+
+        this.detailShelves.set(mapped);
+      },
+      error: (err) => {
+        console.error('Failed to load shelves for warehouse detail:', err);
+        this.detailShelves.set([]);
+      }
+    });
   }
 
   openDeleteModal(warehouse: Warehouse): void {
@@ -466,52 +438,71 @@ export class WarehousesComponent {
   saveWarehouse(): void {
     if (!this.validateForm()) return;
     const editing = this.selectedWarehouse();
+
     if (editing) {
-      this.warehousesService.update({
+      const updatePayload: any = {
         id: editing.id,
         warehouseName: this.modalForm.warehouseName.trim(),
+        locationCode: this.modalForm.warehouseCode.trim(),
         warehouseCode: this.modalForm.warehouseCode.trim(),
         location: this.modalForm.location.trim(),
+        address: this.modalForm.location.trim(),
         capacity: Number(this.modalForm.capacity) || 10000,
-        managerName: this.modalForm.managerName.trim() || undefined,
-        contactNumber: this.modalForm.contactNumber.trim() || undefined,
+        contactPerson: this.modalForm.managerName?.trim() || '',
+        contactPhone: this.modalForm.contactNumber?.trim() || '',
+        managerName: this.modalForm.managerName?.trim() || '',
+        contactNumber: this.modalForm.contactNumber?.trim() || '',
         isActive: this.modalForm.isActive,
-      }).subscribe({
-        next: (res) => {
-          if (res.success !== false) {
-            this.signalRService.notifyLocalChange('Warehouse', 'updated', editing.id);
-            this.notification.set({ type: 'success', message: `Warehouse "${this.modalForm.warehouseName}" updated successfully.` });
+      };
+
+      this.isLoading.set(true);
+      this.warehousesService.update(updatePayload).subscribe({
+        next: (res: any) => {
+          this.isLoading.set(false);
+          if (res?.success !== false) {
+            this.notification.set({ type: 'success', message: `Warehouse "${updatePayload.warehouseName}" updated successfully.` });
             this.closeModal();
             this.loadWarehouses();
           } else {
-            this.notification.set({ type: 'error', message: res.message || 'Failed to update warehouse.' });
+            alert('Failed to update warehouse: ' + (res?.message || 'Unknown error'));
           }
         },
-        error: (err: HttpErrorResponse) => {
-          this.notification.set({ type: 'error', message: err.error?.message || 'Error updating warehouse.' });
+        error: (err: any) => {
+          this.isLoading.set(false);
+          const msg = err.error?.message || 'Error updating warehouse';
+          alert(msg);
         }
       });
     } else {
-      this.warehousesService.create({
+      const createPayload: any = {
         warehouseName: this.modalForm.warehouseName.trim(),
+        locationCode: this.modalForm.warehouseCode.trim(),
         warehouseCode: this.modalForm.warehouseCode.trim(),
         location: this.modalForm.location.trim(),
+        address: this.modalForm.location.trim(),
         capacity: Number(this.modalForm.capacity) || 10000,
-        managerName: this.modalForm.managerName.trim() || undefined,
-        contactNumber: this.modalForm.contactNumber.trim() || undefined,
-      }).subscribe({
-        next: (res) => {
-          if (res.success !== false) {
-            this.signalRService.notifyLocalChange('Warehouse', 'created', String(res.data ?? ''));
-            this.notification.set({ type: 'success', message: `Warehouse "${this.modalForm.warehouseName}" created successfully.` });
+        contactPerson: this.modalForm.managerName?.trim() || '',
+        contactPhone: this.modalForm.contactNumber?.trim() || '',
+        managerName: this.modalForm.managerName?.trim() || '',
+        contactNumber: this.modalForm.contactNumber?.trim() || '',
+      };
+
+      this.isLoading.set(true);
+      this.warehousesService.create(createPayload).subscribe({
+        next: (res: any) => {
+          this.isLoading.set(false);
+          if (res?.success !== false) {
+            this.notification.set({ type: 'success', message: `Warehouse "${createPayload.warehouseName}" created successfully.` });
             this.closeModal();
             this.loadWarehouses();
           } else {
-            this.notification.set({ type: 'error', message: res.message || 'Failed to create warehouse.' });
+            alert('Failed to create warehouse: ' + (res?.message || 'Unknown error'));
           }
         },
-        error: (err: HttpErrorResponse) => {
-          this.notification.set({ type: 'error', message: err.error?.message || 'Error creating warehouse.' });
+        error: (err: any) => {
+          this.isLoading.set(false);
+          const msg = err.error?.message || 'Error creating warehouse';
+          alert(msg);
         }
       });
     }
@@ -520,21 +511,23 @@ export class WarehousesComponent {
   confirmDelete(): void {
     const wh = this.warehouseToDelete();
     if (!wh) return;
+
+    this.isLoading.set(true);
     this.warehousesService.delete(wh.id).subscribe({
-      next: (res) => {
-        if (res.success !== false) {
-          this.signalRService.notifyLocalChange('Warehouse', 'deleted', wh.id);
+      next: (res: any) => {
+        this.isLoading.set(false);
+        if (res?.success !== false) {
           this.notification.set({ type: 'success', message: `Warehouse "${wh.name}" deleted successfully.` });
           this.closeModal();
           this.loadWarehouses();
         } else {
-          this.notification.set({ type: 'error', message: res.message || 'Failed to delete warehouse.' });
-          this.closeModal();
+          alert('Failed to delete warehouse: ' + (res?.message || 'Unknown error'));
         }
       },
-      error: (err: HttpErrorResponse) => {
-        this.notification.set({ type: 'error', message: err.error?.message || 'Error deleting warehouse.' });
-        this.closeModal();
+      error: (err: any) => {
+        this.isLoading.set(false);
+        const msg = err.error?.message || 'Cannot delete warehouse with existing inventory or shelves.';
+        alert(msg);
       }
     });
   }

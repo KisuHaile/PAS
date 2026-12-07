@@ -67,6 +67,8 @@ public class GetTransferRecordsQueryHandler : IRequestHandler<GetTransferRecords
             TransferNumber = t.TransferNumber ?? string.Empty,
             ItemName = t.Item != null ? t.Item.ItemName : string.Empty,
             Quantity = t.Quantity,
+            UnitPrice = t.Item != null ? t.Item.UnitPrice : 0m,                           
+            TotalValue = t.Quantity * (t.Item != null ? t.Item.UnitPrice : 0m),
             FromLocation = t.FromLocation != null ? t.FromLocation.Name : string.Empty,
             ToLocation = t.ToLocation != null ? t.ToLocation.Name : string.Empty,
             TransferDate = t.TransferDate,

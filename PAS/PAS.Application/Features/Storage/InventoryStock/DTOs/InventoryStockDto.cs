@@ -28,6 +28,7 @@ public class InventoryStockDto : IMapFrom<Domain.Storage.InventoryStock>
     public DateTime? ExpiryDate { get; set; }
     public DateTime? LastReceived { get; set; }
     public DateTime? LastIssued { get; set; }
+    public int MinStockLevel { get; set; }
 
     public void Mapping(Profile profile)
     {
@@ -38,6 +39,7 @@ public class InventoryStockDto : IMapFrom<Domain.Storage.InventoryStock>
             .ForMember(d => d.UnitOfMeasure, opt => opt.MapFrom(s => s.Item != null ? s.Item.UnitOfMeasure : string.Empty))
             .ForMember(d => d.UnitPrice, opt => opt.MapFrom(s => s.Item != null ? s.Item.UnitPrice : 0m))
             .ForMember(d => d.MinimumThreshold, opt => opt.MapFrom(s => s.Item != null ? s.Item.MinStockLevel : 0))
+            .ForMember(d => d.MinStockLevel, opt => opt.MapFrom(s => s.Item != null ? s.Item.MinStockLevel : 0))
             .ForMember(d => d.ShelfLocation, opt => opt.MapFrom(s => s.ShelfLocation != null ? $"{s.ShelfLocation.Aisle}-{s.ShelfLocation.Rack}-{s.ShelfLocation.ShelfNumber}" : string.Empty))
             .ForMember(d => d.WarehouseId, opt => opt.MapFrom(s => s.ShelfLocation != null ? s.ShelfLocation.WarehouseId : Guid.Empty))
             .ForMember(d => d.WarehouseName, opt => opt.MapFrom(s => s.ShelfLocation != null && s.ShelfLocation.Warehouse != null ? s.ShelfLocation.Warehouse.WarehouseName : string.Empty))

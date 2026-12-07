@@ -19,9 +19,6 @@ public class GetItemMasterByIdHandler : IRequestHandler<GetItemMasterByIdQuery, 
     {
         var item = await _context.ItemMasters
             .Include(i => i.Category)
-            .Include(i => i.InventoryStocks)
-                .ThenInclude(s => s.Shelf)
-                    .ThenInclude(sh => sh.Warehouse)
             .AsNoTracking()
             .FirstOrDefaultAsync(i => i.Id == request.Id && !i.IsDeleted, cancellationToken);
 
@@ -32,21 +29,27 @@ public class GetItemMasterByIdHandler : IRequestHandler<GetItemMasterByIdQuery, 
 
         var itemDto = _mapper.Map<ItemMasterDetailDto>(item);
 
-        itemDto.TotalStock = item.InventoryStocks?.Sum(s => s.CurrentQuantity) ?? 0;
-        itemDto.AvailableStock = item.InventoryStocks?.Sum(s => s.CurrentQuantity - s.ReservedQuantity) ?? 0;
+        var stocks = await _context.InventoryStocks
+          .Include(s => s.ShelfLocation)
+              .ThenInclude(sh => sh.Warehouse)
+          .Where(s => (s.ItemId == request.Id || EF.Property<Guid?>(s, "ItemMasterId") == request.Id) && !s.IsDeleted)
+          .ToListAsync(cancellationToken);
 
-        itemDto.StockLocations = item.InventoryStocks?
+        itemDto.TotalStock = stocks.Sum(s => s.CurrentQuantity);
+        itemDto.AvailableStock = stocks.Sum(s => s.CurrentQuantity - s.ReservedQuantity);
+
+        itemDto.StockLocations = stocks
             .Where(s => s.CurrentQuantity > 0)
             .Select(s => new ItemStockLocationDto
             {
                 ShelfId = s.ShelfId,
-                ShelfLocation = $"{s.Shelf.Aisle}-{s.Shelf.Rack}-{s.Shelf.ShelfNumber}",
-                WarehouseName = s.Shelf.Warehouse?.WarehouseName ?? string.Empty,
+                ShelfLocation = s.ShelfLocation != null ? $"{s.ShelfLocation.Aisle}-{s.ShelfLocation.Rack}-{s.ShelfLocation.ShelfNumber}" : "Default",
+                WarehouseName = s.ShelfLocation?.Warehouse?.WarehouseName ?? string.Empty,
                 CurrentQuantity = s.CurrentQuantity,
                 ReservedQuantity = s.ReservedQuantity,
                 AvailableQuantity = s.CurrentQuantity - s.ReservedQuantity
             })
-            .ToList() ?? new();
+            .ToList();
 
         var movements = await _context.StockLedgers
             .Include(l => l.Shelf)

@@ -1,5 +1,5 @@
-import { Component, inject, signal, computed, viewChild, ElementRef, OnDestroy } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, inject, signal, computed, viewChild, ElementRef, OnDestroy, OnInit, PLATFORM_ID, ChangeDetectorRef } from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
@@ -8,6 +8,8 @@ import { BarChart, LineChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import jsQR from 'jsqr';
+import { InventoryService, InventoryStockDto } from '../../../core/services/inventory.service';
+import { ItemMasterService } from '../../../core/services/item-master.service';
 
 echarts.use([BarChart, LineChart, TooltipComponent, GridComponent, CanvasRenderer]);
 
@@ -19,62 +21,107 @@ echarts.use([BarChart, LineChart, TooltipComponent, GridComponent, CanvasRendere
   templateUrl: './generic-page.component.html',
   styleUrl: './generic-page.component.scss',
 })
-export class GenericPageComponent implements OnDestroy {
+export class GenericPageComponent implements OnInit, OnDestroy {
   readonly route = inject(ActivatedRoute);
   readonly router = inject(Router);
+  private readonly platformId = inject(PLATFORM_ID);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly inventoryService = inject(InventoryService);
+  private readonly itemMasterService = inject(ItemMasterService);
 
   readonly pageTitle = this.route.snapshot.data['pageTitle'] || 'Page';
   readonly pageDescription = this.route.snapshot.data['pageDescription'] || '';
   readonly icon = this.route.snapshot.data['icon'] || 'bi bi-grid';
   readonly pageType = this.route.snapshot.data['pageType'] || 'placeholder';
 
-  sampleData = [
-    { id: 1, name: 'Item 1', sku: 'SKU-001', category: 'Electronics', warehouse: 'Warehouse A', status: 'Active', date: '2024-04-28', quantity: 10 },
-    { id: 2, name: 'Item 2', sku: 'SKU-002', category: 'Office Supplies', warehouse: 'Warehouse B', status: 'Pending', date: '2024-04-27', quantity: 5 },
-    { id: 3, name: 'Item 3', sku: 'SKU-003', category: 'Furniture', warehouse: 'Warehouse C', status: 'Completed', date: '2024-04-26', quantity: 20 },
-    { id: 4, name: 'Item 4', sku: 'SKU-004', category: 'Electronics', warehouse: 'Warehouse A', status: 'Active', date: '2024-04-25', quantity: 15 },
-    { id: 5, name: 'Item 5', sku: 'SKU-005', category: 'Office Supplies', warehouse: 'Warehouse B', status: 'Pending', date: '2024-04-24', quantity: 8 },
-  ];
-
-  recentActivities = [
-    { id: 1, title: 'Stock Adjustment', description: 'Adjusted stock for Item 1 (+5)', time: '5 min ago', icon: 'bi bi-sliders' },
-    { id: 2, title: 'New Issue', description: 'SIV-1023 created for Department A', time: '15 min ago', icon: 'bi bi-arrow-down-circle' },
-    { id: 3, title: 'Receiving Complete', description: 'GRN-456 received and inspected', time: '30 min ago', icon: 'bi bi-arrow-up-circle' },
-    { id: 4, title: 'Low Stock Alert', description: 'Item 23 is below minimum level', time: '1 hour ago', icon: 'bi bi-exclamation-triangle' },
-  ];
-
-  topItems = [
-    { id: 1, name: 'Office Chair', sku: 'SKU-001', category: 'Furniture', issues: 45, stock: 120, minStock: 50 },
-    { id: 2, name: 'Laptop', sku: 'SKU-002', category: 'Electronics', issues: 38, stock: 25, minStock: 20 },
-    { id: 3, name: 'Printer Paper', sku: 'SKU-003', category: 'Office Supplies', issues: 32, stock: 500, minStock: 200 },
-    { id: 4, name: 'Desk Lamp', sku: 'SKU-004', category: 'Furniture', issues: 28, stock: 15, minStock: 30 },
-    { id: 5, name: 'USB Cable', sku: 'SKU-005', category: 'Electronics', issues: 25, stock: 8, minStock: 25 },
-  ];
-
-  recentScans = [
-    { id: 1, itemName: 'Office Chair', sku: 'SKU-001', location: 'Warehouse A, Shelf 12', time: '2 min ago' },
-    { id: 2, itemName: 'Laptop', sku: 'SKU-002', location: 'Warehouse B, Shelf 5', time: '5 min ago' },
-    { id: 3, itemName: 'Printer Paper', sku: 'SKU-003', location: 'Warehouse A, Shelf 8', time: '10 min ago' },
-    { id: 4, itemName: 'Desk Lamp', sku: 'SKU-004', location: 'Warehouse C, Shelf 3', time: '15 min ago' },
-  ];
-
+  sampleData: any[] = [];
+  recentActivities: any[] = [];
+  topItems: any[] = [];
+  recentScans: any[] = [];
   isScanning = false;
   isStreaming = false;
   manualQrCode = '';
-  selectedScanId: number | null = null;
-  quickScanSuggestions = ['SKU-001', 'ITEM-123', 'BOX-456', 'TAG-789'];
+  selectedScanId: number | string | null = null;
+  quickScanSuggestions: string[] = [];
   avgScanTime = '0.8s';
   mediaStream: MediaStream | null = null;
   private scanInterval: ReturnType<typeof setInterval> | null = null;
+  private timeRefreshInterval: ReturnType<typeof setInterval> | null = null;
   readonly cameraVideo = viewChild<ElementRef<HTMLVideoElement>>('cameraVideo');
 
+  nowTick = signal(Date.now());
   scanCount = signal(0);
   scanResult = signal<any | null>(null);
+  detailScan = signal<any | null>(null);
   scanErrors = signal(0);
   totalScans = signal(0);
-  scanHistory = signal<number[]>([12, 18, 9, 22, 15, 20, 10]);
+  scanHistory = signal<number[]>([0, 0, 0, 0, 0, 0, 0]);
+
+  ngOnInit(): void {
+    if (this.pageType === 'scanner') {
+      if (isPlatformBrowser(this.platformId)) {
+        this.timeRefreshInterval = setInterval(() => {
+          this.nowTick.set(Date.now());
+          this.cdr.markForCheck();
+        }, 5000);
+
+        try {
+          const saved = localStorage.getItem('pas_scanner_recent');
+          const parsed: any[] = saved ? JSON.parse(saved) : [];
+          const fallbackIso = new Date().toISOString();
+          let migrated = false;
+
+          this.recentScans = parsed.map((item) => {
+            if (!item?.scannedAt) {
+              migrated = true;
+              return { ...item, scannedAt: fallbackIso };
+            }
+            return item;
+          });
+
+          if (migrated) {
+            localStorage.setItem('pas_scanner_recent', JSON.stringify(this.recentScans));
+          }
+
+          if (this.recentScans.length > 0) {
+            this.scanCount.set(this.recentScans.length);
+          }
+        } catch {
+          this.recentScans = [];
+        }
+      }
+
+      this.inventoryService.getStockOverview({ pageSize: 6 }).subscribe({
+        next: (res) => {
+          if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
+            this.quickScanSuggestions = res.data.map(i => i.sku).filter(Boolean).slice(0, 4);
+          }
+        }
+      });
+
+      this.inventoryService.getStockMovements({ pageSize: 100 }).subscribe({
+        next: (res) => {
+          if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
+            const counts = [0, 0, 0, 0, 0, 0, 0];
+            const now = Date.now();
+            const oneDay = 24 * 60 * 60 * 1000;
+            for (const m of res.data) {
+              const dt = new Date(m.movementDate || (m as any).createdDate).getTime();
+              if (!isNaN(dt)) {
+                const diff = Math.floor((now - dt) / oneDay);
+                if (diff >= 0 && diff < 7) {
+                  counts[6 - diff]++;
+                }
+              }
+            }
+            this.scanHistory.set(counts);
+          }
+        }
+      });
+    }
+  }
   scanAnimation = signal<'idle' | 'success' | 'error'>('idle');
-  scanTimeline = signal<{ type: 'success' | 'error'; itemName: string; time: string }[]>([]);
+  scanTimeline = signal<{ type: 'success' | 'error'; itemName: string; time: string; scannedAt?: string }[]>([]);
   scanTimes: number[] = [];
 
   readonly scanSuccessRate = computed(() =>
@@ -119,16 +166,6 @@ export class GenericPageComponent implements OnDestroy {
     grid: { left: '10%', right: '10%', top: '15%', bottom: '15%' },
   }));
 
-  // Backup data
-  lastBackupDate = 'April 30, 2026 at 2:00 AM';
-  databaseSize = '2.4 GB';
-  backupHistory = [
-    { id: 1, name: 'Backup_2026-04-30', date: 'Apr 30, 2026 • 2:00 AM', size: '2.4 GB' },
-    { id: 2, name: 'Backup_2026-04-29', date: 'Apr 29, 2026 • 2:00 AM', size: '2.4 GB' },
-    { id: 3, name: 'Backup_2026-04-28', date: 'Apr 28, 2026 • 2:00 AM', size: '2.3 GB' },
-    { id: 4, name: 'Backup_2026-04-27', date: 'Apr 27, 2026 • 2:00 AM', size: '2.3 GB' },
-    { id: 5, name: 'Backup_2026-04-26', date: 'Apr 26, 2026 • 2:00 AM', size: '2.3 GB' },
-  ];
 
   getStatusClass(status: string): string {
     const statusLower = status.toLowerCase();
@@ -144,13 +181,14 @@ export class GenericPageComponent implements OnDestroy {
     return 'status-info';
   }
 
+  lastBackupDate = '—';
+  databaseSize = '—';
+  backupHistory: { id: number; name: string; date: string; size: string }[] = [];
+
   goToAddPage(): void {
     const currentUrl = this.router.url;
     
-    // Extract role prefix from current URL
     const rolePrefix = this.getRolePrefix(currentUrl);
-    
-    // Route based on the current page context, not hardcoded role
     if (currentUrl.includes('/properties')) {
       this.router.navigate([`${rolePrefix}/properties/add`]);
     } else if (currentUrl.includes('/locations')) {
@@ -176,7 +214,7 @@ export class GenericPageComponent implements OnDestroy {
     } else if (currentUrl.includes('/issuing')) {
       this.router.navigate([`${rolePrefix}/issuing/create`]);
     }
-    // Generic fallback
+
     else {
       this.router.navigate(['../add'], { relativeTo: this.route });
     }
@@ -226,21 +264,6 @@ export class GenericPageComponent implements OnDestroy {
     }
   }
 
-  private stopCamera(): void {
-    if (this.mediaStream) {
-      this.mediaStream.getTracks().forEach(t => t.stop());
-      this.mediaStream = null;
-    }
-    const videoEl = this.cameraVideo()?.nativeElement;
-    if (videoEl) {
-      videoEl.srcObject = null;
-    }
-    this.stopScanning();
-    this.isScanning = false;
-    this.isStreaming = false;
-    this.scanAnimation.set('idle');
-  }
-
   onVideoReady(): void {
     this.startScanning();
   }
@@ -277,38 +300,24 @@ export class GenericPageComponent implements OnDestroy {
     }
   }
 
-  private handleQrResult(data: string): void {
-    const startTime = performance.now();
-    const qr = data.trim();
-    const idx = Math.abs(this.hashCode(qr)) % this.itemsDb.length;
-    this.scanCount.update(c => c + 1);
-    this.totalScans.update(t => t + 1);
-    this.scanAnimation.set('success');
-    const result = {
-      id: Date.now(),
-      itemName: this.itemsDb[idx],
-      sku: qr.toUpperCase(),
-      location: this.locationsDb[idx],
-      time: 'Just now',
-      status: 'Found',
-      quantity: Math.floor(Math.random() * 50) + 1,
-    };
-    this.scanResult.set(result);
-    this.selectedScanId = result.id;
-    this.scanTimeline.update(list => [{ type: 'success' as const, itemName: result.itemName, time: 'Just now' }, ...list].slice(0, 5));
-
-    const elapsed = ((performance.now() - startTime) / 1000);
-    this.scanTimes.push(elapsed);
-    if (this.scanTimes.length > 50) this.scanTimes.shift();
-    const avg = this.scanTimes.reduce((a, b) => a + b, 0) / this.scanTimes.length;
-    this.avgScanTime = avg < 1 ? `${Math.round(avg * 10) / 10}s` : `${Math.round(avg)}s`;
-
-    this.showToast(`QR Found: ${result.itemName}`, 'success');
-    setTimeout(() => {
-      this.scanAnimation.set('idle');
-      if (this.isStreaming) this.startScanning();
-    }, 2000);
+  private stopCamera(): void {
+    if (this.mediaStream) {
+      this.mediaStream.getTracks().forEach(t => t.stop());
+      this.mediaStream = null;
+    }
+    const videoEl = this.cameraVideo()?.nativeElement;
+    if (videoEl) {
+      videoEl.srcObject = null;
+    }
+    this.stopScanning();
+    this.isScanning = false;
+    this.isStreaming = false;
+    this.scanAnimation.set('idle');
   }
+  private handleQrResult(data: string): void {
+    this.performItemLookup(data);
+  }
+
 
   clearScanner(): void {
     this.stopCamera();
@@ -330,6 +339,7 @@ export class GenericPageComponent implements OnDestroy {
   ngOnDestroy(): void {
     this.stopCamera();
     if (this.toastTimeout) clearTimeout(this.toastTimeout);
+    if (this.timeRefreshInterval) clearInterval(this.timeRefreshInterval);
   }
 
   toast = signal<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -341,75 +351,215 @@ export class GenericPageComponent implements OnDestroy {
     this.toastTimeout = setTimeout(() => this.toast.set(null), 3000);
   }
 
-  private itemsDb = ['Laptop PC', 'Office Chair', 'Printer Paper', 'Desk Lamp', 'USB Cable', 'Monitor', 'Keyboard', 'Mouse'];
-  private locationsDb = [
-    'Warehouse A, Shelf 12',
-    'Warehouse B, Shelf 5',
-    'Warehouse A, Shelf 8',
-    'Warehouse C, Shelf 3',
-    'Warehouse A, Shelf 4',
-  ];
-
   lookupQR(): void {
     if (this.manualQrCode.trim()) {
-      const startTime = performance.now();
-      const qr = this.manualQrCode.trim();
-      const idx = Math.abs(this.hashCode(qr)) % this.itemsDb.length;
-      this.scanCount.update(c => c + 1);
-      this.totalScans.update(t => t + 1);
-      this.scanAnimation.set('success');
-      const result = {
-        id: Date.now(),
-        itemName: this.itemsDb[idx],
-        sku: qr.toUpperCase(),
-        location: this.locationsDb[idx],
-        time: 'Just now',
-        status: 'Found',
-        quantity: Math.floor(Math.random() * 50) + 1,
-      };
-      this.scanResult.set(result);
-      this.selectedScanId = result.id;
-      this.scanTimeline.update(list => [{ type: 'success' as const, itemName: result.itemName, time: 'Just now' }, ...list].slice(0, 5));
-
-      const elapsed = ((performance.now() - startTime) / 1000);
-      this.scanTimes.push(elapsed);
-      if (this.scanTimes.length > 50) this.scanTimes.shift();
-      const avg = this.scanTimes.reduce((a, b) => a + b, 0) / this.scanTimes.length;
-      this.avgScanTime = avg < 1 ? `${Math.round(avg * 10) / 10}s` : `${Math.round(avg)}s`;
-
+      const code = this.manualQrCode.trim();
       this.manualQrCode = '';
-      this.showToast(`Item found: ${result.itemName}`, 'success');
-      setTimeout(() => this.scanAnimation.set('idle'), 1500);
+      this.performItemLookup(code);
     }
   }
 
-  private hashCode(s: string): number {
-    let hash = 0;
-    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); hash = ((hash << 5) - hash) + c; hash |= 0; }
-    return hash;
+  private performItemLookup(rawCode: string): void {
+    let code = rawCode.trim();
+    if (!code) return;
+
+    if (code.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(code);
+        code = String(parsed?.sku || parsed?.name || parsed?.id || code).trim();
+      } catch { }
+    }
+
+    const startTime = performance.now();
+    this.totalScans.update((t) => t + 1);
+    const termLower = code.toLowerCase();
+
+    this.inventoryService.getStockOverview({ searchTerm: code, pageSize: 20 }).subscribe({
+      next: (res) => {
+        const elapsed = (performance.now() - startTime) / 1000;
+        this.updateScanTiming(elapsed);
+
+        const items: InventoryStockDto[] = Array.isArray(res.data) ? res.data : [];
+        const matchedItem =
+          items.find(
+            (i) =>
+              i.sku?.toLowerCase() === termLower ||
+              i.shelfLocation?.toLowerCase() === termLower ||
+              String(i.itemId || '').toLowerCase() === termLower ||
+              String(i.id || '').toLowerCase() === termLower
+          ) ||
+          items.find(
+            (i) =>
+              i.sku?.toLowerCase().includes(termLower) ||
+              i.itemName?.toLowerCase().includes(termLower) ||
+              i.shelfLocation?.toLowerCase().includes(termLower)
+          );
+
+        if (matchedItem) {
+          this.scanCount.update((c) => c + 1);
+          this.scanAnimation.set('success');
+
+          const qty = Number(matchedItem.currentQuantity ?? matchedItem.currentStock ?? 0);
+          const reserved = Number(matchedItem.reservedQuantity ?? matchedItem.reservedStock ?? 0);
+          const available = Number(matchedItem.availableQuantity ?? matchedItem.availableStock ?? (qty - reserved));
+          const minStock = Number(matchedItem.minStockLevel ?? matchedItem.minimumThreshold ?? 0);
+          const status =
+            qty <= 0 ? 'Out of Stock'
+              : minStock > 0 && qty <= minStock ? 'Low Stock'
+                : 'In Stock';
+
+          const locationText = [matchedItem.warehouseName, matchedItem.shelfLocation].filter(Boolean).join(' — ') || 'Main Warehouse';
+          const nowIso = new Date().toISOString();
+          const scanItem = {
+            id: matchedItem.id || matchedItem.itemId || String(Date.now()),
+            itemName: matchedItem.itemName || 'Inventory Item',
+            sku: matchedItem.sku || code.toUpperCase(),
+            location: locationText,
+            scannedAt: nowIso,
+            time: 'Just now',
+            status,
+            quantity: qty,
+            available,
+            unitOfMeasure: matchedItem.unitOfMeasure || 'PCS',
+          };
+
+          this.scanResult.set(scanItem);
+          this.selectedScanId = scanItem.id;
+          this.addScanToRecent(scanItem);
+          this.showToast(`Found: ${scanItem.itemName} (${scanItem.quantity} ${scanItem.unitOfMeasure})`, 'success');
+        } else {
+          this.itemMasterService.searchItemMasters(code).subscribe({
+            next: (catalogItems) => {
+              if (catalogItems && catalogItems.length > 0) {
+                const cat =
+                  catalogItems.find((c) => c.sku?.toLowerCase() === termLower) || catalogItems[0];
+                const qty = Number(cat.currentStock ?? cat.stockQuantity ?? 0);
+                const available = Number(cat.availableStock ?? qty);
+                const minStock = Number(cat.minStockLevel ?? 0);
+                const status =
+                  qty <= 0 ? 'Out of Stock'
+                    : cat.isLowStock || (minStock > 0 && qty <= minStock) ? 'Low Stock'
+                      : 'In Stock';
+
+                this.scanCount.update((c) => c + 1);
+                this.scanAnimation.set('success');
+                const nowIso = new Date().toISOString();
+                const scanItem = {
+                  id: String(cat.id || Date.now()),
+                  itemName: cat.itemName,
+                  sku: cat.sku,
+                  location: 'Not assigned to shelf',
+                  scannedAt: nowIso,
+                  time: 'Just now',
+                  status,
+                  quantity: qty,
+                  available,
+                  unitOfMeasure: cat.unitOfMeasure || 'PCS',
+                };
+                this.scanResult.set(scanItem);
+                this.selectedScanId = scanItem.id;
+                this.addScanToRecent(scanItem);
+                this.showToast(`Catalog Item: ${scanItem.itemName}`, 'success');
+              } else {
+                this.scanErrors.update((e) => e + 1);
+                this.scanAnimation.set('error');
+                this.showToast(`No item or shelf found matching "${code}"`, 'error');
+              }
+            },
+            error: () => {
+              this.scanErrors.update((e) => e + 1);
+              this.scanAnimation.set('error');
+              this.showToast(`Item "${code}" not found in database.`, 'error');
+            },
+          });
+        }
+
+        setTimeout(() => {
+          this.scanAnimation.set('idle');
+          if (this.isStreaming) this.startScanning();
+        }, 1800);
+      },
+      error: () => {
+        this.scanErrors.update((e) => e + 1);
+        this.scanAnimation.set('error');
+        this.showToast('Failed to connect to database.', 'error');
+        setTimeout(() => this.scanAnimation.set('idle'), 1800);
+      },
+    });
   }
 
-  selectScan(id: number): void {
+  private addScanToRecent(scan: any): void {
+    const scannedAt = scan.scannedAt || new Date().toISOString();
+    this.scanTimeline.update((list) => [
+      { type: 'success' as const, itemName: scan.itemName, time: 'Just now', scannedAt },
+      ...list,
+    ].slice(0, 5));
+    this.recentScans = [scan, ...this.recentScans.filter((s) => s.sku !== scan.sku)].slice(0, 8);
+    try {
+      localStorage.setItem('pas_scanner_recent', JSON.stringify(this.recentScans));
+    } catch { }
+  }
+
+  formatRelativeTime(entry: { scannedAt?: string; time?: string } | null | undefined): string {
+    const now = this.nowTick();
+    if (!entry?.scannedAt) return entry?.time || 'Just now';
+
+    const ts = new Date(entry.scannedAt).getTime();
+    if (isNaN(ts)) return entry.time || 'Just now';
+
+    const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
+    if (diffSec < 10) return 'Just now';
+    if (diffSec < 60) return `${diffSec}s ago`;
+
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} ${diffMin === 1 ? 'min' : 'mins'} ago`;
+
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} ${diffHr === 1 ? 'hr' : 'hrs'} ago`;
+
+    const diffDays = Math.floor(diffHr / 24);
+    if (diffDays === 1) return 'Yesterday';
+    if (diffDays < 7) return `${diffDays} days ago`;
+
+    return new Date(ts).toLocaleDateString();
+  }
+  
+
+  private updateScanTiming(elapsed: number): void {
+    this.scanTimes.push(elapsed);
+    if (this.scanTimes.length > 50) this.scanTimes.shift();
+    const avg = this.scanTimes.reduce((a, b) => a + b, 0) / this.scanTimes.length;
+    this.avgScanTime = avg < 1 ? `${Math.round(avg * 10) / 10}s` : `${Math.round(avg)}s`;
+  }
+
+  selectScan(id: number | string): void {
     this.selectedScanId = id;
-    const scan = this.recentScans.find(s => s.id === id);
+    const scan = this.recentScans.find((s) => String(s.id) === String(id));
     if (scan) {
       this.showToast(`Selected: ${scan.itemName}`, 'info');
     }
   }
 
-  viewScanDetails(id: number): void {
-    const scan = this.recentScans.find(s => s.id === id);
+  viewScanDetails(id: number | string): void {
+    const scan =
+      this.recentScans.find((s) => String(s.id) === String(id)) ||
+      (String(this.scanResult()?.id) === String(id) ? this.scanResult() : null);
+
     if (scan) {
       this.selectedScanId = id;
-      this.scanResult.set({ ...scan, status: 'Found', quantity: Math.floor(Math.random() * 50) + 1 });
-      this.showToast(`Viewing details for: ${scan.itemName}`, 'info');
+      this.scanResult.set(scan);
+      this.detailScan.set(scan);
     } else {
       this.showToast('Item not found', 'error');
     }
   }
 
-  issueItem(id: number): void {
-    const scan = this.recentScans.find(s => s.id === id) || this.scanResult();
+  closeScanDetailsModal(): void {
+    this.detailScan.set(null);
+  }
+
+  issueItem(id: number | string): void {
+    const scan = this.recentScans.find((s) => String(s.id) === String(id)) || this.scanResult();
     if (scan) {
       this.router.navigate(['/storekeeper/issuing'], {
         queryParams: { sku: scan.sku, itemName: scan.itemName },
@@ -417,8 +567,8 @@ export class GenericPageComponent implements OnDestroy {
     }
   }
 
-  receiveItem(id: number): void {
-    const scan = this.recentScans.find(s => s.id === id) || this.scanResult();
+  receiveItem(id: number | string): void {
+    const scan = this.recentScans.find((s) => String(s.id) === String(id)) || this.scanResult();
     if (scan) {
       this.router.navigate(['/storekeeper/receiving'], {
         queryParams: { sku: scan.sku, itemName: scan.itemName },
@@ -426,7 +576,6 @@ export class GenericPageComponent implements OnDestroy {
     }
   }
 
-  // ---- Generic page actions ----
   exportData(): void {
     this.showToast('Exporting data...', 'info');
     setTimeout(() => this.showToast('Export completed', 'success'), 1500);

@@ -167,7 +167,20 @@ public class CreateInspectionCommandHandler : IRequestHandler<CreateInspectionCo
         }
 
         // Update receiving note status
-        var newStatus = request.IsPassed ? "Approved" : "Rejected";
+        string newStatus;
+        if (totalRejected == 0)
+        {
+            newStatus = "Approved";
+        }
+        else if (totalAccepted > 0)
+        {
+            newStatus = "Under Review"; 
+        }
+        else
+        {
+            newStatus = "Rejected"; 
+        }
+
         typeof(Domain.Receiving.ReceivingNote).GetProperty(nameof(Domain.Receiving.ReceivingNote.Status))?
             .SetValue(receivingNote, newStatus);
         receivingNote.MarkUpdated();

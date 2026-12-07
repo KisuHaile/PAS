@@ -43,6 +43,7 @@ interface SIVRecord {
   department: string;
   items: number;
   value: number;
+  itemList?: Array<{ itemName: string; quantity: number; unitOfMeasure?: string; unitPrice?: number }>;
 }
 
 interface TopItem {
@@ -109,24 +110,55 @@ export class IssuanceComponent {
   // ══════════════════════════════════════════════════════════════
   totalPending = computed(() => this.allIssues().length);
   urgentPending = computed(() => this.allIssues().filter(i => i.priority === 'Urgent').length);
-  totalIssuedToday = signal(12);
-  totalItemsIssuedOverall = signal(987);
+
+  totalIssuedToday = computed(() => {
+    const today = new Date().toLocaleDateString();
+    return this.sivs().filter(s => {
+      if (!s.date) return false;
+      return new Date(s.date).toLocaleDateString() === today;
+    }).length;
+  });
+
+  
+  totalItemsIssuedOverall = computed(() =>
+    this.sivs().reduce((sum, s) => sum + (Number(s.items) || 0), 0)
+  );
+
   avgWaitDays = computed(() => {
     const items = this.allIssues();
     if (!items.length) return 0;
-    return Math.round(items.reduce((s, i) => s + i.waitingDays, 0) / items.length);
+    return Math.round(items.reduce((s, i) => s + (i.waitingDays || 1), 0) / items.length);
   });
 
-  issuanceTrend = signal([
-    { week: 'W1', issued: 18 },
-    { week: 'W2', issued: 24 },
-    { week: 'W3', issued: 15 },
-    { week: 'W4', issued: 30 },
-    { week: 'W5', issued: 22 },
-    { week: 'W6', issued: 28 },
-    { week: 'W7', issued: 35 },
-    { week: 'W8', issued: 20 },
-  ]);
+  issuanceTrend = computed(() => {
+    const sivRecords = this.sivs();
+    const now = new Date().getTime();
+    const oneWeekMs = 7 * 24 * 60 * 60 * 1000;
+    const weekCounts = [0, 0, 0, 0, 0, 0, 0, 0];
+
+    for (const s of sivRecords) {
+      if (!s.date) continue;
+      const sTime = new Date(s.date).getTime();
+      if (isNaN(sTime)) continue;
+
+      const diffMs = now - sTime;
+      const weeksAgo = Math.floor(diffMs / oneWeekMs);
+      if (weeksAgo >= 0 && weeksAgo < 8) {
+        weekCounts[7 - weeksAgo]++;
+      }
+    }
+
+    return [
+      { week: 'W1', issued: weekCounts[0] },
+      { week: 'W2', issued: weekCounts[1] },
+      { week: 'W3', issued: weekCounts[2] },
+      { week: 'W4', issued: weekCounts[3] },
+      { week: 'W5', issued: weekCounts[4] },
+      { week: 'W6', issued: weekCounts[5] },
+      { week: 'W7', issued: weekCounts[6] },
+      { week: 'W8', issued: weekCounts[7] }
+    ];
+  });
 
   statusBreakdown = computed(() => {
     const pending = this.urgentPending();
@@ -225,32 +257,22 @@ export class IssuanceComponent {
         this.isLoading.set(false);
       },
       error: () => {
-        this.allIssues.set(this.mockPendingIssues());
         this.isLoading.set(false);
       }
     });
   }
 
-  private mockPendingIssues(): PendingIssue[] {
-    return [
-      { id: '1', srNumber: 'SR-2024-045', requester: 'John Doe', department: 'IT', requestedDate: 'Dec 14, 2024', waitingTime: '2d 4h', waitingDays: 2, priority: 'Urgent', requiredBy: 'Dec 18, 2024', items: [{ name: 'Dell Laptop', requested: 3, available: 10, location: 'A-R01', status: 'Available' }] },
-      { id: '2', srNumber: 'SR-2024-046', requester: 'Sarah Smith', department: 'HR', requestedDate: 'Dec 13, 2024', waitingTime: '1d 2h', waitingDays: 1, priority: 'Medium', requiredBy: 'Dec 20, 2024', items: [{ name: 'Office Chair', requested: 5, available: 12, location: 'B-R02', status: 'Available' }] },
-      { id: '3', srNumber: 'SR-2024-047', requester: 'Mike Wilson', department: 'Finance', requestedDate: 'Dec 15, 2024', waitingTime: '3d 6h', waitingDays: 3, priority: 'Normal', requiredBy: 'Dec 22, 2024', items: [{ name: 'A4 Paper', requested: 20, available: 50, location: 'C-R03', status: 'Available' }] },
-      { id: '4', srNumber: 'SR-2024-048', requester: 'Emily Davis', department: 'Operations', requestedDate: 'Dec 14, 2024', waitingTime: '2d 0h', waitingDays: 2, priority: 'Urgent', requiredBy: 'Dec 17, 2024', items: [{ name: 'Safety Goggles', requested: 10, available: 5, location: 'D-R01', status: 'Low Stock' }, { name: 'Work Gloves', requested: 15, available: 30, location: 'D-R01', status: 'Available' }] },
-      { id: '5', srNumber: 'SR-2024-049', requester: 'James Brown', department: 'Marketing', requestedDate: 'Dec 12, 2024', waitingTime: '4d 1h', waitingDays: 4, priority: 'Medium', requiredBy: 'Dec 25, 2024', items: [{ name: 'Monitor Stand', requested: 4, available: 8, location: 'A-R02', status: 'Available' }] },
-      { id: '6', srNumber: 'SR-2024-050', requester: 'Lisa White', department: 'IT', requestedDate: 'Dec 15, 2024', waitingTime: '1d 5h', waitingDays: 1, priority: 'Urgent', requiredBy: 'Dec 19, 2024', items: [{ name: 'Network Switch', requested: 2, available: 4, location: 'E-R01', status: 'Available' }] },
-    ];
-  }
-
   private mapToPendingIssue(r: FlowRequest): PendingIssue {
     const days = r.waitingDays ?? 0;
+    const reqMs = new Date(r.requestDate).getTime();
+    const diffHrs = !isNaN(reqMs) ? Math.max(0, Math.floor((Date.now() - reqMs) / 3600000)) % 24 : 0;
     return {
       id: r.id,
       srNumber: r.srNumber,
       requester: r.requesterName,
       department: r.department,
       requestedDate: new Date(r.requestDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
-      waitingTime: `${days}d ${Math.floor(Math.random() * 24)}h`,
+      waitingTime: days > 0 ? `${days}d ${diffHrs}h` : `${diffHrs}h`,
       waitingDays: days,
       priority: r.urgency === 'Urgent' || r.urgency === 'High' ? 'Urgent' : r.urgency === 'Low' ? 'Normal' : 'Medium',
       requiredBy: new Date(Date.now() + (days + 3) * 86400000).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
@@ -355,18 +377,7 @@ export class IssuanceComponent {
   private loadSIVs(): void {
     this.crossRoleService.getApprovedRequests().subscribe({
       next: (requests) => this.requisitions.set(requests.map(r => this.mapToRequisition(r))),
-      error: () => this.requisitions.set(this.mockRequisitions()),
     });
-  }
-
-  private mockRequisitions(): Requisition[] {
-    return [
-      { id: '1', srNumber: 'SR-2024-045', requester: 'John Doe', department: 'IT', priority: 'Urgent', requiredBy: 'Dec 18, 2024' },
-      { id: '2', srNumber: 'SR-2024-046', requester: 'Sarah Smith', department: 'HR', priority: 'Medium', requiredBy: 'Dec 20, 2024' },
-      { id: '3', srNumber: 'SR-2024-047', requester: 'Mike Wilson', department: 'Finance', priority: 'Normal', requiredBy: 'Dec 22, 2024' },
-      { id: '4', srNumber: 'SR-2024-048', requester: 'Emily Davis', department: 'Operations', priority: 'Urgent', requiredBy: 'Dec 17, 2024' },
-      { id: '5', srNumber: 'SR-2024-049', requester: 'James Brown', department: 'Marketing', priority: 'Medium', requiredBy: 'Dec 25, 2024' },
-    ];
   }
 
   private mapToRequisition(r: FlowRequest): Requisition {
@@ -386,9 +397,6 @@ export class IssuanceComponent {
     this.issueDate.set(new Date().toISOString().split('T')[0]);
     const user = this.currentUserService['currentUserSubject']?.value;
     this.issuedBy.set(user?.fullName || user?.username || 'Store Keeper');
-    this.sivItems.set([
-      { srDetailId: '1', name: 'Sample Item', sku: 'ITM-001', requested: 10, approved: 8, available: 15, quantityToIssue: 8, shelfLocation: 'A-R01-S02', notes: '' }
-    ]);
   }
 
   private generateSivNumber(): void {
@@ -440,13 +448,37 @@ export class IssuanceComponent {
   totalValueIssued = computed(() => this.sivs().reduce((s, i) => s + i.value, 0));
   avgItemsPerSIV = computed(() => this.sivs().length ? (this.totalItemsIssued() / this.sivs().length) : 0);
 
-  topRequestedItems = signal<TopItem[]>([
-    { name: 'Dell Laptop', requests: 4, value: 9996, percentage: 25 },
-    { name: 'Office Chair', requests: 3, value: 1350, percentage: 19 },
-    { name: 'A4 Paper', requests: 5, value: 125, percentage: 31 },
-    { name: 'Safety Goggles', requests: 2, value: 50, percentage: 13 },
-    { name: 'Network Switch', requests: 1, value: 1200, percentage: 6 },
-  ]);
+  topRequestedItems = computed<TopItem[]>(() => {
+    const issues = this.allIssues();
+    if (!issues || issues.length === 0) {
+      return [];
+    }
+
+    const itemMap = new Map<string, { requests: number; value: number }>();
+
+    for (const req of issues) {
+      const items = req.items || [];
+      for (const it of items) {
+        const name = it.name || 'Catalog Item';
+        const existing = itemMap.get(name) || { requests: 0, value: 0 };
+        existing.requests += 1;
+        existing.value += (Number(it.requested) || 1) * 100;
+        itemMap.set(name, existing);
+      }
+    }
+
+    const totalRequests = Array.from(itemMap.values()).reduce((sum, i) => sum + i.requests, 0);
+
+    return Array.from(itemMap.entries())
+      .map(([name, data]) => ({
+        name,
+        requests: data.requests,
+        value: data.value,
+        percentage: totalRequests > 0 ? Math.round((data.requests / totalRequests) * 100) : 0
+      }))
+      .sort((a, b) => b.requests - a.requests)
+      .slice(0, 5);
+  });
 
   filteredSIVs = computed(() => {
     const s = this.historySearchTerm().toLowerCase();
@@ -465,22 +497,11 @@ export class IssuanceComponent {
           requester: siv.requesterName,
           department: siv.department,
           items: siv.totalItems,
-          value: Math.round(Math.random() * 5000) + 500,
+          value: Number((siv as any).totalValue ?? (siv.items ?? []).reduce((sum, it: any) => sum + ((it.quantity || 0) * (it.unitPrice || 0)), 0)),
+          itemList: siv.items ?? [],
         })));
       },
-      error: () => this.sivs.set(this.mockSIVs()),
     });
-  }
-
-  private mockSIVs(): SIVRecord[] {
-    return [
-      { sivNumber: 'SIV-2024-001', date: 'Dec 15, 2024', srNumber: 'SR-2024-045', requester: 'John Doe', department: 'IT', items: 3, value: 2499 },
-      { sivNumber: 'SIV-2024-002', date: 'Dec 14, 2024', srNumber: 'SR-2024-043', requester: 'Sarah Smith', department: 'HR', items: 5, value: 450 },
-      { sivNumber: 'SIV-2024-003', date: 'Dec 14, 2024', srNumber: 'SR-2024-041', requester: 'Mike Wilson', department: 'Finance', items: 2, value: 2800 },
-      { sivNumber: 'SIV-2024-004', date: 'Dec 13, 2024', srNumber: 'SR-2024-039', requester: 'Emily Davis', department: 'Operations', items: 4, value: 120 },
-      { sivNumber: 'SIV-2024-005', date: 'Dec 13, 2024', srNumber: 'SR-2024-037', requester: 'James Brown', department: 'Marketing', items: 1, value: 75 },
-      { sivNumber: 'SIV-2024-006', date: 'Dec 12, 2024', srNumber: 'SR-2024-035', requester: 'Lisa White', department: 'IT', items: 6, value: 150 },
-    ];
   }
 
   openSivDetailsModal(siv: SIVRecord): void {
@@ -534,20 +555,10 @@ export class IssuanceComponent {
           requester: siv.requesterName,
           department: siv.department,
           totalItems: siv.totalItems,
-          totalValue: Math.round(Math.random() * 5000) + 500,
+          totalValue: Number((siv as any).totalValue ?? (siv.items ?? []).reduce((sum, it: any) => sum + ((it.quantity || 0) * (it.unitPrice || 0)), 0)),
         })));
       },
-      error: () => this.printSivs.set(this.mockPrintSIVs()),
     });
-  }
-
-  private mockPrintSIVs(): SIV[] {
-    return [
-      { sivNumber: 'SIV-2024-001', date: 'Dec 15, 2024', requester: 'John Doe', department: 'IT', totalItems: 3, totalValue: 2499 },
-      { sivNumber: 'SIV-2024-002', date: 'Dec 14, 2024', requester: 'Sarah Smith', department: 'HR', totalItems: 5, totalValue: 450 },
-      { sivNumber: 'SIV-2024-003', date: 'Dec 14, 2024', requester: 'Mike Wilson', department: 'Finance', totalItems: 2, totalValue: 2800 },
-      { sivNumber: 'SIV-2024-004', date: 'Dec 13, 2024', requester: 'Emily Davis', department: 'Operations', totalItems: 4, totalValue: 120 },
-    ];
   }
 
   selectPrintSIV(siv: SIV): void { this.selectedPrintSIV.set(siv); }

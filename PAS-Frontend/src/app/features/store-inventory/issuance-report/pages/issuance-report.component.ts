@@ -23,18 +23,29 @@ interface Issuance {
 export class IssuanceReportComponent implements OnInit {
   private readonly reportService = inject(IssuanceReportService);
 
-  dateRange = { start: '2024-12-01', end: '2024-12-15' };
+  dateRange = {
+    start: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0],
+    end: new Date().toISOString().split('T')[0]
+  };
   warehouseFilter = signal('All Warehouses');
   departmentFilter = signal('All Departments');
   categoryFilter = signal('All Categories');
   requesterFilter = signal('All Requesters');
   format = signal('PDF');
 
-  warehouses = ['All Warehouses', 'Warehouse A', 'Warehouse B', 'Warehouse C'];
-  departments = ['All Departments', 'IT', 'HR', 'Operations', 'Finance', 'Marketing', 'Sales'];
-  categories = ['All Categories', 'Electronics', 'Furniture', 'Office Supplies', 'IT Equipment'];
-  requesters = ['All Requesters', 'John Doe', 'Sarah Smith', 'Mike Wilson', 'Lisa Wong', 'Peter Chen'];
+  warehouses: string[] = ['All Warehouses'];
+  categories: string[] = ['All Categories'];
   formats = ['PDF', 'Excel', 'CSV'];
+
+  get departments(): string[] {
+    const unique = Array.from(new Set(this.issuances().map((i) => i.department).filter(Boolean)));
+    return ['All Departments', ...unique];
+  }
+
+  get requesters(): string[] {
+    const unique = Array.from(new Set(this.issuances().map((i) => i.requester).filter(Boolean)));
+    return ['All Requesters', ...unique];
+  }
 
   issuances = signal<Issuance[]>([]);
   loading = signal(false);
@@ -42,50 +53,120 @@ export class IssuanceReportComponent implements OnInit {
 
   // Computed summary statistics
   totalSIVs = computed(() => this.issuances().length);
-  totalItemsIssued = computed(() => 987);
-  totalValueIssued = computed(() => this.issuances().reduce((sum, item) => sum + item.value, 0));
-  avgPerDay = computed(() => '66 units/day');
-  activeUsers = computed(() => 45);
+  totalItemsIssued = computed(() =>
+    this.issuances().reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
+  );
+  totalValueIssued = computed(() =>
+    this.issuances().reduce((sum, item) => sum + (Number(item.value) || 0), 0)
+  );
+  avgPerDay = computed(() => {
+    const list = this.issuances();
+    if (!list.length) return '0 units/day';
+    const totalUnits = list.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
+    return `${Math.round(totalUnits / 30)} units/day`;
+  });
+  activeUsers = computed(() => {
+    const unique = new Set(this.issuances().map(i => i.requester).filter(r => !!r));
+    return unique.size;
+  });
 
   // Issuance by department
-  issuanceByDepartment = computed(() => [
-    { name: 'IT Department', percentage: 35, units: 345, value: 45000 },
-    { name: 'HR Department', percentage: 20, units: 198, value: 23000 },
-    { name: 'Operations', percentage: 18, units: 178, value: 18500 },
-    { name: 'Finance', percentage: 12, units: 120, value: 15000 },
-    { name: 'Marketing', percentage: 8, units: 78, value: 10500 },
-    { name: 'Sales', percentage: 7, units: 68, value: 11450 }
-  ]);
+  issuanceByDepartment = computed(() => {
+    const list = this.issuances();
+    if (!list.length) return [];
+
+    const deptMap = new Map<string, { units: number; value: number }>();
+    for (const item of list) {
+      const dept = item.department || 'General';
+      const existing = deptMap.get(dept) || { units: 0, value: 0 };
+      existing.units += Number(item.quantity) || 0;
+      existing.value += Number(item.value) || 0;
+      deptMap.set(dept, existing);
+    }
+
+    const totalUnits = list.reduce((s, i) => s + (Number(i.quantity) || 0), 0);
+
+    return Array.from(deptMap.entries()).map(([name, data]) => ({
+      name,
+      units: data.units,
+      value: data.value,
+      percentage: totalUnits > 0 ? Math.round((data.units / totalUnits) * 100) : 0
+    })).sort((a, b) => b.units - a.units);
+  });
 
   // Top requested items
-  topRequestedItems = computed(() => [
-    { name: 'Dell XPS Laptop', requests: 45, value: 112455, percentage: 100 },
-    { name: 'USB Cables', requests: 32, value: 160, percentage: 71 },
-    { name: 'Office Chair', requests: 28, value: 12600, percentage: 62 },
-    { name: 'HP Monitor', requests: 23, value: 8050, percentage: 51 },
-    { name: 'A4 Paper', requests: 18, value: 450, percentage: 40 }
-  ]);
+  topRequestedItems = computed(() => {
+    const list = this.issuances();
+    if (!list.length) return [];
+
+    const itemMap = new Map<string, { requests: number; value: number }>();
+    for (const it of list) {
+      const name = it.item || 'Catalog Item';
+      const existing = itemMap.get(name) || { requests: 0, value: 0 };
+      existing.requests += 1;
+      existing.value += Number(it.value) || 0;
+      itemMap.set(name, existing);
+    }
+
+    const maxReqs = Math.max(...Array.from(itemMap.values()).map(i => i.requests), 1);
+
+    return Array.from(itemMap.entries()).map(([name, data]) => ({
+      name,
+      requests: data.requests,
+      value: data.value,
+      percentage: Math.round((data.requests / maxReqs) * 100)
+    })).sort((a, b) => b.requests - a.requests).slice(0, 5);
+  });
 
   // Top requesters
-  topRequesters = computed(() => [
-    { name: 'John Doe (IT)', requests: 23, value: 45000, percentage: 100 },
-    { name: 'Sarah Smith (HR)', requests: 18, value: 23000, percentage: 78 },
-    { name: 'Mike Wilson (Ops)', requests: 15, value: 18500, percentage: 65 },
-    { name: 'Lisa Wong (Finance)', requests: 12, value: 15000, percentage: 52 },
-    { name: 'Peter Chen (Marketing)', requests: 10, value: 10500, percentage: 43 }
-  ]);
+  topRequesters = computed(() => {
+    const list = this.issuances();
+    if (!list.length) return [];
 
-  // Bar heights for the chart - calculated once to avoid ExpressionChangedAfterItHasBeenCheckedError
-  barHeights = signal<number[]>([]);
+    const reqMap = new Map<string, { requests: number; value: number }>();
+    for (const it of list) {
+      const name = it.requester || 'Employee';
+      const existing = reqMap.get(name) || { requests: 0, value: 0 };
+      existing.requests += 1;
+      existing.value += Number(it.value) || 0;
+      reqMap.set(name, existing);
+    }
+
+    const maxReqs = Math.max(...Array.from(reqMap.values()).map(r => r.requests), 1);
+
+    return Array.from(reqMap.entries()).map(([name, data]) => ({
+      name,
+      requests: data.requests,
+      value: data.value,
+      percentage: Math.round((data.requests / maxReqs) * 100)
+    })).sort((a, b) => b.requests - a.requests).slice(0, 5);
+  });
+
+  barHeights = computed(() => {
+    const list = this.issuances();
+    if (!list.length) return [];
+
+    const buckets = Array(8).fill(0);
+    const now = Date.now();
+    const oneWeek = 7 * 24 * 60 * 60 * 1000;
+
+    for (const item of list) {
+      const ts = new Date(item.date).getTime();
+      if (!isNaN(ts)) {
+        const diffWeeks = Math.floor((now - ts) / oneWeek);
+        if (diffWeeks >= 0 && diffWeeks < 8) {
+          buckets[7 - diffWeeks] += Number(item.quantity) || 0;
+        }
+      }
+    }
+
+    const maxVal = Math.max(...buckets, 1);
+    return buckets.map((v) => (v > 0 ? Math.max(16, Math.round((v / maxVal) * 160)) : 8));
+  });
 
   filteredIssuances = signal<Issuance[]>([]);
 
   ngOnInit(): void {
-    const heights: number[] = [];
-    for (let i = 0; i < 8; i++) {
-      heights.push(this.getRandomHeight(100, 60));
-    }
-    this.barHeights.set(heights);
     this.loadIssuanceReport();
   }
 
@@ -152,7 +233,6 @@ export class IssuanceReportComponent implements OnInit {
       this.reportGenerated.set(true);
       this.lastRunTime.set(new Date());
       this.isLoading.set(false);
-      console.log('Issuance report generated successfully');
     }, 1500);
   }
 
@@ -211,11 +291,6 @@ export class IssuanceReportComponent implements OnInit {
   }
 
   saveSchedule(): void {
-    console.log('Saving schedule:', {
-      frequency: this.scheduleFrequency(),
-      email: this.scheduleEmail(),
-      date: this.scheduleDate()
-    });
     alert('Report scheduled successfully!');
     this.closeScheduleModal();
   }
@@ -227,8 +302,5 @@ export class IssuanceReportComponent implements OnInit {
     return '$' + value.toString();
   }
 
-  getRandomHeight(base: number, variance: number): number {
-    return base + Math.random() * variance;
-  }
 }
 

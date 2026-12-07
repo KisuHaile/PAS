@@ -42,9 +42,13 @@ public class UpdateItemMasterCommandHandler : IRequestHandler<UpdateItemMasterCo
 
         if (category == null)
         {
-            return Result.Failure("Category not found.");
+            category = await _context.Categories.FirstOrDefaultAsync(c => !c.IsDeleted, cancellationToken);
         }
 
+        if (category == null)
+        {
+            return Result.Failure("Category not found.");
+        }
         var oldItem = new ItemMaster(
             item.SKU,
             item.ItemName,
@@ -55,7 +59,7 @@ public class UpdateItemMasterCommandHandler : IRequestHandler<UpdateItemMasterCo
 
         typeof(ItemMaster).GetProperty(nameof(ItemMaster.SKU))?.SetValue(item, request.SKU);
         typeof(ItemMaster).GetProperty(nameof(ItemMaster.ItemName))?.SetValue(item, request.ItemName);
-        typeof(ItemMaster).GetProperty(nameof(ItemMaster.CategoryId))?.SetValue(item, request.CategoryId);
+        typeof(ItemMaster).GetProperty(nameof(ItemMaster.CategoryId))?.SetValue(item, category.Id);
         typeof(ItemMaster).GetProperty(nameof(ItemMaster.UnitOfMeasure))?.SetValue(item, request.UnitOfMeasure);
         typeof(ItemMaster).GetProperty(nameof(ItemMaster.RequiresInspection))?.SetValue(item, request.RequiresInspection);
         typeof(ItemMaster).GetProperty(nameof(ItemMaster.MinStockLevel))?.SetValue(item, request.MinStockLevel);

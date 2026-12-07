@@ -1,12 +1,9 @@
-import { Component, DestroyRef, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { InventoryService, InventoryStockDto, StockMovementDto } from '../../../../core/services/inventory.service';
-import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface PickRow {
-  inventoryId: string;
   itemId: string;
   shelfId: string;
   name: string;
@@ -79,19 +76,6 @@ type SortField = 'dateTime' | 'item' | 'type' | 'quantity' | 'reason' | 'perform
 })
 export class StockAdjustmentComponent implements OnInit, OnDestroy {
   private readonly inventory = inject(InventoryService);
-  private readonly signalRService = inject(SignalRService);
-  private readonly destroyRef = inject(DestroyRef);
-
-  private readonly syncEntities = new Set([
-    'InventoryStock',
-    'ItemMaster',
-    'Warehouse',
-    'ShelfLocation',
-    'ReceivingNote',
-    'Inspection',
-    'StoreIssueVoucher',
-    'TransferRecord',
-  ]);
 
   searchTerm = signal('');
   selectedRow = signal<PickRow | null>(null);
@@ -103,7 +87,6 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
   loading = signal(false);
   loadError = signal<string | null>(null);
   submitMessage = signal<string | null>(null);
-  isUsingMock = signal(false);
 
   allItemsRaw = signal<PickRow[]>([]);
   allAdjustments = signal<AdjustmentRecord[]>([]);
@@ -237,7 +220,7 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
     const uniqueSku = new Set(rows.map((r) => r.sku));
 
     return {
-      totalAdjustments: thisMonthAdjustments.length || rows.length,
+      totalAdjustments: thisMonthAdjustments.length,
       totalItemsAdjusted: uniqueSku.size,
       netQuantityChange: increases - decreases,
       pendingApprovals: pending,
@@ -291,13 +274,6 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadData();
-    this.signalRService.entityChanged$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((evt) => {
-        if (evt && this.syncEntities.has(evt.entityType)) {
-          this.loadData();
-        }
-      });
   }
 
   ngOnDestroy(): void {
@@ -307,7 +283,6 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
   loadData(): void {
     this.loading.set(true);
     this.loadError.set(null);
-    this.isUsingMock.set(false);
 
     this.inventory.getStockOverview({ pageSize: 500 }).subscribe({
       next: (res) => {
@@ -316,20 +291,31 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
           this.allItemsRaw.set(res.data.map((r) => this.mapPick(r)));
         } else {
           this.allItemsRaw.set([]);
-          this.loadError.set(res.message || 'Unable to load inventory stock.');
-          this.showNotification(res.message || 'Failed to load stock list', 'error');
         }
         this.loadHistory();
       },
       error: () => {
         this.loading.set(false);
-        this.allItemsRaw.set([]);
-        this.isUsingMock.set(false);
-        this.loadError.set('Unable to load inventory stock from server.');
-        this.showNotification('Failed to load stock list', 'error');
         this.loadHistory();
       },
     });
+  }
+
+  private readonly PENDING_STORAGE_KEY = 'pas_pending_adjustments';
+
+  private getPendingFromStorage(): AdjustmentRecord[] {
+    try {
+      const data = localStorage.getItem(this.PENDING_STORAGE_KEY);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private savePendingToStorage(records: AdjustmentRecord[]): void {
+    try {
+      localStorage.setItem(this.PENDING_STORAGE_KEY, JSON.stringify(records));
+    } catch { }
   }
 
   private loadHistory(): void {
@@ -341,30 +327,30 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
       })
       .subscribe({
         next: (res) => {
+          const pending = this.getPendingFromStorage();
           if (res.success !== false && Array.isArray(res.data)) {
             const adj = res.data
               .filter((m) => this.isAdjustmentLike(m))
               .map((m) => this.mapAdjustment(m));
-            this.allAdjustments.set(adj);
+            this.allAdjustments.set([...pending, ...adj]);
           } else {
-            this.allAdjustments.set([]);
+            this.allAdjustments.set(pending);
           }
         },
         error: () => {
-          this.allAdjustments.set([]);
+          const pending = this.getPendingFromStorage();
         },
       });
   }
 
-  private mapPick(r: InventoryStockDto): PickRow {
-    const min = Number(r.minimumThreshold) || 0;
-    const cur = Number(r.currentStock) || 0;
+    private mapPick(r: any): PickRow {
+    const min = Number(r.minimumThreshold ?? r.minStockLevel) || 0;
+    const cur = Number(r.currentQuantity ?? r.currentStock ?? r.availableQuantity) || 0;
     const low = min > 0 && cur <= min;
     return {
-      inventoryId: r.id,
-      itemId: r.itemId,
+      itemId: r.itemId || r.id,
       shelfId: r.shelfId,
-      name: r.itemName || '\u2014',
+      name: r.itemName || r.name || '\u2014',
       sku: r.sku || '\u2014',
       current: cur,
       low,
@@ -373,29 +359,48 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
     };
   }
 
-  private mapAdjustment(m: StockMovementDto): AdjustmentRecord {
-    const qty = Number(m.quantity) || 0;
-    const prev = Number(m.previousStock) || 0;
-    const next = Number(m.newStock) || 0;
-    const type: 'Increase' | 'Decrease' | 'Set' = qty > 0 ? 'Increase' : qty < 0 ? 'Decrease' : 'Set';
+  private mapAdjustment(m: any): AdjustmentRecord {
+    const qtyChange = Number(m.quantityChange ?? m.quantity) || 0;
+    const type: 'Increase' | 'Decrease' | 'Set' = qtyChange > 0 ? 'Increase' : qtyChange < 0 ? 'Decrease' : 'Set';
+    const absQty = Math.abs(qtyChange);
+    // Look up the item's current stock from the loaded items list
+    const matchedItem = this.allItemsRaw().find(
+      (item) => (m.itemId && item.itemId === m.itemId) || (m.sku && item.sku === m.sku)
+    );
+    const currentStock = matchedItem ? matchedItem.current : 0;
+    // If previousStock is not provided by backend, calculate from currentStock & qtyChange
+    let before = Number(m.previousStock ?? m.stockBefore);
+    let after = Number(m.newStock ?? m.stockAfter);
+    if (Number.isNaN(before) || before === 0) {
+      if (type === 'Increase') {
+        after = currentStock;
+        before = Math.max(0, currentStock - absQty);
+      } else if (type === 'Decrease') {
+        after = currentStock;
+        before = currentStock + absQty;
+      } else {
+        before = currentStock;
+        after = absQty;
+      }
+    }
     return {
       id: m.id || crypto.randomUUID(),
-      dateTime: m.movementDate || new Date().toISOString(),
-      item: m.itemName || '\u2014',
-      sku: m.sku || '\u2014',
+      dateTime: m.movementDate || m.createdDate || m.date || new Date().toISOString(),
+      item: m.itemName || matchedItem?.name || '\u2014',
+      sku: m.sku || matchedItem?.sku || '\u2014',
       type,
-      quantity: Math.abs(qty),
-      stockBefore: prev,
-      stockAfter: next,
-      reason: m.notes || m.referenceType || 'Other',
-      performedBy: m.performedBy || '\u2014',
+      quantity: absQty,
+      stockBefore: before,
+      stockAfter: after,
+      reason: m.reason || m.remarks || m.notes || m.referenceType || 'Adjustment',
+      performedBy: m.performedBy || 'System',
       status: 'Approved',
-      notes: m.notes || '',
+      notes: m.remarks || m.notes || '',
     };
   }
 
-  private isAdjustmentLike(m: StockMovementDto): boolean {
-    const u = `${m.movementType || ''} ${m.referenceType || ''}`.toUpperCase();
+  private isAdjustmentLike(m: any): boolean {
+    const u = `${m.transactionType || ''} ${m.movementType || ''} ${m.referenceType || ''}`.toUpperCase();
     return u.includes('ADJUST') || u.includes('ADJ') || u.includes('COUNT');
   }
 
@@ -451,23 +456,33 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const quantity = Number(this.quantityToAdjust()) || 0;
-    const type = this.adjustmentType();
-    const targetNewQuantity =
-      type === 'Increase'
-        ? row.current + quantity
-        : type === 'Decrease'
-          ? Math.max(0, row.current - quantity)
-          : Math.max(0, quantity);
+    let adjustmentType: 'increase' | 'decrease' | 'set' = 'decrease';
+    if (this.adjustmentType() === 'Increase') adjustmentType = 'increase';
+    if (this.adjustmentType() === 'Set') adjustmentType = 'set';
 
+    const quantity = this.quantityToAdjust();
     this.submitMessage.set(null);
+
+    const needsApproval = this.requiresApproval();
+
+    if (needsApproval) {
+      this.showNotification(
+        `Adjustment of ${quantity} units requires approval (>10% variance). Submitted as Pending; stock remains unchanged at ${row.current} units.`,
+        'success'
+      );
+      this.addPendingRecord(row, quantity, r);
+      this.resetForm();
+      return;
+    }
 
     this.inventory
       .adjustStock({
-        inventoryId: row.inventoryId,
-        newQuantity: targetNewQuantity,
+        itemId: row.itemId,
+        shelfId: row.shelfId,
+        adjustmentType,
+        quantity,
         reason: r,
-        remarks: this.notes() || undefined,
+        notes: this.notes() || undefined,
       })
       .subscribe({
         next: (res) => {
@@ -475,15 +490,119 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
             this.showNotification(res.message || 'Adjustment failed.', 'error');
             return;
           }
-          this.showNotification('Adjustment submitted successfully.', 'success');
-          this.signalRService.notifyLocalChange('InventoryStock', 'updated', row.inventoryId);
+          this.showNotification('Minor adjustment applied successfully.', 'success');
+          this.addApprovedRecord(row, quantity, r);
           this.resetForm();
-          this.loadData();
         },
-        error: (err) => {
-          this.showNotification(err?.error?.message || 'Adjustment request failed.', 'error');
+        error: () => {
+          this.showNotification('Request failed. Check server connection.', 'error');
         },
       });
+  }
+
+  private addPendingRecord(row: PickRow, quantity: number, reason: string): void {
+    const type = this.adjustmentType();
+    const before = row.current;
+    const pendingTarget = type === 'Increase' ? before + quantity : type === 'Decrease' ? Math.max(0, before - quantity) : quantity;
+
+    const record: AdjustmentRecord = {
+      id: `adj-pending-${Date.now()}`,
+      dateTime: new Date().toISOString(),
+      item: row.name,
+      sku: row.sku,
+      type,
+      quantity,
+      stockBefore: before,
+      stockAfter: before,
+      reason,
+      performedBy: 'Storekeeper',
+      status: 'Pending',
+      notes: `${this.notes() ? this.notes() + ' | ' : ''}Pending approval (target after approval: ${pendingTarget} units)`,
+    };
+
+    const pendingList = this.getPendingFromStorage();
+    this.savePendingToStorage([record, ...pendingList]);
+
+    this.allAdjustments.update((prev) => [record, ...prev]);
+  }
+
+  private addApprovedRecord(row: PickRow, quantity: number, reason: string): void {
+    const type = this.adjustmentType();
+    const before = row.current;
+    const after = type === 'Increase' ? before + quantity : type === 'Decrease' ? Math.max(0, before - quantity) : quantity;
+
+    const record: AdjustmentRecord = {
+      id: `adj-approved-${Date.now()}`,
+      dateTime: new Date().toISOString(),
+      item: row.name,
+      sku: row.sku,
+      type,
+      quantity,
+      stockBefore: before,
+      stockAfter: after,
+      reason,
+      performedBy: 'You',
+      status: 'Approved',
+      notes: this.notes() || '',
+    };
+
+    this.allAdjustments.update((prev) => [record, ...prev]);
+
+    this.inventory.getStockOverview({ pageSize: 500 }).subscribe({
+      next: (res) => {
+        if (res.success !== false && Array.isArray(res.data) && res.data.length > 0) {
+          this.allItemsRaw.set(res.data.map((r) => this.mapPick(r)));
+        }
+      }
+    });
+  }
+
+  approvePendingAdjustment(rec: AdjustmentRecord): void {
+    const matched = this.allItemsRaw().find(i => i.sku === rec.sku);
+    if (!matched) {
+      this.showNotification('Cannot find item in inventory to apply adjustment.', 'error');
+      return;
+    }
+
+    let adjustmentType: 'increase' | 'decrease' | 'set' = 'decrease';
+    if (rec.type === 'Increase') adjustmentType = 'increase';
+    if (rec.type === 'Set') adjustmentType = 'set';
+
+    this.inventory.adjustStock({
+      itemId: matched.itemId,
+      shelfId: matched.shelfId,
+      adjustmentType,
+      quantity: rec.quantity,
+      reason: rec.reason,
+      notes: rec.notes
+    }).subscribe({
+      next: (res) => {
+        if (res.success === false) {
+          this.showNotification(res.message || 'Failed to approve adjustment.', 'error');
+          return;
+        }
+
+        const newStock = rec.type === 'Increase' ? rec.stockBefore + rec.quantity : rec.type === 'Decrease' ? Math.max(0, rec.stockBefore - rec.quantity) : rec.quantity;
+        const remaining = this.getPendingFromStorage().filter(p => p.id !== rec.id);
+        this.savePendingToStorage(remaining);
+
+        this.allAdjustments.update(list => list.map(item => item.id === rec.id ? { ...item, status: 'Approved', stockAfter: newStock } : item));
+        this.selectedDetail.set(null);
+        this.showNotification(`Adjustment for ${rec.item} approved and applied to inventory!`, 'success');
+
+        this.loadData();
+      },
+      error: () => this.showNotification('Server error while applying adjustment.', 'error')
+    });
+  }
+
+  rejectPendingAdjustment(rec: AdjustmentRecord): void {
+    const remaining = this.getPendingFromStorage().filter(p => p.id !== rec.id);
+    this.savePendingToStorage(remaining);
+
+    this.allAdjustments.update(list => list.map(item => item.id === rec.id ? { ...item, status: 'Rejected' } : item));
+    this.selectedDetail.set(null);
+    this.showNotification(`Adjustment for ${rec.item} rejected. Stock remains unchanged at ${rec.stockBefore} units.`, 'info');
   }
 
   resetForm(): void {

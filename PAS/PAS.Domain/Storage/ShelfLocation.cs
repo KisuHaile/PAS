@@ -21,7 +21,7 @@ namespace Domain.Storage
 
         public bool IsActive { get; private set; } = true;
 
-        public int Capacity { get; private set; }
+        public int Capacity { get; private set; } = 100;
 
         public Warehouse? Warehouse { get; private set; }
 
@@ -31,25 +31,33 @@ namespace Domain.Storage
         {
         }
 
-        public ShelfLocation(string aisle, string rack, string shelf)
+        public ShelfLocation(string aisle, string rack, string shelf, string? qrCode = null)
         {
             Aisle = aisle;
             Rack = rack;
             ShelfNumber = shelf;
+            QRCodeValue = qrCode ?? $"QR-{aisle}-{rack}-{shelf}";
         }
 
-        public ShelfLocation(Guid warehouseId, string aisle, string rack, string shelf)
+        public ShelfLocation(Guid warehouseId, string aisle, string rack, string shelf, string? qrCode = null)
         {
             WarehouseId = warehouseId;
             Aisle = aisle;
             Rack = rack;
             ShelfNumber = shelf;
+            QRCodeValue = qrCode ?? $"QR-{aisle}-{rack}-{shelf}";
         }
 
-        public ShelfLocation(Guid id, Guid warehouseId, string aisle, string rack, string shelf)
-            : this(warehouseId, aisle, rack, shelf)
+        public ShelfLocation(Guid id, Guid warehouseId, string aisle, string rack, string shelf, string? qrCode = null)
+            : this(warehouseId, aisle, rack, shelf, qrCode)
         {
             Id = id;
+        }
+
+        public void SetCapacity(int capacity)
+        {
+            Capacity = capacity > 0 ? capacity : 100;
+            MarkUpdated();
         }
     }
 }

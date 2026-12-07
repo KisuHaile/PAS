@@ -25,12 +25,12 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
 
         // Get all inventory stocks with related data
         var query = _context.InventoryStocks
-            .Include(i => i.Item)
-                .ThenInclude(i => i!.Category)
-            .Include(i => i.ShelfLocation)
-                .ThenInclude(s => s!.Warehouse)
-            .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
-            .AsNoTracking();
+           .Include(i => i.Item)
+               .ThenInclude(i => i.Category)
+           .Include(i => i.ShelfLocation)
+               .ThenInclude(s => s.Warehouse)
+           .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
+           .AsNoTracking();
 
         // Apply filters
         if (request.CategoryId.HasValue)
@@ -71,7 +71,7 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
                     ShelfLocation = i.ShelfLocation != null ?
                         $"{i.ShelfLocation.Aisle}-{i.ShelfLocation.Rack}-{i.ShelfLocation.ShelfNumber}" : "Unknown",
                     Quantity = i.CurrentQuantity,
-                    Value = i.CurrentQuantity * (i.Item?.UnitPrice ?? 0m)
+                    Value = i.CurrentQuantity * (i.Item != null ? i.Item.UnitPrice : 0m)
                 }).ToList()
             })
             .ToList();
@@ -99,7 +99,7 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
             UnitOfMeasure = g.Item?.UnitOfMeasure ?? string.Empty,
             CurrentQuantity = g.TotalQuantity,
             ReservedQuantity = 0, // Would need to calculate from reservations
-            AverageCost = g.Item?.UnitPrice ?? 0m,
+            AverageCost = g.Item != null ? g.Item.UnitPrice : 0m,
             MinStockLevel = g.Item?.MinStockLevel ?? 0,
             Locations = g.Locations
         }).ToList();
@@ -122,14 +122,18 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
         // Group by warehouse
         var byWarehouse = stocks
             .GroupBy(i => i.ShelfLocation?.Warehouse?.WarehouseName ?? "Unknown")
-            .Select(g => new ValuationByWarehouseDto
+            .Select(g =>
             {
-                WarehouseName = g.Key,
-                ItemCount = g.Select(i => i.ItemId).Distinct().Count(),
-                TotalQuantity = g.Sum(i => i.CurrentQuantity),
-                TotalValue = g.Sum(i => i.CurrentQuantity * (i.Item?.UnitPrice ?? 0m)),
-                PercentageOfTotal = summary.TotalValue > 0 ?
-                    (g.Sum(i => i.CurrentQuantity * (i.Item?.UnitPrice ?? 0m)) / summary.TotalValue) * 100 : 0
+                var warehouseValue = g.Sum(i => i.CurrentQuantity * (i.Item != null ? i.Item.UnitPrice : 0m));
+                return new ValuationByWarehouseDto
+                {
+                    WarehouseName = g.Key,
+                    ItemCount = g.Select(i => i.ItemId).Distinct().Count(),
+                    TotalQuantity = g.Sum(i => i.CurrentQuantity),
+                    TotalValue = warehouseValue,
+                    PercentageOfTotal = summary.TotalValue > 0 ?
+                        (warehouseValue / summary.TotalValue) * 100 : 0
+                };
             })
             .OrderByDescending(w => w.TotalValue)
             .ToList();

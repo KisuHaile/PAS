@@ -83,6 +83,7 @@ public class ShelfLocationListDto
     public bool IsActive { get; set; }
     public int ItemCount { get; set; }
     public int TotalQuantity { get; set; }
+    public decimal TotalValue { get; set; }
     public int Capacity { get; set; }
     public DateTime CreatedAt { get; set; }
 }

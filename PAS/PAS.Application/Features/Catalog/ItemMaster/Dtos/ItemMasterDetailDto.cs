@@ -1,4 +1,8 @@
-﻿namespace Application.Features.Catalog.ItemMasters.Dtos;
+﻿using Application.Common.Mappings;
+using AutoMapper;
+using Domain.Catalog;
+
+namespace Application.Features.Catalog.ItemMasters.Dtos;
 
 public class ItemMasterDetailDto : ItemMasterDto
 {
@@ -6,6 +10,16 @@ public class ItemMasterDetailDto : ItemMasterDto
     public List<ItemMovementDto> RecentMovements { get; set; } = new();
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+
+    public new void Mapping(Profile profile)
+    {
+        profile.CreateMap<ItemMaster, ItemMasterDetailDto>()
+            .ForMember(d => d.CategoryName, opt => opt.MapFrom(s => s.Category != null ? s.Category.Name : string.Empty))
+            .ForMember(d => d.TotalStock, opt => opt.Ignore())
+            .ForMember(d => d.AvailableStock, opt => opt.Ignore())
+            .ForMember(d => d.StockLocations, opt => opt.Ignore())
+            .ForMember(d => d.RecentMovements, opt => opt.Ignore());
+    }
 }
 
 public class ItemStockLocationDto

@@ -23,13 +23,13 @@ public class ShelfLocationsController : BaseApiController
     /// </summary>
     [HttpGet]
     [SwaggerOperation(Summary = "Get all shelf locations")]
-    [ProducesResponseType(typeof(ApiResponse<List<ShelfLocationDto>>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<ApiResponse<List<ShelfLocationDto>>>> GetShelfLocations(
+    [ProducesResponseType(typeof(ApiResponse<PaginatedResponse<ShelfLocationListDto>>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<PaginatedResponse<ShelfLocationListDto>>>> GetShelfLocations(
         [FromQuery] Guid? warehouseId = null,
         [FromQuery] string? searchTerm = null,
         [FromQuery] bool? isActive = null,
         [FromQuery] int pageNumber = 1,
-        [FromQuery] int pageSize = 100)
+        [FromQuery] int pageSize = 200)
     {
         var query = new GetShelfLocationsQuery
         {
@@ -41,7 +41,23 @@ public class ShelfLocationsController : BaseApiController
         };
 
         var result = await Mediator.Send(query);
-        return HandleResult(result);
+
+        if (result.Succeeded && result.Data != null)
+        {
+            var paginatedResponse = new PaginatedResponse<ShelfLocationListDto>
+            {
+                Items = result.Data.Items,
+                PageNumber = result.Data.PageNumber,
+                TotalPages = result.Data.TotalPages,
+                TotalCount = result.Data.TotalCount,
+                HasPreviousPage = result.Data.HasPreviousPage,
+                HasNextPage = result.Data.HasNextPage
+            };
+
+            return Ok(ApiResponse<PaginatedResponse<ShelfLocationListDto>>.SuccessResponse(paginatedResponse));
+        }
+
+        return BadRequest(ApiResponse<object>.ErrorResponse(string.Join(", ", result.Errors), 400));
     }
 
     /// <summary>

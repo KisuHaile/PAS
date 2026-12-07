@@ -54,6 +54,7 @@ export interface DashboardStatistics {
   approvedReceiving: number;
   rejectedReceiving: number;
   totalStockValue: number;
+  totalStockQuantity?: number;
   lowStockItemsCount: number;
   outOfStockItemsCount: number;
   totalPropertyValue: number;

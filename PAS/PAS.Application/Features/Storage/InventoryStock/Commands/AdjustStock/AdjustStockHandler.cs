@@ -26,33 +26,55 @@ public class AdjustStockCommandHandler : IRequestHandler<AdjustStockCommand, Res
         }
 
         var inventory = await _context.InventoryStocks
-            .Include(i => i.Item)
-            .Include(i => i.ShelfLocation)
-            .FirstOrDefaultAsync(i => i.Id == request.InventoryId && !i.IsDeleted, cancellationToken);
+        .Include(i => i.Item)
+        .Include(i => i.ShelfLocation)
+        .FirstOrDefaultAsync(i =>
+            (request.InventoryId != Guid.Empty && i.Id == request.InventoryId) ||
+            (request.ItemId.HasValue && request.ItemId.Value != Guid.Empty &&
+             (!request.ShelfId.HasValue || i.ShelfId == request.ShelfId.Value) &&
+             i.ItemId == request.ItemId.Value && !i.IsDeleted),
+            cancellationToken);
 
         if (inventory == null)
         {
-            throw new NotFoundException(nameof(Domain.Storage.InventoryStock), request.InventoryId);
-        }
+            var targetItemId = request.ItemId ?? (request.InventoryId != Guid.Empty ? request.InventoryId : Guid.Empty);
+            var item = await _context.ItemMasters.FirstOrDefaultAsync(it => it.Id == targetItemId && !it.IsDeleted, cancellationToken);
 
-        if (request.NewQuantity < 0)
+            if (item == null)
+            {
+                throw new NotFoundException(nameof(Domain.Storage.InventoryStock), request.InventoryId != Guid.Empty ? request.InventoryId : targetItemId);
+            }
+            var targetShelfId = request.ShelfId.HasValue && request.ShelfId.Value != Guid.Empty
+            ? request.ShelfId.Value
+            : (await _context.ShelfLocations.FirstOrDefaultAsync(s => !s.IsDeleted, cancellationToken))?.Id
+              ?? throw new NotFoundException(nameof(Domain.Storage.ShelfLocation), "No valid shelf found for stock placement.");
+                inventory = new Domain.Storage.InventoryStock(item.Id, targetShelfId, 0);
+                _context.InventoryStocks.Add(inventory);
+                await _context.SaveChangesAsync(cancellationToken);
+        }
+        
+        int targetQuantity = request.NewQuantity;
+        if (!string.IsNullOrEmpty(request.AdjustmentType))
+        {
+            if (request.AdjustmentType.Equals("increase", StringComparison.OrdinalIgnoreCase))
+                targetQuantity = inventory.CurrentQuantity + request.Quantity;
+            else if (request.AdjustmentType.Equals("decrease", StringComparison.OrdinalIgnoreCase))
+                targetQuantity = Math.Max(0, inventory.CurrentQuantity - request.Quantity);
+            else if (request.AdjustmentType.Equals("set", StringComparison.OrdinalIgnoreCase))
+                targetQuantity = request.Quantity;
+        }
+        if (targetQuantity < 0)
         {
             return Result.Failure("New quantity cannot be negative.");
         }
 
-        int quantityChange = request.NewQuantity - inventory.CurrentQuantity;
+        int quantityChange = targetQuantity - inventory.CurrentQuantity;
 
-        // Create a copy for event
         var oldInventory = new Domain.Storage.InventoryStock(
             inventory.ItemId,
             inventory.ShelfId,
             inventory.CurrentQuantity);
-
-        // Update quantity
-        typeof(Domain.Storage.InventoryStock).GetProperty(nameof(Domain.Storage.InventoryStock.CurrentQuantity))
-            ?.SetValue(inventory, request.NewQuantity);
-
-        inventory.MarkUpdated();
+        inventory.SetCurrentQuantity(targetQuantity);
 
         // Create stock ledger entry for adjustment
         var ledger = new Domain.Storage.StockLedger(
@@ -61,11 +83,9 @@ public class AdjustStockCommandHandler : IRequestHandler<AdjustStockCommand, Res
             quantityChange,
             "ADJUSTMENT",
             inventory.Id);
-
         typeof(Domain.Storage.StockLedger).GetProperty("Reason")?.SetValue(ledger, request.Reason);
         typeof(Domain.Storage.StockLedger).GetProperty("Remarks")?.SetValue(ledger, request.Remarks);
         _context.StockLedgers.Add(ledger);
-
         // Create audit trail
         var auditTrail = new AuditTrail(
             _currentUser.UserGuid.Value,
@@ -73,11 +93,17 @@ public class AdjustStockCommandHandler : IRequestHandler<AdjustStockCommand, Res
             nameof(Domain.Storage.InventoryStock),
             inventory.Id);
         _context.AuditTrails.Add(auditTrail);
-
-        await _context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
+        {
+            var innerMsg = ex.InnerException?.Message ?? ex.Message;
+            return Result.Failure($"Database error while saving stock adjustment: {innerMsg}");
+        }
 
         await _mediator.Publish(new EntityUpdatedEvent<Domain.Storage.InventoryStock>(inventory, oldInventory, _currentUser.UserGuid), cancellationToken);
-
         return Result.Success();
     }
 }

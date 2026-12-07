@@ -66,17 +66,34 @@ public class GetReceivingNotesQueryHandler : IRequestHandler<GetReceivingNotesQu
                 (r.InvoiceNumber != null && r.InvoiceNumber.Contains(request.SearchTerm)));
         }
 
-        // Project to DTO
         var projectedQuery = query.Select(r => new ReceivingNoteListDto
         {
             Id = r.Id,
             GRNNumber = r.GRNNumber,
             SupplierName = r.Supplier != null ? r.Supplier.SupplierName : string.Empty,
+            PONumber = r.PONumber,
             ReceivedDate = r.ReceivedDate,
             Status = r.Status,
             ReceivedBy = string.Empty,
-            ItemCount = 0, // Would need to calculate from items
-            TotalQuantity = 0, // Would need to calculate from items
+            ItemCount = r.Items.Any()
+          ? r.Items.Count
+          : _context.StockLedgers.Count(s =>
+              s.ReferenceId == r.Id &&
+              (s.TransactionType == "RECEIVED_PENDING_INSPECTION" || s.TransactionType == "RECEIVED")),
+            TotalQuantity = r.Items.Any()
+          ? r.Items.Sum(i => i.Quantity)
+          : _context.StockLedgers
+              .Where(s =>
+                  s.ReferenceId == r.Id &&
+                  (s.TransactionType == "RECEIVED_PENDING_INSPECTION" || s.TransactionType == "RECEIVED"))
+              .Sum(s => (int?)s.QuantityChange) ?? 0,
+            TotalValue = r.Items.Any()
+          ? r.Items.Sum(i => i.Quantity * i.UnitPrice)
+          : _context.StockLedgers
+              .Where(s =>
+                  s.ReferenceId == r.Id &&
+                  (s.TransactionType == "RECEIVED_PENDING_INSPECTION" || s.TransactionType == "RECEIVED"))
+              .Sum(s => (decimal?)(s.QuantityChange * (s.Item != null ? s.Item.UnitPrice : 100m))) ?? 0m,
             HasInspection = r.InspectionLog != null
         });
 

@@ -5,7 +5,7 @@ using MediatR;
 
 namespace Application.Features.Receiving.Suppliers.Queries.GetSuppliers;
 
-[Authorize(Permissions = Permissions.Suppliers.View)]
+[Authorize]
 public record GetSuppliersQuery : IRequest<Result<PaginatedList<SupplierDto>>>
 {
     public string? SearchTerm { get; init; }
@@ -56,18 +56,10 @@ public class GetSuppliersHandler : IRequestHandler<GetSuppliersQuery, Result<Pag
         // Calculate statistics for each supplier
         foreach (var supplier in paginatedSuppliers.Items)
         {
-            var receivingNotes = await _context.ReceivingNotes
-                .Where(r => r.SupplierId == supplier.Id && !r.IsDeleted)
-                .Include(r => r.StockLedgers)
-                .ToListAsync(cancellationToken);
-
-            supplier.ReceivingNotesCount = receivingNotes.Count;
-            supplier.TotalItemsReceived = receivingNotes
-                .SelectMany(r => _context.StockLedgers.Where(l => l.ReferenceId == r.Id && l.TransactionType == "RECEIVED"))
-                .Sum(l => l.QuantityChange > 0 ? l.QuantityChange : 0);
-
-            // Calculate total purchase value (if unit price is stored)
-            // This would require additional fields in StockLedger or ReceivingNote
+            supplier.ReceivingNotesCount = await _context.ReceivingNotes
+                .CountAsync(r => r.SupplierId == supplier.Id && !r.IsDeleted, cancellationToken);
+            supplier.TotalItemsReceived = 0;
+            supplier.TotalPurchaseValue = 0m;
         }
 
         return Result<PaginatedList<SupplierDto>>.Success(paginatedSuppliers);

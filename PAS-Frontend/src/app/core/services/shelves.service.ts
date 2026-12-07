@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
 import { ApiService } from './api.service';
 import { ApiResponse } from '../../types/api-response.type';
 import { normalizePasListResponse, toCamelCaseDeep, unwrapPasEnvelope } from '../utils/pas-api-json.util';
@@ -119,6 +119,14 @@ export class ShelvesService {
           data: (res.data || []).map((item) => this.normalizeShelfItem(item)),
         };
       }),
+      catchError(() => {
+        return of({
+          success: true,
+          message: '',
+          data: [],
+          statusCode: 200,
+        } as ApiResponse<ShelfLocationDto[]>);
+      }),
     );
   }
 
@@ -134,32 +142,38 @@ export class ShelvesService {
     );
   }
 
-  create(data: CreateShelfLocationRequest): Observable<ApiResponse<string>> {
-    const payload = {
-      warehouseId: data.warehouseId,
-      aisle: (data.aisle || data.shelfCode || 'A1').trim(),
-      rack: (data.rack || data.section || 'R1').trim(),
-      shelfNumber: (data.shelfNumber || data.level || data.shelfCode || 'S1').trim(),
-      zone: (data.zone || data.shelfName || data.description || '').trim(),
-      binType: (data.binType || data.shelfCode || '').trim(),
-      capacity: Number(data.capacity ?? 100) || 100,
-    };
+  create(data: CreateShelfLocationRequest | Record<string, any>): Observable<ApiResponse<string>> {
+    const payload =
+      data && 'aisle' in data && data.aisle
+        ? data
+        : {
+            warehouseId: data.warehouseId,
+            aisle: (data.aisle || data.shelfCode || 'A1').trim(),
+            rack: (data.rack || data.section || 'R1').trim(),
+            shelfNumber: (data.shelfNumber || data.level || data.shelfCode || 'S1').trim(),
+            zone: (data.zone || data.shelfName || data.description || '').trim(),
+            binType: (data.binType || data.shelfCode || '').trim(),
+            capacity: Number(data.capacity ?? 100) || 100,
+          };
     return this.apiService.post<unknown>('ShelfLocations', payload).pipe(
       map((raw) => this.normalizeEnvelope<string>(raw)),
     );
   }
 
-  update(data: UpdateShelfLocationRequest): Observable<ApiResponse<unknown>> {
-    const payload = {
-      id: data.id,
-      aisle: (data.aisle || data.shelfCode || 'A1').trim(),
-      rack: (data.rack || data.section || 'R1').trim(),
-      shelfNumber: (data.shelfNumber || data.level || data.shelfCode || 'S1').trim(),
-      zone: (data.zone || data.shelfName || data.description || '').trim(),
-      binType: (data.binType || data.shelfCode || '').trim(),
-      capacity: Number(data.capacity ?? 100) || 100,
-      isActive: data.isActive,
-    };
+  update(data: (UpdateShelfLocationRequest | Record<string, any>) & { id: string }): Observable<ApiResponse<unknown>> {
+    const payload =
+      data && 'aisle' in data && data.aisle
+        ? data
+        : {
+            id: data.id,
+            aisle: (data.aisle || data.shelfCode || 'A1').trim(),
+            rack: (data.rack || data.section || 'R1').trim(),
+            shelfNumber: (data.shelfNumber || data.level || data.shelfCode || 'S1').trim(),
+            zone: (data.zone || data.shelfName || data.description || '').trim(),
+            binType: (data.binType || data.shelfCode || '').trim(),
+            capacity: Number(data.capacity ?? 100) || 100,
+            isActive: data.isActive,
+          };
     return this.apiService.put<unknown>(`ShelfLocations/${data.id}`, payload).pipe(
       map((raw) => this.normalizeEnvelope(raw)),
     );

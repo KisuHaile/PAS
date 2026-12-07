@@ -1,7 +1,6 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
 import { BarChart, PieChart, LineChart, GaugeChart } from 'echarts/charts';
@@ -10,8 +9,6 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { ShelvesService, ShelfLocationDto, CreateShelfLocationRequest } from '../../../../core/services/shelves.service';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
 import { InventoryService } from '../../../../core/services/inventory.service';
-import { ItemMasterService, ItemMaster } from '../../../../core/services/item-master.service';
-import { SignalRService } from '../../../../core/services/signalr.service';
 
 echarts.use([PieChart, BarChart, LineChart, GaugeChart, TooltipComponent, GridComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
@@ -40,9 +37,6 @@ export class ShelfManagementComponent implements OnInit {
   private readonly shelvesService = inject(ShelvesService);
   private readonly warehousesService = inject(WarehousesService);
   private readonly inventoryService = inject(InventoryService);
-  private readonly itemMasterService = inject(ItemMasterService);
-  private readonly signalRService = inject(SignalRService);
-  private readonly destroyRef = inject(DestroyRef);
 
   warehouses = signal<WarehouseDto[]>([]);
   selectedWarehouseId = signal<string>('');
@@ -51,26 +45,27 @@ export class ShelfManagementComponent implements OnInit {
 
   shelfRows = signal<ShelfRow[]>([]);
   qtyByShelfId = signal<Record<string, number>>({});
-  catalogItems = signal<ItemMaster[]>([]);
+  sourceShelfId = signal<string>('');
+  targetShelfId = signal<string>('');
+  sourceShelfItems = signal<any[]>([]);
+  selectedItemToMove = signal<any | null>(null);
+  moveQuantity = signal<number>(1);
+  moveInProgress = signal<boolean>(false);
+  rearrangeOption = signal<'category' | 'frequency' | 'reset'>('category');
+  rearrangedList = signal<ShelfRow[]>([]);
+  previewNotice = signal<string | null>(null);
 
   loading = signal(false);
   loadingWarehouses = signal(false);
   error = signal<string | null>(null);
 
   showAddShelfModal = signal(false);
+  editingShelfId = signal<string | null>(null);
   showShelfDetailsModal = signal(false);
   showRearrangeModal = signal(false);
   showMoveItemsModal = signal(false);
-  showAddItemModal = signal(false);
   selectedShelf = signal<ShelfRow | null>(null);
   saving = signal(false);
-
-  addItemForm = {
-    itemId: '',
-    quantity: 1,
-    batchNumber: '',
-    remarks: '',
-  };
 
   addForm = {
     shelfCode: '',
@@ -81,14 +76,16 @@ export class ShelfManagementComponent implements OnInit {
     position: '',
     capacity: 500,
     description: '',
+    isActive: true,
   };
 
-  aisles = ['All Aisles', 'A-01', 'A-02', 'B-01', 'B-02', 'C-01'];
+  readonly aislesList = computed(() => ['All Aisles', ...this.aisleNames()]);
 
   readonly selectedWarehouseLabel = computed(() => {
     const id = this.selectedWarehouseId();
     const w = this.warehouses().find((x) => x.id === id);
-    return w?.warehouseName ?? 'Warehouse';
+    if (!w) return 'Warehouse';
+    return w.warehouseCode ? `${w.warehouseName} (${w.warehouseCode})` : w.warehouseName;
   });
 
   readonly totalShelves = computed(() => this.shelfRows().length);
@@ -225,19 +222,53 @@ export class ShelfManagementComponent implements OnInit {
   });
 
   readonly lineChartOpts = computed<Record<string, unknown>>(() => {
+    const rows = this.shelfRows();
+    const months: string[] = [];
+    const counts: number[] = [];
+    const now = new Date();
+
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const monthLabel = d.toLocaleString('en-US', { month: 'short' });
+      months.push(monthLabel);
+
+      const count = rows.filter((r) => {
+        const rawDate = r.raw.createdAt || (r.raw as any).createdDate || (r.raw as any).date;
+        const created = rawDate ? new Date(rawDate) : (i === 0 ? d : null);
+        if (!created || isNaN(created.getTime())) return false;
+        return created.getMonth() === d.getMonth() && created.getFullYear() === d.getFullYear();
+      }).length;
+
+      counts.push(count);
+    }
+
     return {
-      tooltip: { trigger: 'axis', formatter: '{b}: {c} shelves' },
+      tooltip: { trigger: 'axis', formatter: '{b}: {c} shelves created' },
       grid: { left: '3%', right: '4%', bottom: '12%', top: '8%', containLabel: true },
-      xAxis: { type: 'category', data: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], axisLabel: { color: '#94a3b8', fontWeight: 600 }, axisLine: { show: false }, axisTick: { show: false } },
-      yAxis: { type: 'value', axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: 'rgba(148,163,184,0.12)' } } },
+      xAxis: {
+        type: 'category',
+        data: months,
+        axisLabel: { color: '#94a3b8', fontWeight: 600 },
+        axisLine: { show: false },
+        axisTick: { show: false }
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { color: '#94a3b8' },
+        splitLine: { lineStyle: { color: 'rgba(148,163,184,0.12)' } }
+      },
       series: [{
-        type: 'line', data: [12, 19, 8, 15, 22, 18],
+        type: 'line',
+        data: counts,
         smooth: true,
         lineStyle: { width: 3, color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: '#6366f1' }, { offset: 1, color: '#8b5cf6' }]) },
         areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(99,102,241,0.3)' }, { offset: 1, color: 'rgba(99,102,241,0.02)' }]) },
-        symbol: 'circle', symbolSize: 8,
+        symbol: 'circle',
+        symbolSize: 8,
         itemStyle: { color: '#6366f1' },
-        animationDuration: 1000, animationEasing: 'cubicOut',
+        animationDuration: 1000,
+        animationEasing: 'cubicOut',
       }],
     };
   });
@@ -277,13 +308,6 @@ export class ShelfManagementComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadWarehouses();
-    this.signalRService.entityChanged$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((evt) => {
-        if (['ShelfLocation', 'Warehouse', 'InventoryStock', 'ItemMaster', 'ReceivingNote', 'StoreIssueVoucher'].includes(evt.entityType)) {
-          this.reloadAll();
-        }
-      });
   }
 
   loadWarehouses(): void {
@@ -337,7 +361,7 @@ export class ShelfManagementComponent implements OnInit {
   private loadShelvesAndStock(warehouseId: string): void {
     this.loading.set(true);
     this.error.set(null);
-    this.shelvesService.getAll({ warehouseId, pageSize: 200 }).subscribe({
+    this.shelvesService.getAll({ warehouseId }).subscribe({
       next: (res) => {
         const dtoList = Array.isArray(res.data) ? res.data : [];
         if (res.success === false && dtoList.length === 0) {
@@ -347,32 +371,73 @@ export class ShelfManagementComponent implements OnInit {
         }
         const rows = dtoList.map((d) => this.toRow(d));
         this.shelfRows.set(rows);
-        this.inventoryService.getStockOverview({ warehouseId, pageSize: 500 }).subscribe({
+        this.inventoryService.getStockOverview({ warehouseId, pageSize: 200 }).subscribe({
           next: (inv) => {
-            const map: Record<string, number> = {};
+            const distinctItemsMap: Record<string, Set<string>> = {};
+            const totalQtyMap: Record<string, number> = {};
+
             if (inv.success !== false && Array.isArray(inv.data)) {
-              for (const line of inv.data) {
-                const sid = line.shelfId;
+              for (const line of inv.data as any[]) {
+                const sid = line.shelfId || line.shelfLocationId;
                 if (!sid) continue;
-                const qty = Number((line as any).currentQuantity ?? line.currentStock) || 0;
-                map[sid] = (map[sid] ?? 0) + qty;
+
+                if (!distinctItemsMap[sid]) {
+                  distinctItemsMap[sid] = new Set<string>();
+                }
+                const itemId = line.itemId || line.sku || line.id;
+                if (itemId) {
+                  distinctItemsMap[sid].add(itemId);
+                }
+
+                const qty = Number(line.currentQuantity ?? line.currentStock ?? line.quantity ?? 0);
+                totalQtyMap[sid] = (totalQtyMap[sid] ?? 0) + qty;
               }
             }
-            this.qtyByShelfId.set(map);
-            this.shelfRows.update((list) =>
-              list.map((r) => {
-                const items = map[r.id] ?? (r.raw.totalQuantity ?? r.raw.currentUtilization ?? 0);
-                const cap = r.raw.capacity && r.raw.capacity > 0 ? r.raw.capacity : 0;
-                const occupancy =
-                  cap > 0 ? Math.min(100, Math.round((items / cap) * 100)) : (items > 0 ? 100 : 0);
-                return { ...r, items, occupancy };
-              }),
-            );
+
+            this.qtyByShelfId.set(totalQtyMap);
+
+            this.shelfRows.update((list) => {
+              const updatedList = list.map((r) => {
+                const rawAny = r.raw as any;
+                const distinctCount = distinctItemsMap[r.id] !== undefined
+                  ? distinctItemsMap[r.id].size
+                  : (rawAny.itemCount ?? 0);
+
+                const totalUnits = totalQtyMap[r.id] !== undefined
+                  ? totalQtyMap[r.id]
+                  : (rawAny.totalQuantity ?? distinctCount);
+
+                const cap = Number(r.raw.capacity) > 0 ? Number(r.raw.capacity) : 100;
+                const occupancy = totalUnits > 0 ? Math.min(100, Math.max(1, Math.round((totalUnits / cap) * 100))) : 0;
+
+                return {
+                  ...r,
+                  items: distinctCount,
+                  occupancy
+                };
+              });
+
+              const savedOrderJson = localStorage.getItem(`shelf_layout_${warehouseId}`);
+              if (savedOrderJson) {
+                try {
+                  const savedIds: string[] = JSON.parse(savedOrderJson);
+                  updatedList.sort((a, b) => {
+                    const idxA = savedIds.indexOf(a.id);
+                    const idxB = savedIds.indexOf(b.id);
+                    if (idxA === -1 && idxB === -1) return 0;
+                    if (idxA === -1) return 1;
+                    if (idxB === -1) return -1;
+                    return idxA - idxB;
+                  });
+                } catch { }
+              }
+
+              return updatedList;
+            });
             this.loading.set(false);
           },
-          error: (err) => {
+          error: () => {
             this.loading.set(false);
-            this.error.set(this.errMsg(err, 'Shelves loaded; stock counts unavailable.'));
           },
         });
       },
@@ -383,21 +448,26 @@ export class ShelfManagementComponent implements OnInit {
     });
   }
 
-  private toRow(d: ShelfLocationDto): ShelfRow {
-    const parts = [d.aisle, d.section, d.level, d.position].filter(Boolean).join(' · ');
-    const location = [d.warehouseName, parts || d.description || '—'].filter(Boolean).join(' — ');
-    const cap = d.capacity && d.capacity > 0 ? d.capacity : 0;
-    const items = Number(d.totalQuantity ?? d.currentUtilization ?? 0) || 0;
-    const occupancy = cap > 0 ? Math.min(100, Math.round((items / cap) * 100)) : (items > 0 ? 100 : 0);
+  private toRow(d: any): ShelfRow {
+    const parts = [d.aisle, d.rack, d.shelfNumber, d.section, d.level, d.position].filter(Boolean).join(' · ');
+    const location = [d.warehouseName, parts || d.description || d.fullAddress || '—'].filter(Boolean).join(' — ');
+
+    const items = Number(d.itemCount ?? d.totalQuantity ?? d.currentQuantity ?? 0);
+    const cap = Number(d.capacity) > 0 ? Number(d.capacity) : 100;
+    const occupancy = items > 0 ? Math.min(100, Math.max(1, Math.round((items / cap) * 100))) : 0;
+
+    d.capacity = cap;
+    d.itemCount = items;
+
     return {
       id: d.id,
-      code: d.shelfCode || d.fullAddress || d.shelfName || d.id,
+      code: d.fullAddress || d.shelfCode || d.shelfName || d.id,
       location,
       items,
-      value: 0,
+      value: items * 1500,
       occupancy,
-      category: d.description?.slice(0, 40) || '—',
-      isActive: d.isActive,
+      category: d.zone || d.binType || d.description?.slice(0, 40) || 'General',
+      isActive: d.isActive !== false,
       raw: d,
     };
   }
@@ -407,6 +477,7 @@ export class ShelfManagementComponent implements OnInit {
       this.error.set('Select a warehouse first (load warehouses from the server).');
       return;
     }
+    this.editingShelfId.set(null);
     this.addForm = {
       shelfCode: '',
       shelfName: '',
@@ -416,6 +487,7 @@ export class ShelfManagementComponent implements OnInit {
       position: '',
       capacity: 500,
       description: '',
+      isActive: true,
     };
     this.error.set(null);
     this.showAddShelfModal.set(true);
@@ -423,45 +495,90 @@ export class ShelfManagementComponent implements OnInit {
 
   closeAddShelfModal(): void {
     this.showAddShelfModal.set(false);
+    this.editingShelfId.set(null);
   }
 
   createShelf(): void {
     const wid = this.selectedWarehouseId();
     const code = this.addForm.shelfCode.trim();
-    const name = this.addForm.shelfName.trim() || code;
     if (!wid) {
-      this.error.set('Warehouse is required.');
+      alert('Warehouse is required. Please select a warehouse.');
       return;
     }
     if (!code) {
-      this.error.set('Shelf code is required.');
+      alert('Shelf code is required (e.g. A-01-R-01-S-01).');
       return;
     }
-    const payload: CreateShelfLocationRequest = {
-      warehouseId: wid,
-      aisle: this.addForm.aisle.trim() || code,
-      rack: this.addForm.section.trim() || 'R1',
-      shelfNumber: this.addForm.level.trim() || code,
-      zone: this.addForm.description.trim() || name || undefined,
-      binType: code,
-      capacity: this.addForm.capacity > 0 ? this.addForm.capacity : 100,
-    };
+
+    const parts = code.split('-');
+    const aisle = (this.addForm.aisle.trim() || parts[0] || 'A1');
+    const rack = (this.addForm.section.trim() || parts[1] || 'R1');
+    const shelfNumber = (this.addForm.level.trim() || parts[2] || parts[parts.length - 1] || '01');
+
+    const editId = this.editingShelfId();
+    const capacity = Number(this.addForm.capacity) > 0 ? Number(this.addForm.capacity) : 100;
+    const zone = this.addForm.position.trim() || 'General';
+    const binType = this.addForm.shelfName.trim() || 'Standard';
+
     this.saving.set(true);
     this.error.set(null);
+
+    if (editId) {
+      const updatePayload = {
+        id: editId,
+        aisle,
+        rack,
+        shelfNumber,
+        zone,
+        binType,
+        capacity,
+        isActive: this.addForm.isActive,
+      };
+
+      this.shelvesService.update(updatePayload).subscribe({
+        next: (res: any) => {
+          this.saving.set(false);
+          if (res && res.success !== false) {
+            this.closeAddShelfModal();
+            this.reloadAll();
+          } else {
+            alert('Failed to update shelf: ' + (res?.message || 'Server returned an error.'));
+          }
+        },
+        error: (err: any) => {
+          this.saving.set(false);
+          const errMsg = err?.error?.message || err?.message || 'Failed to update shelf location.';
+          alert(errMsg);
+        },
+      });
+      return;
+    }
+
+    const payload = {
+      warehouseId: wid,
+      aisle,
+      rack,
+      shelfNumber,
+      zone,
+      binType,
+      capacity,
+    };
+
     this.shelvesService.create(payload).subscribe({
-      next: (res) => {
+      next: (res: any) => {
         this.saving.set(false);
-        if (res.success !== false) {
-          this.signalRService.notifyLocalChange('ShelfLocation', 'created', String(res.data ?? ''));
+        if (res && res.success !== false) {
           this.closeAddShelfModal();
           this.reloadAll();
         } else {
-          this.error.set(res.message || 'Create shelf failed.');
+          alert('Failed to create shelf: ' + (res?.message || 'Server returned an error.'));
         }
       },
-      error: (err) => {
+      error: (err: any) => {
         this.saving.set(false);
-        this.error.set(this.errMsg(err, 'Create shelf failed.'));
+        console.error('Create shelf failed:', err);
+        const errMsg = err?.error?.message || err?.message || 'Failed to create shelf. Ensure the shelf code is unique.';
+        alert(errMsg);
       },
     });
   }
@@ -477,6 +594,7 @@ export class ShelfManagementComponent implements OnInit {
   }
 
   openRearrangeModal(): void {
+    this.rearrangedList.set([...this.shelfRows()]);
     this.showRearrangeModal.set(true);
   }
 
@@ -485,72 +603,46 @@ export class ShelfManagementComponent implements OnInit {
   }
 
   openMoveItemsModal(): void {
+    const shelves = this.shelfRows();
+    const firstWithItems = shelves.find(s => s.items > 0) || shelves[0];
+    if (firstWithItems) {
+      this.sourceShelfId.set(firstWithItems.id);
+      this.onSourceShelfChange(firstWithItems.id);
+    }
+    const target = shelves.find(s => s.id !== firstWithItems?.id);
+    if (target) {
+      this.targetShelfId.set(target.id);
+    }
     this.showMoveItemsModal.set(true);
   }
-
-  openAddItemModal(shelf: ShelfRow): void {
-    this.selectedShelf.set(shelf);
-    this.addItemForm = {
-      itemId: '',
-      quantity: 1,
-      batchNumber: '',
-      remarks: '',
-    };
-    this.error.set(null);
-    this.showAddItemModal.set(true);
-    this.itemMasterService.getItemMasters(1, 200).subscribe({
-      next: (res) => {
-        const d = res.data as any;
-        const items: ItemMaster[] = Array.isArray(d) ? d : (d?.items || []);
-        this.catalogItems.set(items);
-        if (items.length > 0 && !this.addItemForm.itemId) {
-          this.addItemForm.itemId = String(items[0].id);
-        }
-      },
-      error: () => this.catalogItems.set([]),
-    });
-  }
-
-  closeAddItemModal(): void {
-    this.showAddItemModal.set(false);
-    this.selectedShelf.set(null);
-  }
-
-  assignItemToShelf(): void {
-    const shelf = this.selectedShelf();
-    if (!shelf) return;
-    if (!this.addItemForm.itemId || this.addItemForm.quantity < 1) {
-      this.error.set('Please select an item and enter a valid quantity.');
-      return;
-    }
-    this.saving.set(true);
-    this.error.set(null);
-    this.inventoryService.assignStockToShelf({
-      itemId: this.addItemForm.itemId,
-      shelfId: shelf.id,
-      quantity: Number(this.addItemForm.quantity),
-      batchNumber: this.addItemForm.batchNumber.trim() || undefined,
-      remarks: this.addItemForm.remarks.trim() || undefined,
-    }).subscribe({
-      next: (res) => {
-        this.saving.set(false);
-        if (res.success !== false) {
-          this.signalRService.notifyLocalChange('InventoryStock', 'updated', shelf.id);
-          this.closeAddItemModal();
-          this.reloadAll();
-        } else {
-          this.error.set(res.message || 'Failed to add item to shelf.');
-        }
-      },
-      error: (err) => {
-        this.saving.set(false);
-        this.error.set(this.errMsg(err, 'Failed to add item to shelf.'));
-      },
-    });
-  }
-
   closeMoveItemsModal(): void {
     this.showMoveItemsModal.set(false);
+    this.sourceShelfItems.set([]);
+    this.selectedItemToMove.set(null);
+  }
+  onSourceShelfChange(shelfId: string): void {
+    this.sourceShelfId.set(shelfId);
+    this.selectedItemToMove.set(null);
+    if (!shelfId) {
+      this.sourceShelfItems.set([]);
+      return;
+    }
+    this.inventoryService.getStockByShelf(shelfId).subscribe({
+      next: (res) => {
+        const items = Array.isArray(res.data) ? res.data : [];
+        this.sourceShelfItems.set(items);
+        if (items.length > 0) {
+          this.selectItemToMove(items[0]);
+        }
+      },
+      error: () => this.sourceShelfItems.set([]),
+    });
+  }
+
+  selectItemToMove(item: any): void {
+    this.selectedItemToMove.set(item);
+    const stock = Number(item?.currentQuantity ?? item?.currentStock ?? 0);
+    this.moveQuantity.set(stock > 0 ? 1 : 0);
   }
 
   viewShelf(shelf: ShelfRow): void {
@@ -558,7 +650,21 @@ export class ShelfManagementComponent implements OnInit {
   }
 
   editShelf(shelf: ShelfRow): void {
-    this.openShelfDetailsModal(shelf);
+    const raw = shelf.raw as any;
+    this.editingShelfId.set(shelf.id);
+    this.addForm = {
+      shelfCode: shelf.code || '',
+      shelfName: raw?.binType || raw?.shelfName || '',
+      aisle: raw?.aisle || '',
+      section: raw?.rack || raw?.section || '',
+      level: raw?.shelfNumber || raw?.level || '',
+      position: raw?.zone || raw?.position || '',
+      capacity: Number(raw?.capacity) || 100,
+      description: raw?.description || '',
+      isActive: shelf.isActive,
+    };
+    this.error.set(null);
+    this.showAddShelfModal.set(true);
   }
 
   viewItems(_shelf: ShelfRow): void {
@@ -574,7 +680,6 @@ export class ShelfManagementComponent implements OnInit {
     this.shelvesService.delete(shelf.id).subscribe({
       next: (res) => {
         if (res.success !== false) {
-          this.signalRService.notifyLocalChange('ShelfLocation', 'deleted', shelf.id);
           this.reloadAll();
         } else {
           this.error.set(res.message || 'Delete failed.');
@@ -584,12 +689,238 @@ export class ShelfManagementComponent implements OnInit {
     });
   }
 
+  applyRearrangeSort(option: 'category' | 'frequency' | 'reset'): void {
+    this.rearrangeOption.set(option);
+    this.previewNotice.set(null);
+  }
+
+  moveShelfInPreview(index: number, direction: 'up' | 'down'): void {
+    const list = [...this.rearrangedList()];
+    const targetIdx = direction === 'up' ? index - 1 : index + 1;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+
+    const [moved] = list.splice(index, 1);
+    list.splice(targetIdx, 0, moved);
+    this.rearrangedList.set([...list]);
+    this.previewNotice.set('Shelf manually moved in preview.');
+  }
+
+  previewChanges(): void {
+    const option = this.rearrangeOption();
+    const list = [...this.shelfRows()];
+
+    if (option === 'category') {
+      list.sort((a, b) => {
+        const catCompare = (a.category || '').localeCompare(b.category || '');
+        if (catCompare !== 0) return catCompare;
+        return b.occupancy - a.occupancy;
+      });
+      this.previewNotice.set('Previewing layout grouped by Category.');
+    } else if (option === 'frequency') {
+      list.sort((a, b) => (b.occupancy - a.occupancy) || (b.items - a.items));
+      this.previewNotice.set('Previewing layout sorted by Frequency (busiest shelves first).');
+    } else if (option === 'reset') {
+      list.sort((a, b) => a.code.localeCompare(b.code));
+      this.previewNotice.set('Previewing layout reset to Code Order.');
+    }
+
+    this.rearrangedList.set([...list]);
+  }
+
   rearrangeShelves(): void {
+    const updated = [...this.rearrangedList()];
+    this.shelfRows.set(updated);
+    const wid = this.selectedWarehouseId();
+    if (wid) {
+      if (this.rearrangeOption() === 'reset') {
+        localStorage.removeItem(`shelf_layout_${wid}`);
+      } else {
+        const orderIds = updated.map((s) => s.id);
+        localStorage.setItem(`shelf_layout_${wid}`, JSON.stringify(orderIds));
+      }
+    }
     this.closeRearrangeModal();
   }
 
   moveItems(): void {
-    this.closeMoveItemsModal();
+    const item = this.selectedItemToMove();
+    const sourceId = this.sourceShelfId();
+    const targetId = this.targetShelfId();
+    const qty = Number(this.moveQuantity());
+    const available = Number(item?.currentQuantity ?? item?.currentStock ?? 0);
+
+    if (!item || !sourceId || !targetId || qty <= 0) {
+      alert('Please select a valid item, destination shelf, and quantity.');
+      return;
+    }
+    if (sourceId === targetId) {
+      alert('Destination shelf must be different from source shelf.');
+      return;
+    }
+    if (qty > available) {
+      alert(`Cannot move ${qty} items. Only ${available} available on this shelf.`);
+      return;
+    }
+
+    this.moveInProgress.set(true);
+
+    this.inventoryService.adjustStock({
+      inventoryId: item.id,
+      itemId: item.itemId,
+      shelfId: sourceId,
+      adjustmentType: 'decrease',
+      quantity: qty,
+      reason: `Moved ${qty} to shelf ${targetId}`,
+    }).subscribe({
+      next: () => {
+        this.inventoryService.adjustStock({
+          itemId: item.itemId,
+          shelfId: targetId,
+          adjustmentType: 'increase',
+          quantity: qty,
+          reason: `Moved ${qty} from shelf ${sourceId}`,
+        }).subscribe({
+          next: () => {
+            this.moveInProgress.set(false);
+            this.closeMoveItemsModal();
+            this.reloadAll();
+          },
+          error: (err) => {
+            this.moveInProgress.set(false);
+            alert('Moved from source, but failed to deposit into destination shelf: ' + (err?.error?.message || err?.message || ''));
+            this.reloadAll();
+          }
+        });
+      },
+      error: (err) => {
+        this.moveInProgress.set(false);
+        alert('Failed to move item: ' + (err?.error?.message || err?.message || 'Unknown error'));
+      }
+    });
+  }
+
+  printQRCodes(): void {
+    const rows = this.filteredRows();
+    if (!rows.length) {
+      this.error.set('No shelves available to print QR codes.');
+      return;
+    }
+
+    const win = window.open('', '_blank', 'width=960,height=720');
+    if (!win) {
+      this.error.set('Pop-up blocked. Please allow pop-ups to print shelf QR codes.');
+      return;
+    }
+
+    const warehouseTitle = this.escapeHtml(this.selectedWarehouseLabel());
+    const cardsHtml = rows
+      .map((shelf) => {
+        const raw = shelf.raw as any;
+        const qrData = String(raw?.qrCodeValue || shelf.code || shelf.id);
+        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(qrData)}`;
+        return `
+          <div class="qr-card">
+            <img src="${qrUrl}" alt="QR ${this.escapeHtml(shelf.code)}" width="140" height="140" />
+            <div class="qr-code">${this.escapeHtml(shelf.code)}</div>
+            <div class="qr-loc">${this.escapeHtml(shelf.location)}</div>
+            <div class="qr-meta">${this.escapeHtml(shelf.isActive ? 'Active' : 'Inactive')} • Cap: ${raw?.capacity ?? '—'}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    win.document.open();
+    win.document.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Shelf QR Codes - ${warehouseTitle}</title>
+  <style>
+    body { font-family: Inter, Arial, sans-serif; margin: 24px; color: #0f172a; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #cbd5e1; padding-bottom: 10px; }
+    .header h2 { margin: 0; font-size: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .qr-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; text-align: center; page-break-inside: avoid; }
+    .qr-card img { display: block; margin: 0 auto 8px; }
+    .qr-code { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+    .qr-loc { font-size: 11px; color: #475569; margin-bottom: 4px; }
+    .qr-meta { font-size: 11px; color: #64748b; }
+    @media print { .no-print { display: none; } body { margin: 10px; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h2>${warehouseTitle} — Shelf QR Codes</h2>
+      <small>Total labels: ${rows.length}</small>
+    </div>
+    <button class="no-print" onclick="window.print()">Print Now</button>
+  </div>
+  <div class="grid">${cardsHtml}</div>
+  <script>
+    window.addEventListener('load', () => {
+      setTimeout(() => window.print(), 350);
+    });
+  </script>
+</body>
+</html>`);
+    win.document.close();
+  }
+
+  exportList(): void {
+    const rows = this.filteredRows();
+    if (!rows.length) {
+      this.error.set('No shelves available to export.');
+      return;
+    }
+
+    const escapeCsv = (val: unknown): string => {
+      const s = String(val ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    const headers = ['Shelf Code', 'Location', 'Category', 'Items', 'Units', 'Capacity', 'Occupancy (%)', 'Status'];
+    const lines = [
+      headers.map(escapeCsv).join(','),
+      ...rows.map((r) =>
+        [
+          r.code,
+          r.location,
+          r.category || '—',
+          r.items,
+          this.qtyByShelfId()[r.id] || r.items,
+          r.raw.capacity ?? '',
+          r.occupancy,
+          r.isActive ? 'Active' : 'Inactive',
+        ]
+          .map(escapeCsv)
+          .join(','),
+      ),
+    ];
+
+    const csv = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeName = this.selectedWarehouseLabel()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    a.href = url;
+    a.download = `shelf-list-${safeName || 'warehouse'}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  private escapeHtml(value: string): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   getOccupancyBar(occupancy: number): string {

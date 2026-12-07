@@ -21,6 +21,7 @@ export interface InventoryStockDto {
   reservedQuantity?: number;
   availableStock: number;
   availableQuantity?: number;
+  minStockLevel?: number;
   unitOfMeasure: string;
   unitPrice?: number;
   lastUpdated: string;
@@ -99,80 +100,6 @@ export interface ReleaseStockRequest {
 export class InventoryService {
   constructor(private apiService: ApiService) {}
 
-  private createMockInventoryStock(): InventoryStockDto[] {
-    return [
-      {
-        id: 'inv-001',
-        itemId: 'item-001',
-        itemName: 'Office Laptop',
-        sku: 'LAP-HP-001',
-        shelfId: 'shelf-001',
-        shelfLocation: 'A-R1-S1',
-        warehouseId: 'wh-001',
-        warehouseName: 'Main Warehouse',
-        currentStock: 25,
-        reservedStock: 5,
-        availableStock: 20,
-        unitOfMeasure: 'Units',
-        lastUpdated: new Date().toISOString(),
-        minimumThreshold: 10,
-        maximumThreshold: 50,
-      },
-      {
-        id: 'inv-002',
-        itemId: 'item-002',
-        itemName: 'Office Chair',
-        sku: 'CHR-STD-001',
-        shelfId: 'shelf-002',
-        shelfLocation: 'A-R1-S2',
-        warehouseId: 'wh-001',
-        warehouseName: 'Main Warehouse',
-        currentStock: 45,
-        reservedStock: 10,
-        availableStock: 35,
-        unitOfMeasure: 'Units',
-        lastUpdated: new Date().toISOString(),
-        minimumThreshold: 20,
-        maximumThreshold: 100,
-      },
-      {
-        id: 'inv-003',
-        itemId: 'item-003',
-        itemName: 'Desk Printer',
-        sku: 'PRT-JET-001',
-        shelfId: 'shelf-003',
-        shelfLocation: 'B-R2-S1',
-        warehouseId: 'wh-001',
-        warehouseName: 'Main Warehouse',
-        currentStock: 12,
-        reservedStock: 2,
-        availableStock: 10,
-        unitOfMeasure: 'Units',
-        lastUpdated: new Date().toISOString(),
-        minimumThreshold: 5,
-        maximumThreshold: 20,
-      },
-      {
-        id: 'inv-004',
-        itemId: 'item-004',
-        itemName: 'Printer Paper',
-        sku: 'PAP-A4-001',
-        shelfId: 'shelf-004',
-        shelfLocation: 'A-R1-S1-BW',
-        warehouseId: 'wh-002',
-        warehouseName: 'Branch Warehouse A',
-        currentStock: 500,
-        reservedStock: 100,
-        availableStock: 400,
-        unitOfMeasure: 'Boxes',
-        lastUpdated: new Date().toISOString(),
-        minimumThreshold: 200,
-        maximumThreshold: 1000,
-      },
-    ];
-  }
-
-  // Stock Overview
   getStockOverview(params?: {
     warehouseId?: string;
     categoryId?: string;
@@ -197,21 +124,18 @@ export class InventoryService {
     );
   }
 
-  // Stock by Shelf
   getStockByShelf(shelfId: string): Observable<ApiResponse<InventoryStockDto[]>> {
     return this.apiService.get<unknown>(`InventoryStock/by-shelf/${shelfId}`).pipe(
       map((raw) => normalizePasListResponse<InventoryStockDto>(raw)),
     );
   }
 
-  // Stock by Item
   getStockByItem(itemId: string): Observable<ApiResponse<InventoryStockDto[]>> {
     return this.apiService.get<unknown>(`InventoryStock/by-item/${itemId}`).pipe(
       map((raw) => normalizePasListResponse<InventoryStockDto>(raw)),
     );
   }
 
-  // Stock Movements
   getStockMovements(params?: {
     itemId?: string;
     shelfId?: string;
@@ -227,7 +151,6 @@ export class InventoryService {
     );
   }
 
-  // Stock Movements by Item
   getStockMovementsByItem(itemId: string, params?: {
     dateFrom?: string;
     dateTo?: string;
@@ -239,7 +162,6 @@ export class InventoryService {
     );
   }
 
-  // Stock Movements by Date
   getStockMovementsByDate(params: {
     dateFrom: string;
     dateTo: string;
@@ -252,7 +174,6 @@ export class InventoryService {
     );
   }
 
-  // Stock Adjustments
   adjustStock(data: AdjustStockRequest): Observable<ApiResponse<unknown>> {
     const payload = data.inventoryId
       ? {
@@ -297,14 +218,12 @@ export class InventoryService {
     );
   }
 
-  // Release Stock
   releaseStock(data: ReleaseStockRequest): Observable<ApiResponse<unknown>> {
     return this.apiService.post<unknown>('InventoryStock/release', data).pipe(
       map((raw) => this.normalizeEnvelope(raw)),
     );
   }
 
-  // Low Stock Items
   getLowStockItems(params?: {
     warehouseId?: string;
     categoryId?: string;
@@ -316,7 +235,6 @@ export class InventoryService {
     return this.getStockOverview(lowStockParams);
   }
 
-  // Get all shelves
   getAllShelves(params?: {
     warehouseId?: string;
     searchTerm?: string;

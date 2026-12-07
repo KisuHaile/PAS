@@ -32,10 +32,15 @@ public class SuppliersController : BaseApiController
     {
         var query = new GetSuppliersQuery
         {
-            SearchTerm = searchTerm
+            SearchTerm = searchTerm,
+            PageSize = 100
         };
 
         var result = await Mediator.Send(query);
+        if (result.Succeeded && result.Data != null)
+        {
+            return Ok(ApiResponse<IReadOnlyList<SupplierDto>>.SuccessResponse(result.Data.Items));
+        }
         return HandleResult(result);
     }
 
