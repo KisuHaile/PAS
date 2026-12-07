@@ -65,6 +65,7 @@ public class GetServiceRequestsQueryHandler : IRequestHandler<GetServiceRequests
             ItemCount = s.Details != null ? s.Details.Count(d => !d.IsDeleted) : 0,
             TotalQuantity = s.Details != null ? s.Details.Where(d => !d.IsDeleted).Sum(d => d.RequestedQty) : 0,
             IssuedQuantity = s.Details != null ? s.Details.Where(d => !d.IsDeleted).Sum(d => d.IssuedQty) : 0,
+            TotalValue = s.Details != null ? s.Details.Where(d => !d.IsDeleted).Sum(d => d.RequestedQty * (d.Item != null ? d.Item.UnitPrice : 0m)) : 0m,
             HasSIV = s.StoreIssueVoucher != null && !s.StoreIssueVoucher.IsDeleted
         });
 

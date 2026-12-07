@@ -160,6 +160,7 @@ export interface ApiServiceRequestRow {
   requestDate: string;
   status: string;
   totalItems?: number;
+  totalValue?: number;
   totalQuantity?: number;
   items?: {
     id?: string;
@@ -1118,7 +1119,7 @@ export class WorkflowService {
           ? reviewDate ?? new Date()
           : undefined,
       managerComments: reviewComments,
-      estimatedCost: 0,
+      estimatedCost: Number(sr.totalValue ?? 0),
       workflowHistory: [
         {
           id: this.generateId(),
