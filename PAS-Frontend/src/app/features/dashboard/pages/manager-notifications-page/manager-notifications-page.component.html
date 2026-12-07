@@ -25,15 +25,23 @@
     <h2>📬 ALL NOTIFICATIONS</h2>
     <div class="notifications-list">
       @for (notification of filteredNotifications; track notification.id) {
-        <div class="notification-card" [class.unread]="!notification.isRead">
+        <div
+          class="notification-card"
+          [class.unread]="!notification.isRead"
+          (click)="openNotification(notification)"
+          style="cursor: pointer"
+        >
           <div class="notification-header">
             <span class="notification-icon">{{ getNotificationIcon(notification.message) }}</span>
-            <span class="notification-title">{{ notification.message.substring(0, 50) }}...</span>
+            <span class="notification-title">{{ notification.message.substring(0, 50) }}{{ notification.message.length > 50 ? '...' : '' }}</span>
             <span class="notification-time">{{ formatDate(notification.sentDate) }}</span>
           </div>
           <p class="notification-message">{{ notification.message }}</p>
-          <div class="notification-actions">
-            <button class="btn btn-sm btn-primary" (click)="viewRequestDetails()">View Details</button>
+          <div class="notification-actions" (click)="$event.stopPropagation()">
+            <button class="btn btn-sm btn-primary" (click)="openNotification(notification, $event)">Open Section</button>
+            @if (!notification.isRead) {
+              <button class="btn btn-sm btn-secondary" (click)="markAsRead(notification.id)">Mark as Read</button>
+            }
             <button class="btn btn-sm btn-outline" (click)="dismiss(notification.id)">Dismiss</button>
           </div>
         </div>

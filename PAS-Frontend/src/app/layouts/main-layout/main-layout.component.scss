@@ -234,6 +234,14 @@
   border-bottom: 1px solid var(--surface-border);
   cursor: pointer;
   transition: all 0.3s;
+
+  &--unread {
+    background: var(--primary-color-soft);
+  }
+
+  &--read {
+    opacity: 0.76;
+  }
 }
 
 .popover-item:hover {

@@ -40,56 +40,17 @@ export class MyReturnsComponent implements OnInit {
           this.returns.set(response.data.items);
           console.log('✅ Loaded return requests:', response.data.items.length);
         } else {
-          // Show sample data if no real data
-          this.loadSampleData();
+          this.returns.set([]);
         }
         this.loading.set(false);
       },
       error: (error) => {
         console.error('❌ Failed to load return requests:', error);
-        this.error.set('Failed to load return requests. Showing sample data.');
-        this.loadSampleData();
+        this.error.set('Failed to load return requests from the server.');
+        this.returns.set([]);
         this.loading.set(false);
       }
     });
-  }
-
-  private loadSampleData(): void {
-    // Sample return requests for demonstration
-    const sampleReturns: ReturnListDto[] = [
-      {
-        id: '1',
-        returnNumber: 'RET-2024-001',
-        itemName: 'Laptop Dell XPS 13',
-        quantity: 1,
-        reason: 'Defective screen - needs warranty replacement',
-        requestDate: '2024-05-10T10:30:00Z',
-        status: 'Pending',
-        requestedBy: 'Current User'
-      },
-      {
-        id: '2',
-        returnNumber: 'RET-2024-002',
-        itemName: 'Office Chair Ergonomic',
-        quantity: 1,
-        reason: 'Wrong model ordered - need different size',
-        requestDate: '2024-05-09T14:15:00Z',
-        status: 'Approved',
-        requestedBy: 'Current User'
-      },
-      {
-        id: '3',
-        returnNumber: 'RET-2024-003',
-        itemName: 'HP Printer LaserJet',
-        quantity: 1,
-        reason: 'Damaged during shipping - original packaging damaged',
-        requestDate: '2024-05-08T09:45:00Z',
-        status: 'Processed',
-        requestedBy: 'Current User'
-      }
-    ];
-
-    this.returns.set(sampleReturns);
   }
 
   protected refresh(): void {

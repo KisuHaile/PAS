@@ -41,7 +41,6 @@ export class PendingTransfersComponent {
   private destroyRef = inject(DestroyRef);
 
   transfers = signal<Transfer[]>([]);
-  mockUsed = false;
 
   searchTerm = signal('');
   statusFilter = signal('All');
@@ -157,13 +156,11 @@ export class PendingTransfersComponent {
           ? res.data.items
           : Array.isArray(res?.data) ? res.data : [];
         this.transfers.set(items.map(dto => this.mapDtoToTransfer(dto)));
-        this.mockUsed = false;
         this.page.set(1);
         this.isLoading.set(false);
       },
       error: () => {
         this.transfers.set([]);
-        this.mockUsed = false;
         this.isLoading.set(false);
         this.loadError.set('Unable to load transfer records from server.');
       }
@@ -337,10 +334,6 @@ export class PendingTransfersComponent {
 
   hasActiveFilters(): boolean {
     return this.searchTerm() !== '' || this.statusFilter() !== 'All' || this.priorityFilter() !== 'All' || this.fromLocationFilter() !== 'All';
-  }
-
-  isMockBadge(): boolean {
-    return this.mockUsed;
   }
 
   notificationIcon(type: string): string {

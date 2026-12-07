@@ -2,11 +2,18 @@ import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angula
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ReceivingNoteService } from '../../receiving-notes/services/receiving-note.service';
+import {
+  ReceivingNoteService,
+  AssignableInspectorDto,
+  GrnInspectorAssignmentDto,
+} from '../../receiving-notes/services/receiving-note.service';
 import { InspectionsService } from '../../../../core/services/inspections.service';
 import { SignalRService } from '../../../../core/services/signalr.service';
+import { CurrentUserService } from '../../../../core/services/current-user.service';
+import { EmployeesService } from '../../../../core/services/employees.service';
 
 export interface InspectionChecklist {
   packaging: boolean;
@@ -33,6 +40,8 @@ export interface PendingInspection {
   itemsToInspect: number;
   items: InspectItem[];
   status: 'Pending' | 'In Progress';
+  assignedInspector?: string;
+  assignedRole?: string;
 }
 
 export interface InspectFormItem extends InspectItem {
@@ -49,21 +58,6 @@ export interface InspectForm {
   generalComments: string;
 }
 
-const MOCK_PENDING: PendingInspection[] = [
-  { id: '1', grnNumber: 'GRN-2024-001', supplierName: 'Acme Corporation', receivedDate: '2024-12-10T08:30:00Z', priority: 'High', itemsToInspect: 4, items: [{ itemName: 'Industrial Bearings', quantity: 50, batchNumber: 'B-4521', status: 'Pending' }, { itemName: 'Steel Rods 12mm', quantity: 200, batchNumber: 'SR-8890', status: 'Pending' }, { itemName: 'Hydraulic Seals', quantity: 30, batchNumber: 'HS-3341', status: 'Pending' }, { itemName: 'Pressure Gauges', quantity: 15, batchNumber: 'PG-7723', status: 'Pending' }], status: 'Pending' },
-  { id: '2', grnNumber: 'GRN-2024-002', supplierName: 'GlobalTech Industries', receivedDate: '2024-12-11T10:15:00Z', priority: 'Medium', itemsToInspect: 2, items: [{ itemName: 'Circuit Boards v3', quantity: 100, batchNumber: 'CB-X220', status: 'Pending' }, { itemName: 'Power Supply Units', quantity: 50, batchNumber: 'PS-4412', status: 'Pending' }], status: 'Pending' },
-  { id: '3', grnNumber: 'GRN-2024-003', supplierName: 'Prime Supplies Inc', receivedDate: '2024-12-12T14:45:00Z', priority: 'Low', itemsToInspect: 1, items: [{ itemName: 'Office Stationery Pack', quantity: 500, batchNumber: 'OS-1001', status: 'Pending' }], status: 'Pending' },
-  { id: '4', grnNumber: 'GRN-2024-004', supplierName: 'Allied Parts Co', receivedDate: '2024-12-13T06:00:00Z', priority: 'High', itemsToInspect: 5, items: [{ itemName: 'Fuel Injectors', quantity: 40, batchNumber: 'FI-9012', status: 'Pending' }, { itemName: 'Air Filters', quantity: 80, batchNumber: 'AF-5530', status: 'Pending' }, { itemName: 'Oil Pumps', quantity: 25, batchNumber: 'OP-6789', status: 'Pending' }, { itemName: 'Gasket Sets', quantity: 60, batchNumber: 'GS-2345', status: 'Pending' }, { itemName: 'Timing Belts', quantity: 35, batchNumber: 'TB-7890', status: 'Pending' }], status: 'Pending' },
-  { id: '5', grnNumber: 'GRN-2024-005', supplierName: 'Northern Distributors Ltd', receivedDate: '2024-12-14T09:20:00Z', priority: 'Medium', itemsToInspect: 3, items: [{ itemName: 'Safety Helmets', quantity: 150, batchNumber: 'SH-6650', status: 'Pending' }, { itemName: 'Protective Gloves', quantity: 300, batchNumber: 'PG-1123', status: 'Pending' }, { itemName: 'Safety Goggles', quantity: 100, batchNumber: 'SG-9987', status: 'Pending' }], status: 'Pending' },
-  { id: '6', grnNumber: 'GRN-2024-006', supplierName: 'QuickShip Logistics', receivedDate: '2024-12-15T11:00:00Z', priority: 'Low', itemsToInspect: 2, items: [{ itemName: 'Packing Materials', quantity: 1000, batchNumber: 'PM-4432', status: 'Pending' }, { itemName: 'Label Rolls', quantity: 50, batchNumber: 'LR-7765', status: 'Pending' }], status: 'Pending' },
-  { id: '7', grnNumber: 'GRN-2024-007', supplierName: 'Precision Tools Ltd', receivedDate: '2024-12-16T07:45:00Z', priority: 'High', itemsToInspect: 6, items: [{ itemName: 'Digital Calipers', quantity: 20, batchNumber: 'DC-3344', status: 'Pending' }, { itemName: 'Micrometer Sets', quantity: 15, batchNumber: 'MS-5566', status: 'Pending' }, { itemName: 'Torque Wrenches', quantity: 10, batchNumber: 'TW-7788', status: 'Pending' }, { itemName: 'Dial Gauges', quantity: 12, batchNumber: 'DG-9900', status: 'Pending' }, { itemName: 'Vernier Scales', quantity: 25, batchNumber: 'VS-2233', status: 'Pending' }, { itemName: 'Test Indicators', quantity: 8, batchNumber: 'TI-4455', status: 'Pending' }], status: 'In Progress' },
-  { id: '8', grnNumber: 'GRN-2024-008', supplierName: 'Eastern Traders Corp', receivedDate: '2024-12-17T13:30:00Z', priority: 'Medium', itemsToInspect: 3, items: [{ itemName: 'Copper Wire Spools', quantity: 40, batchNumber: 'CW-6677', status: 'Pending' }, { itemName: 'Aluminum Sheets', quantity: 60, batchNumber: 'AS-8899', status: 'Pending' }, { itemName: 'Brass Fittings', quantity: 200, batchNumber: 'BF-0011', status: 'Pending' }], status: 'Pending' },
-  { id: '9', grnNumber: 'GRN-2024-009', supplierName: 'Western Wholesale', receivedDate: '2024-12-18T15:10:00Z', priority: 'Low', itemsToInspect: 1, items: [{ itemName: 'Cleaning Chemicals', quantity: 75, batchNumber: 'CC-3322', status: 'Pending' }], status: 'Pending' },
-  { id: '10', grnNumber: 'GRN-2024-010', supplierName: 'City Materials Corp', receivedDate: '2024-12-19T08:00:00Z', priority: 'High', itemsToInspect: 4, items: [{ itemName: 'Cement Bags 50kg', quantity: 500, batchNumber: 'CB-5544', status: 'Pending' }, { itemName: 'Steel Rebars 16mm', quantity: 300, batchNumber: 'SR-6677', status: 'Pending' }, { itemName: 'Clay Bricks', quantity: 2000, batchNumber: 'BR-8890', status: 'Pending' }, { itemName: 'Construction Sand', quantity: 10000, batchNumber: 'CS-9901', status: 'Pending' }], status: 'Pending' },
-  { id: '11', grnNumber: 'GRN-2024-011', supplierName: 'BlueLine Supply Co', receivedDate: '2024-12-20T10:30:00Z', priority: 'Medium', itemsToInspect: 2, items: [{ itemName: 'LED Panel Lights', quantity: 60, batchNumber: 'LP-1122', status: 'Pending' }, { itemName: 'Electrical Cables', quantity: 500, batchNumber: 'EC-3344', status: 'Pending' }], status: 'Pending' },
-  { id: '12', grnNumber: 'GRN-2024-012', supplierName: 'Apex Industrial Parts', receivedDate: '2024-12-21T09:15:00Z', priority: 'Medium', itemsToInspect: 3, items: [{ itemName: 'Conveyor Rollers', quantity: 30, batchNumber: 'CR-5566', status: 'Pending' }, { itemName: 'Drive Chains', quantity: 20, batchNumber: 'DC-7788', status: 'Pending' }, { itemName: 'Motor Mounts', quantity: 45, batchNumber: 'MM-9900', status: 'Pending' }], status: 'Pending' },
-];
-
 @Component({
   selector: 'app-pending-inspection',
   standalone: true,
@@ -76,7 +70,11 @@ export class PendingInspectionComponent implements OnInit {
   private readonly receivingNoteService = inject(ReceivingNoteService);
   private readonly inspectionsService = inject(InspectionsService);
   private readonly signalRService = inject(SignalRService);
+  private readonly currentUserService = inject(CurrentUserService);
+  private readonly employeesService = inject(EmployeesService);
   private readonly destroyRef = inject(DestroyRef);
+
+  defaultInspectorName = signal('');
 
   searchTerm = signal('');
   priorityFilter = signal('All');
@@ -97,9 +95,24 @@ export class PendingInspectionComponent implements OnInit {
   showDeleteConfirm = signal(false);
   deleteTarget = signal<PendingInspection | null>(null);
 
-  notification = signal<{ type: 'success' | 'error'; message: string } | null>(null);
+  // Assign Inspector (Manager / StoreKeeper)
+  assignableInspectors = signal<AssignableInspectorDto[]>([]);
+  showAssignModal = signal(false);
+  assignTarget = signal<PendingInspection | null>(null);
+  assignRoleFilter = signal<'All' | 'Manager' | 'StoreKeeper'>('All');
+  selectedAssigneeUserId = signal('');
+  assignNotes = signal('');
+  assigning = signal(false);
+  canAssignInspector = computed(() => !this.router.url.startsWith('/storekeeper'));
 
-  useMockData = signal(true);
+  filteredAssignableInspectors = computed(() => {
+    const roleFilter = this.assignRoleFilter();
+    return this.assignableInspectors().filter(
+      (u) => roleFilter === 'All' || u.role.toLowerCase() === roleFilter.toLowerCase(),
+    );
+  });
+
+  notification = signal<{ type: 'success' | 'error'; message: string } | null>(null);
 
   summaryStats = computed(() => {
     const all = this.pendingInspections();
@@ -143,38 +156,86 @@ export class PendingInspectionComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.resolveDefaultInspectorName();
     this.loadData();
+    this.loadAssignableInspectors();
     this.signalRService.entityChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((evt) => {
         if (['ReceivingNote', 'Inspection', 'InventoryStock'].includes(evt.entityType)) {
           this.loadData();
         }
+        if (evt.entityType === 'User') {
+          this.loadAssignableInspectors();
+        }
       });
+  }
+
+  private resolveDefaultInspectorName(): void {
+    const user = this.currentUserService.getCurrentUserValue();
+    const initial = user?.fullName?.trim() || user?.username?.trim() || '';
+    if (initial) {
+      this.defaultInspectorName.set(initial);
+    }
+    this.employeesService.getAll({ pageNumber: 1, pageSize: 200 }).pipe(catchError(() => of(null))).subscribe((res: any) => {
+      const list = Array.isArray(res?.data?.items) ? res.data.items : (Array.isArray(res?.data) ? res.data : []);
+      const email = (user?.email || '').trim().toLowerCase();
+      const uname = (user?.username || '').trim().toLowerCase();
+      const matched = list.find((e: any) =>
+        (email && String(e.email || '').trim().toLowerCase() === email) ||
+        (uname && String(e.fullName || '').trim().toLowerCase() === uname)
+      );
+      if (matched?.fullName?.trim()) {
+        this.defaultInspectorName.set(matched.fullName.trim());
+      } else if (!this.defaultInspectorName() && user?.username) {
+        this.defaultInspectorName.set(user.username);
+      }
+    });
+  }
+
+  private loadAssignableInspectors(): void {
+    this.receivingNoteService.getAssignableInspectors().subscribe({
+      next: (res) => this.assignableInspectors.set(Array.isArray(res?.data) ? res.data : []),
+      error: () => this.assignableInspectors.set([]),
+    });
   }
 
   loadData(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.receivingNoteService.getAll({ status: 'PendingInspection', pageNumber: 1, pageSize: 200 }).subscribe({
-      next: (res) => {
-        const list = Array.isArray(res?.data) ? res.data : [];
-        const mapped: PendingInspection[] = list.map((d: any) => ({
-          id: String(d.id),
-          grnNumber: d.grnNumber || d.noteNumber || `GRN-${String(d.id).slice(0, 8)}`,
-          supplierName: d.supplierName || 'Unknown',
-          receivedDate: d.receivedDate || d.receivingDate || '',
-          priority: 'Medium' as const,
-          itemsToInspect: Number(d.itemCount ?? d.totalItems ?? d.totalQuantity ?? 0),
-          items: Array.isArray(d.items) ? d.items.map((it: any) => ({
-            itemId: it.itemId,
-            itemName: it.itemName || 'Item',
-            quantity: Number(it.receivedQuantity ?? it.quantity ?? 1),
-            batchNumber: it.sku || '',
-            status: 'Pending',
-          })) : [],
-          status: 'Pending' as const,
-        }));
+    forkJoin({
+      notesRes: this.receivingNoteService.getAll({ status: 'PendingInspection', pageNumber: 1, pageSize: 200 }),
+      assignRes: this.receivingNoteService.getAssignments().pipe(catchError(() => of({ success: true, data: [] as GrnInspectorAssignmentDto[] }))),
+    }).subscribe({
+      next: ({ notesRes, assignRes }) => {
+        const assignMap = new Map<string, GrnInspectorAssignmentDto>();
+        for (const a of (assignRes?.data ?? [])) {
+          if (a.receivingNoteId) {
+            assignMap.set(String(a.receivingNoteId).toLowerCase(), a);
+          }
+        }
+        const list = Array.isArray(notesRes?.data) ? notesRes.data : [];
+        const mapped: PendingInspection[] = list.map((d: any) => {
+          const assign = assignMap.get(String(d.id).toLowerCase());
+          return {
+            id: String(d.id),
+            grnNumber: d.grnNumber || d.noteNumber || `GRN-${String(d.id).slice(0, 8)}`,
+            supplierName: d.supplierName || 'Unknown',
+            receivedDate: d.receivedDate || d.receivingDate || '',
+            priority: 'Medium' as const,
+            itemsToInspect: Number(d.itemCount ?? d.totalItems ?? d.totalQuantity ?? 0),
+            items: Array.isArray(d.items) ? d.items.map((it: any) => ({
+              itemId: it.itemId,
+              itemName: it.itemName || 'Item',
+              quantity: Number(it.receivedQuantity ?? it.quantity ?? 1),
+              batchNumber: it.sku || '',
+              status: 'Pending',
+            })) : [],
+            status: 'Pending' as const,
+            assignedInspector: assign?.assigneeName,
+            assignedRole: assign?.assigneeRole,
+          };
+        });
         this.pendingInspections.set(mapped);
         this.totalItems.set(mapped.length);
         this.loading.set(false);
@@ -287,8 +348,9 @@ export class PendingInspectionComponent implements OnInit {
           powerOnTest: true,
         },
       }));
+      const defaultInspector = inspection.assignedInspector?.trim() || this.defaultInspectorName().trim();
       this.inspectForm.set({
-        inspectorName: '',
+        inspectorName: defaultInspector,
         inspectionDate: today,
         items: formItems,
         disposition: 'Released to stock',
@@ -431,7 +493,67 @@ export class PendingInspectionComponent implements OnInit {
   }
 
   viewGrn(id: string): void {
-    void this.router.navigate(['/admin/receiving/grn'], { queryParams: { id } });
+    if (this.router.url.startsWith('/storekeeper')) {
+      void this.router.navigate(['/storekeeper/receiving/grn'], { queryParams: { id } });
+      return;
+    }
+    const found = this.pendingInspections().find((p) => p.id === id);
+    if (found) {
+      this.startInspection(found);
+    }
+  }
+
+  openAssignModal(item: PendingInspection): void {
+    this.assignTarget.set(item);
+    this.assignRoleFilter.set('All');
+    const first = this.assignableInspectors()[0];
+    this.selectedAssigneeUserId.set(first?.userId || '');
+    this.assignNotes.set('');
+    this.showAssignModal.set(true);
+  }
+
+  closeAssignModal(): void {
+    this.showAssignModal.set(false);
+    this.assignTarget.set(null);
+  }
+
+  onAssignRoleFilterChange(role: 'All' | 'Manager' | 'StoreKeeper'): void {
+    this.assignRoleFilter.set(role);
+    const list = this.filteredAssignableInspectors();
+    if (list.length > 0 && !list.some((u) => u.userId === this.selectedAssigneeUserId())) {
+      this.selectedAssigneeUserId.set(list[0].userId);
+    }
+  }
+
+  confirmAssignInspector(): void {
+    const target = this.assignTarget();
+    const userId = this.selectedAssigneeUserId();
+    if (!target || !userId) return;
+    const user = this.assignableInspectors().find((u) => u.userId === userId);
+    this.assigning.set(true);
+    this.receivingNoteService.assignInspector(target.id, {
+      assigneeUserId: userId,
+      assigneeName: user?.fullName || user?.username || 'Inspector',
+      assigneeRole: user?.role || 'Inspector',
+      notes: this.assignNotes(),
+    }).subscribe({
+      next: (res) => {
+        this.assigning.set(false);
+        this.closeAssignModal();
+        this.signalRService.notifyLocalChange('ReceivingNote', 'updated', target.id);
+        this.notification.set({
+          type: 'success',
+          message: res.message || `Assigned ${user?.fullName || 'inspector'} to ${target.grnNumber}.`,
+        });
+        this.autoDismissNotification();
+        this.loadData();
+      },
+      error: (err: any) => {
+        this.assigning.set(false);
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to assign inspector.' });
+        this.autoDismissNotification();
+      },
+    });
   }
 
   confirmReturnToSupplier(inspection: PendingInspection): void {

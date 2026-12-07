@@ -67,6 +67,9 @@ export class PropertyListComponent implements OnInit {
   private readonly qrCodeService = inject(QrCodeService);
   private readonly destroyRef = inject(DestroyRef);
 
+  readonly isStorekeeperRoute = computed(() => this.router.url.startsWith('/storekeeper'));
+  readonly canCreateProperty = computed(() => this.isStorekeeperRoute());
+
   showQrScanner = signal(false);
   qrModalInfo = signal<{ title: string; subtitle: string; payload: string; dataUrl: string; decoded: DecodedQrPayload } | null>(null);
   detailQrDataUrl = signal<string | null>(null);
@@ -330,12 +333,17 @@ export class PropertyListComponent implements OnInit {
     return icons[status] || 'bi bi-question-circle';
   }
 
+  private getRolePrefix(): string {
+    return this.router.url.startsWith('/storekeeper') ? '/storekeeper' : '/admin';
+  }
+
   addNewProperty(): void {
-    this.router.navigate(['/admin/properties/add']);
+    if (!this.canCreateProperty()) return;
+    this.router.navigate([`${this.getRolePrefix()}/properties/add`]);
   }
 
   navigateToEdit(property: Property): void {
-    this.router.navigate(['/admin/properties/edit', property.id]);
+    this.router.navigate([`${this.getRolePrefix()}/properties/edit`, property.id]);
   }
 
   exportProperties(): void {

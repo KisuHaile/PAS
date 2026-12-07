@@ -14,6 +14,33 @@ public class GetCategoryHierarchyHandler : IRequestHandler<GetCategoryHierarchyQ
 
     public async Task<Result<List<CategoryHierarchyDto>>> Handle(GetCategoryHierarchyQuery request, CancellationToken cancellationToken)
     {
+        var propCats = await _context.PropertyCategories
+            .Where(pc => !pc.IsDeleted)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        if (propCats.Count > 0)
+        {
+            var existingNames = await _context.Categories
+                .Where(c => !c.IsDeleted)
+                .Select(c => c.Name)
+                .ToListAsync(cancellationToken);
+            var existingSet = new HashSet<string>(existingNames, StringComparer.OrdinalIgnoreCase);
+            var addedAny = false;
+            foreach (var pc in propCats)
+            {
+                if (!string.IsNullOrWhiteSpace(pc.Name) && !existingSet.Contains(pc.Name))
+                {
+                    _context.Categories.Add(new Category(pc.Name, pc.Description ?? string.Empty, null));
+                    existingSet.Add(pc.Name);
+                    addedAny = true;
+                }
+            }
+            if (addedAny)
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+        }
+
         var categories = await _context.Categories
             .Where(c => !c.IsDeleted)
             .Include(c => c.SubCategories)

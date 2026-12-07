@@ -11,10 +11,17 @@ import {
   Validators,
 } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { SupplierService } from '../../services/supplier.service';
+import { SuppliersService } from '../../../../../core/services/suppliers.service';
+import { CategoriesService } from '../../../../../core/services/categories.service';
+import { PropertyTypesService } from '../../../../../core/services/property-types.service';
+import { PropertyCategoriesService } from '../../../../../core/services/property-categories.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
 import { SupplierModel, CreateSupplierRequest, UpdateSupplierRequest } from '../../models/supplier.model';
 import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../../core/utils/phone-number.util';
+import { LocationMapPickerComponent, MapPickedLocation } from '../../../../../shared/components/location-map-picker/location-map-picker.component';
 
 /** TIN must be unique; empty or short values must never be sent — backend treats '' as duplicate. */
 function tinOptionalMin3(control: AbstractControl): ValidationErrors | null {
@@ -46,7 +53,7 @@ function coerceBool(v: unknown): boolean {
 @Component({
   selector: 'app-supplier-form',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, LocationMapPickerComponent],
   templateUrl: './supplier-form.component.html',
   styleUrls: ['./supplier-form.component.scss']
 })
@@ -55,10 +62,26 @@ export class SupplierFormComponent implements OnInit {
   isEditMode = false;
   supplierId: string | null = null;
   isLoading = false;
+  showMapPicker = false;
+  mapLat = '';
+  mapLng = '';
+  propertyTypesList: { id: string; name: string }[] = [];
+  categoriesList: { id: string; name: string; label: string }[] = [];
+  private pendingSupplyMapping: {
+    propertyTypeId?: string;
+    propertyCategoryId?: string;
+    categoryId?: string;
+    propertyCategoryName?: string;
+    categoryName?: string;
+  } | null = null;
 
   constructor(
     private fb: FormBuilder,
     private supplierService: SupplierService,
+    private suppliersApi: SuppliersService,
+    private categoriesService: CategoriesService,
+    private propertyTypesService: PropertyTypesService,
+    private propertyCategoriesService: PropertyCategoriesService,
     private signalRService: SignalRService,
     private router: Router,
     private route: ActivatedRoute
@@ -66,7 +89,52 @@ export class SupplierFormComponent implements OnInit {
 
   ngOnInit(): void {
     this.initializeForm();
+    this.loadClassifications();
     this.checkEditMode();
+  }
+
+  private loadClassifications(): void {
+    forkJoin({
+      typesRes: this.propertyTypesService.getAll().pipe(catchError(() => of({ data: [] }))),
+      propCatsRes: this.propertyCategoriesService.getAll().pipe(catchError(() => of({ data: [] }))),
+      catsRes: this.categoriesService.getAllIncludingSubcategories().pipe(catchError(() => of({ data: [] }))),
+    }).subscribe({
+      next: ({ typesRes, propCatsRes, catsRes }: any) => {
+        const typeRows = Array.isArray(typesRes?.data) ? typesRes.data : (typesRes?.data?.items ?? []);
+        this.propertyTypesList = (typeRows || []).map((t: any) => ({
+          id: String(t.id),
+          name: String(t.name || t.typeName || ''),
+        }));
+
+        const propCats = Array.isArray(propCatsRes?.data) ? propCatsRes.data : (propCatsRes?.data?.items ?? []);
+        const cats = Array.isArray(catsRes?.data) ? catsRes.data : (catsRes?.data?.items ?? []);
+        const merged = new Map<string, { id: string; name: string; label: string }>();
+        const seenNames = new Set<string>();
+        for (const c of cats || []) {
+          const id = String(c.id);
+          const name = String(c.name || c.categoryName || '').trim();
+          if (!name) continue;
+          const label = c.parentCategoryName ? `${c.parentCategoryName} > ${name}` : name;
+          const key = label.toLowerCase();
+          if (!seenNames.has(key)) {
+            seenNames.add(key);
+            merged.set(id.toLowerCase(), { id, name, label });
+          }
+        }
+        for (const pc of propCats || []) {
+          const id = String(pc.id);
+          const name = String(pc.name || '').trim();
+          if (!name) continue;
+          const key = name.toLowerCase();
+          if (!seenNames.has(key) && !merged.has(id.toLowerCase())) {
+            seenNames.add(key);
+            merged.set(id.toLowerCase(), { id, name, label: name });
+          }
+        }
+        this.categoriesList = Array.from(merged.values()).sort((a, b) => a.label.localeCompare(b.label));
+        this.applyPendingSupplyMapping();
+      },
+    });
   }
 
   private initializeForm(): void {
@@ -77,15 +145,49 @@ export class SupplierFormComponent implements OnInit {
       phone: [DEFAULT_COUNTRY_CODE],
       address: [''],
       tin: ['', [tinOptionalMin3]],
+      propertyTypeId: ['', [Validators.required]],
+      supplyCategoryId: [''],
       isActive: [true]
     });
   }
 
   private checkEditMode(): void {
-    this.supplierId = this.route.snapshot.paramMap.get('id');
-    if (this.supplierId) {
-      this.isEditMode = true;
-      this.loadSupplier(this.supplierId);
+    this.route.paramMap.subscribe((params) => {
+      this.supplierId = params.get('id');
+      if (this.supplierId) {
+        this.isEditMode = true;
+        this.loadSupplier(this.supplierId);
+      } else {
+        this.isEditMode = false;
+      }
+    });
+  }
+
+  private applyPendingSupplyMapping(): void {
+    const m = this.pendingSupplyMapping;
+    if (!m) return;
+    const patch: any = {};
+    if (m.propertyTypeId) {
+      patch.propertyTypeId = String(m.propertyTypeId);
+    }
+    const rawCatId = m.propertyCategoryId || m.categoryId || '';
+    const rawCatName = (m.propertyCategoryName || m.categoryName || '').trim().toLowerCase();
+    if (rawCatId) {
+      const byId = this.categoriesList.find((c) => c.id.toLowerCase() === String(rawCatId).toLowerCase());
+      if (byId) {
+        patch.supplyCategoryId = byId.id;
+      } else if (rawCatName) {
+        const byName = this.categoriesList.find((c) => c.name.toLowerCase() === rawCatName || c.label.toLowerCase() === rawCatName);
+        patch.supplyCategoryId = byName ? byName.id : String(rawCatId);
+      } else {
+        patch.supplyCategoryId = String(rawCatId);
+      }
+    } else if (rawCatName) {
+      const byName = this.categoriesList.find((c) => c.name.toLowerCase() === rawCatName || c.label.toLowerCase() === rawCatName);
+      if (byName) patch.supplyCategoryId = byName.id;
+    }
+    if (Object.keys(patch).length > 0) {
+      this.supplierForm.patchValue(patch);
     }
   }
 
@@ -94,8 +196,33 @@ export class SupplierFormComponent implements OnInit {
     this.supplierService.getById(id).subscribe({
       next: (response) => {
         if (response.success !== false && response.data && Object.keys(response.data).length) {
-          this.supplierForm.patchValue(response.data);
+          const s: any = response.data;
+          this.supplierForm.patchValue({
+            name: s.name || s.supplierName || '',
+            contactPerson: s.contactPerson || '',
+            email: s.email || '',
+            phone: s.phone || s.phoneNumber ? ensureCountryCode(s.phone || s.phoneNumber) : DEFAULT_COUNTRY_CODE,
+            address: s.address || '',
+            tin: s.tin || s.tinNumber || '',
+            isActive: coerceBool(s.isActive),
+          });
         }
+        this.suppliersApi.getSupplyCategories().subscribe({
+          next: (catRes) => {
+            const match = (catRes?.data ?? []).find((m) => String(m.supplierId).toLowerCase() === id.toLowerCase());
+            if (match) {
+              this.pendingSupplyMapping = {
+                propertyTypeId: match.propertyTypeId ? String(match.propertyTypeId) : '',
+                propertyCategoryId: match.propertyCategoryId ? String(match.propertyCategoryId) : '',
+                categoryId: match.categoryId ? String(match.categoryId) : '',
+                propertyCategoryName: match.propertyCategoryName || '',
+                categoryName: match.categoryName || '',
+              };
+              this.applyPendingSupplyMapping();
+            }
+          },
+          error: () => {},
+        });
         this.isLoading = false;
       },
       error: (error) => {
@@ -103,6 +230,16 @@ export class SupplierFormComponent implements OnInit {
         this.isLoading = false;
       }
     });
+  }
+
+  onMapLocationPicked(picked: MapPickedLocation): void {
+    this.mapLat = picked.latitude;
+    this.mapLng = picked.longitude;
+    const label = picked.displayName || picked.addressLine1 || picked.city;
+    const addressValue = label
+      ? `${label} (${picked.latitude}, ${picked.longitude})`
+      : `${picked.latitude}, ${picked.longitude}`;
+    this.supplierForm.patchValue({ address: addressValue });
   }
 
   onSubmit(): void {
@@ -147,14 +284,35 @@ export class SupplierFormComponent implements OnInit {
     
     this.supplierService.create(request).subscribe({
       next: (response) => {
-        this.isLoading = false;
-        console.log('Create supplier response:', JSON.stringify(response, null, 2));
-        if (response.success !== false) {
-          this.signalRService.notifyLocalChange('Supplier', 'created', String(response.data ?? ''));
-          alert('Supplier created successfully!');
-          this.router.navigate(['/admin/receiving/suppliers']);
+        const createdId = String(response.data ?? '');
+        const typeId = formValue.propertyTypeId || null;
+        const typeObj = this.propertyTypesList.find((t) => t.id === typeId);
+        const catId = formValue.supplyCategoryId || null;
+        const cat = this.categoriesList.find((c) => c.id === catId);
+        const finishCreate = () => {
+          this.isLoading = false;
+          if (response.success !== false) {
+            this.signalRService.notifyLocalChange('Supplier', 'created', createdId);
+            alert('Supplier created successfully!');
+            this.router.navigate(['/admin/receiving/suppliers']);
+          } else {
+            alert('Error creating supplier: ' + (response.message || 'Unknown error'));
+          }
+        };
+        if (response.success !== false && createdId && (typeId || catId)) {
+          this.suppliersApi.setSupplyCategory(createdId, {
+            propertyTypeId: typeId,
+            propertyTypeName: typeObj?.name || '',
+            propertyCategoryId: catId,
+            propertyCategoryName: cat?.name || '',
+            categoryId: catId,
+            categoryName: cat?.name || '',
+          }).subscribe({
+            next: finishCreate,
+            error: finishCreate,
+          });
         } else {
-          alert('Error creating supplier: ' + (response.message || 'Unknown error'));
+          finishCreate();
         }
       },
       error: (error) => {
@@ -226,14 +384,34 @@ export class SupplierFormComponent implements OnInit {
     
     this.supplierService.update(this.supplierId!, request).subscribe({
       next: (response) => {
-        this.isLoading = false;
-        console.log('Update supplier response:', JSON.stringify(response, null, 2));
-        if (response.success !== false) {
-          this.signalRService?.notifyLocalChange('Supplier', 'updated', this.supplierId || '');
-          alert('Supplier updated successfully!');
-          this.router.navigate(['/admin/receiving/suppliers']);
+        const typeId = formValue.propertyTypeId || null;
+        const typeObj = this.propertyTypesList.find((t) => t.id === typeId);
+        const catId = formValue.supplyCategoryId || null;
+        const cat = this.categoriesList.find((c) => c.id === catId);
+        const finishUpdate = () => {
+          this.isLoading = false;
+          if (response.success !== false) {
+            this.signalRService?.notifyLocalChange('Supplier', 'updated', this.supplierId || '');
+            alert('Supplier updated successfully!');
+            this.router.navigate(['/admin/receiving/suppliers']);
+          } else {
+            alert('Error updating supplier: ' + response.message);
+          }
+        };
+        if (response.success !== false && this.supplierId) {
+          this.suppliersApi.setSupplyCategory(this.supplierId, {
+            propertyTypeId: typeId,
+            propertyTypeName: typeObj?.name || '',
+            propertyCategoryId: catId,
+            propertyCategoryName: cat?.name || '',
+            categoryId: catId,
+            categoryName: cat?.name || '',
+          }).subscribe({
+            next: finishUpdate,
+            error: finishUpdate,
+          });
         } else {
-          alert('Error updating supplier: ' + response.message);
+          finishUpdate();
         }
       },
       error: (error) => {

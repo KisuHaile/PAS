@@ -262,10 +262,14 @@ export class ItemMaster {
 
   protected editItem(item: ItemMasterListDto): void {
     this.editingItem.set(item);
+    const matchedCatId =
+      String(item['categoryId'] ?? '').trim() ||
+      this.categories().find((c) => c.name?.toLowerCase() === (item.categoryName || '').toLowerCase())?.id ||
+      '';
     this.editForm.patchValue({
       sku: item.sku,
       itemName: item.itemName,
-      categoryId: String(item['categoryId'] ?? ''),
+      categoryId: String(matchedCatId),
       unitOfMeasure: item.unitOfMeasure,
       requiresInspection: item.requiresInspection ?? false,
       minStockLevel: item.minStockLevel ?? item['minimumThreshold'] ?? 0,

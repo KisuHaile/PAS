@@ -1,11 +1,14 @@
-﻿import { Component, DestroyRef, PLATFORM_ID, signal, computed, inject, effect } from '@angular/core';
+import { Component, DestroyRef, PLATFORM_ID, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LocationsService, LocationDto } from '../../../../../core/services/locations.service';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
+import { LocationsService, LocationDto, LocationDetailMetadataDto } from '../../../../../core/services/locations.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
 import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../../core/utils/phone-number.util';
+import { LocationMapPickerComponent, MapPickedLocation } from '../../../../../shared/components/location-map-picker/location-map-picker.component';
 
 interface Location {
   id: string;
@@ -40,7 +43,7 @@ type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
 @Component({
   selector: 'app-location-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LocationMapPickerComponent],
   templateUrl: './location-list.component.html',
   styleUrls: ['./location-list.component.scss']
 })
@@ -67,7 +70,6 @@ export class LocationListComponent {
 
   locationTypes = ['All Types', 'Building', 'Floor', 'Department', 'Room', 'Warehouse', 'Aisle', 'Shelf'];
   parentOptions = ['All'];
-  mockUsed = false;
 
   modalForm = {
     name: '',
@@ -200,67 +202,51 @@ export class LocationListComponent {
     }
   }
 
-  private createMockLocations(): Location[] {
-    const types = ['Building', 'Floor', 'Department', 'Room', 'Warehouse', 'Aisle', 'Shelf'];
-    const active = (): 'Active' | 'Inactive' => Math.random() > 0.15 ? 'Active' : 'Inactive';
-    const ts = '2025-05-15T10:00:00.000Z';
-
-    return [
-      { id: 'loc-001', name: 'HQ Bole', type: 'Building', parentId: null, propertiesCount: 45, status: active(), description: 'Headquarters building in Bole district', contactPerson: 'Amanuel Tadesse', phone: '+251 911 100 001', email: 'amanuel@afrocom.com', addressLine1: 'Bole Road, near Bole International Airport', addressLine2: 'P.O. Box 1234', city: 'Addis Ababa', zipCode: '1000', latitude: '8.9806', longitude: '38.7578', maxCapacity: 500, allowStorage: true, generateQR: true, createdAt: ts },
-      { id: 'loc-002', name: 'Adama Regional Office', type: 'Building', parentId: null, propertiesCount: 28, status: active(), description: 'Regional office for Oromia region', contactPerson: 'Tola Bekele', phone: '+251 911 100 002', email: 'tola@afrocom.com', addressLine1: 'Adama City Center', addressLine2: '', city: 'Adama', zipCode: '1250', latitude: '8.5400', longitude: '39.2700', maxCapacity: 200, allowStorage: true, generateQR: true, createdAt: ts },
-      { id: 'loc-003', name: 'Bahir Dar Campus', type: 'Building', parentId: null, propertiesCount: 32, status: active(), description: 'Training and development campus', contactPerson: 'Hanna Wondimu', phone: '+251 911 100 003', email: 'hanna@afrocom.com', addressLine1: 'Bahir Dar, near Lake Tana', addressLine2: '', city: 'Bahir Dar', zipCode: '6000', latitude: '11.5850', longitude: '37.3900', maxCapacity: 350, allowStorage: false, generateQR: true, createdAt: ts },
-      { id: 'loc-004', name: 'Dire Dawa Branch', type: 'Building', parentId: null, propertiesCount: 18, status: active(), description: 'Branch office serving eastern Ethiopia', contactPerson: 'Fikru Alemayehu', phone: '+251 911 100 004', email: 'fikru@afrocom.com', addressLine1: 'Dire Dawa Industrial Zone', addressLine2: '', city: 'Dire Dawa', zipCode: '3000', latitude: '9.6000', longitude: '41.8500', maxCapacity: 150, allowStorage: true, generateQR: false, createdAt: ts },
-      { id: 'loc-005', name: 'HQ Ground Floor', type: 'Floor', parentId: 'loc-001', propertiesCount: 12, status: active(), description: 'Ground floor - reception and common areas', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 80, allowStorage: false, generateQR: false, createdAt: ts },
-      { id: 'loc-006', name: 'HQ 1st Floor', type: 'Floor', parentId: 'loc-001', propertiesCount: 15, status: active(), description: 'First floor - executive offices', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 60, allowStorage: false, generateQR: false, createdAt: ts },
-      { id: 'loc-007', name: 'HQ 2nd Floor', type: 'Floor', parentId: 'loc-001', propertiesCount: 18, status: active(), description: 'Second floor - IT and operations', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 70, allowStorage: false, generateQR: false, createdAt: ts },
-      { id: 'loc-008', name: 'Finance Department', type: 'Department', parentId: 'loc-006', propertiesCount: 8, status: active(), description: 'Finance and accounting department', contactPerson: 'Meron Solomon', phone: '+251 911 200 001', email: 'meron@afrocom.com', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 30, allowStorage: false, generateQR: false, createdAt: ts },
-      { id: 'loc-009', name: 'Human Resources', type: 'Department', parentId: 'loc-006', propertiesCount: 6, status: active(), description: 'HR department', contactPerson: 'Sara Tekle', phone: '+251 911 200 002', email: 'sara@afrocom.com', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 25, allowStorage: false, generateQR: false, createdAt: ts },
-      { id: 'loc-010', name: 'IT Department', type: 'Department', parentId: 'loc-007', propertiesCount: 12, status: active(), description: 'Information Technology department', contactPerson: 'Biruk Assefa', phone: '+251 911 200 003', email: 'biruk@afrocom.com', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 35, allowStorage: true, generateQR: true, createdAt: ts },
-      { id: 'loc-011', name: 'Server Room', type: 'Room', parentId: 'loc-010', propertiesCount: 8, status: active(), description: 'Main server and network equipment room', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 15, allowStorage: true, generateQR: true, createdAt: ts },
-      { id: 'loc-012', name: 'Conference Room A', type: 'Room', parentId: 'loc-005', propertiesCount: 3, status: active(), description: 'Large conference room with AV equipment', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 20, allowStorage: false, generateQR: false, createdAt: ts },
-      { id: 'loc-013', name: 'MD Office', type: 'Room', parentId: 'loc-006', propertiesCount: 5, status: active(), description: 'Managing Director office suite', contactPerson: 'Dr. Tadesse Haile', phone: '+251 911 300 001', email: 'tadesse@afrocom.com', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 5, allowStorage: false, generateQR: true, createdAt: ts },
-      { id: 'loc-014', name: 'Operations Department', type: 'Department', parentId: 'loc-007', propertiesCount: 10, status: active(), description: 'Operations and logistics', contactPerson: 'Kebede Assefa', phone: '+251 911 200 004', email: 'kebede@afrocom.com', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 30, allowStorage: true, generateQR: false, createdAt: ts },
-      { id: 'loc-015', name: 'Central Warehouse', type: 'Warehouse', parentId: null, propertiesCount: 120, status: active(), description: 'Main warehouse for inventory storage', contactPerson: 'Mohammed Seid', phone: '+251 911 400 001', email: 'mohammed@afrocom.com', addressLine1: 'Industrial Area, near Bole', addressLine2: '', city: 'Addis Ababa', zipCode: '1000', latitude: '8.9500', longitude: '38.7800', maxCapacity: 2000, allowStorage: true, generateQR: true, createdAt: ts },
-      { id: 'loc-016', name: 'Aisle A', type: 'Aisle', parentId: 'loc-015', propertiesCount: 40, status: active(), description: 'Aisle A - electronics and IT equipment', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 500, allowStorage: true, generateQR: false, createdAt: ts },
-      { id: 'loc-017', name: 'Aisle B', type: 'Aisle', parentId: 'loc-015', propertiesCount: 35, status: active(), description: 'Aisle B - office furniture and supplies', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 450, allowStorage: true, generateQR: false, createdAt: ts },
-      { id: 'loc-018', name: 'Shelf A-01', type: 'Shelf', parentId: 'loc-016', propertiesCount: 8, status: active(), description: 'Top shelf for small electronics', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 50, allowStorage: true, generateQR: true, createdAt: ts },
-      { id: 'loc-019', name: 'Shelf A-02', type: 'Shelf', parentId: 'loc-016', propertiesCount: 6, status: active(), description: 'Mid shelf for networking equipment', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 40, allowStorage: true, generateQR: true, createdAt: ts },
-      { id: 'loc-020', name: 'Shelf B-01', type: 'Shelf', parentId: 'loc-017', propertiesCount: 10, status: active(), description: 'Shelf for office supplies', contactPerson: '', phone: '', email: '', addressLine1: '', addressLine2: '', city: '', zipCode: '', latitude: '', longitude: '', maxCapacity: 60, allowStorage: true, generateQR: false, createdAt: ts },
-    ];
-  }
-
   loadLocations(): void {
     this.isLoading.set(true);
     this.loadError.set(null);
-    this.locationsApi.getAll().subscribe({
-      next: (response) => {
-        if (response.success && Array.isArray(response.data)) {
-          const locations: Location[] = (response.data as LocationDto[]).map((loc, i) => ({
-            id: String(loc.id),
-            name: loc.name || 'Location ' + (i + 1),
-            type: loc.locationType?.trim() || this.inferLocationType(loc.name || ''),
-            parentId: null,
-            propertiesCount: Number(loc.propertiesCount ?? 0),
-            status: loc.isActive === false ? 'Inactive' : 'Active',
-            description: '',
-            contactPerson: '',
-            phone: '',
-            email: '',
-            addressLine1: '',
-            addressLine2: '',
-            city: '',
-            zipCode: '',
-            latitude: '',
-            longitude: '',
-            maxCapacity: 0,
-            allowStorage: true,
-            generateQR: false,
-            createdAt: new Date().toISOString(),
-          }));
+    forkJoin({
+      locsRes: this.locationsApi.getAll(),
+      detailsRes: this.locationsApi.getAllDetails().pipe(catchError(() => of({ success: true, data: [] as LocationDetailMetadataDto[] }))),
+    }).subscribe({
+      next: ({ locsRes, detailsRes }) => {
+        const detailsMap = new Map<string, LocationDetailMetadataDto>();
+        for (const d of (detailsRes?.data ?? [])) {
+          if (d.locationId) {
+            detailsMap.set(String(d.locationId).toLowerCase(), d);
+          }
+        }
+
+        if (locsRes.success && Array.isArray(locsRes.data)) {
+          const locations: Location[] = (locsRes.data as LocationDto[]).map((loc, i) => {
+            const det = detailsMap.get(String(loc.id).toLowerCase());
+            return {
+              id: String(loc.id),
+              name: loc.name || 'Location ' + (i + 1),
+              type: loc.locationType?.trim() || this.inferLocationType(loc.name || ''),
+              parentId: det?.parentId ?? null,
+              propertiesCount: Number(loc.propertiesCount ?? 0),
+              status: loc.isActive === false ? 'Inactive' : 'Active',
+              description: det?.description || '',
+              contactPerson: det?.contactPerson || '',
+              phone: det?.phone || '',
+              email: det?.email || '',
+              addressLine1: det?.addressLine1 || '',
+              addressLine2: det?.addressLine2 || '',
+              city: det?.city || '',
+              zipCode: det?.zipCode || '',
+              latitude: det?.latitude || '',
+              longitude: det?.longitude || '',
+              maxCapacity: Number(det?.maxCapacity ?? 0),
+              allowStorage: det?.allowStorage ?? true,
+              generateQR: det?.generateQR ?? false,
+              createdAt: new Date().toISOString(),
+            };
+          });
           this.locations.set(locations);
           this.page.set(1);
         } else {
-          this.loadError.set(response.success === false && response.message ? response.message : null);
+          this.loadError.set(locsRes.success === false && locsRes.message ? locsRes.message : null);
         }
         this.isLoading.set(false);
       },
@@ -278,18 +264,6 @@ export class LocationListComponent {
         this.isLoading.set(false);
       },
     });
-  }
-
-  private useMockFallback(): void {
-    if (this.mockUsed) return;
-    this.mockUsed = true;
-    const existing = this.locations();
-    const mock = this.createMockLocations();
-    if (existing.length < 3) {
-      this.locations.set(mock);
-      this.page.set(1);
-      this.notification.set({ type: 'info', message: 'Showing sample location data. Connect to the API for live data.' });
-    }
   }
 
   private inferLocationType(name: string): string {
@@ -461,11 +435,45 @@ export class LocationListComponent {
     return Object.keys(errors).length === 0;
   }
 
+  onMapLocationPicked(picked: MapPickedLocation): void {
+    this.modalForm.latitude = picked.latitude;
+    this.modalForm.longitude = picked.longitude;
+    if (picked.addressLine1 && !this.modalForm.addressLine1.trim()) {
+      this.modalForm.addressLine1 = picked.addressLine1;
+    } else if (picked.addressLine1 && picked.displayName) {
+      this.modalForm.addressLine1 = picked.addressLine1;
+    }
+    if (picked.city) {
+      this.modalForm.city = picked.city;
+    }
+    if (picked.zipCode) {
+      this.modalForm.zipCode = picked.zipCode;
+    }
+  }
+
   saveLocation(): void {
     if (!this.validateForm()) return;
     const data = this.modalForm;
     data.phone = normalizePhoneForSubmit(data.phone);
     const editing = this.selectedLocation();
+
+    const buildDetailsPayload = (locId: string): LocationDetailMetadataDto => ({
+      locationId: locId,
+      parentId: data.parentId,
+      description: data.description || '',
+      contactPerson: data.contactPerson || '',
+      phone: data.phone || '',
+      email: data.email || '',
+      addressLine1: data.addressLine1 || '',
+      addressLine2: data.addressLine2 || '',
+      city: data.city || '',
+      zipCode: data.zipCode || '',
+      latitude: data.latitude || '',
+      longitude: data.longitude || '',
+      maxCapacity: Number(data.maxCapacity || 0),
+      allowStorage: data.allowStorage,
+      generateQR: data.generateQR,
+    });
 
     if (editing) {
       this.locationsApi.update({
@@ -476,10 +484,20 @@ export class LocationListComponent {
       }).subscribe({
         next: (res) => {
           if (res.success) {
-            this.signalRService.notifyLocalChange('Location', 'updated', editing.id);
-            this.loadLocations?.();
-            this.notification.set({ type: 'success', message: `Location "${data.name}" updated successfully.` });
-            this.closeModal();
+            this.locationsApi.saveDetails(editing.id, buildDetailsPayload(editing.id)).subscribe({
+              next: () => {
+                this.signalRService.notifyLocalChange('Location', 'updated', editing.id);
+                this.loadLocations?.();
+                this.notification.set({ type: 'success', message: `Location "${data.name}" updated successfully.` });
+                this.closeModal();
+              },
+              error: () => {
+                this.signalRService.notifyLocalChange('Location', 'updated', editing.id);
+                this.loadLocations?.();
+                this.notification.set({ type: 'success', message: `Location "${data.name}" updated successfully.` });
+                this.closeModal();
+              },
+            });
           } else {
             this.notification.set({ type: 'error', message: res.message || 'Failed to update location.' });
           }
@@ -494,10 +512,21 @@ export class LocationListComponent {
       }).subscribe({
         next: (res) => {
           if (res.success) {
-            this.signalRService.notifyLocalChange('Location', 'created', String(res.data || ''));
-            this.loadLocations?.();
-            this.notification.set({ type: 'success', message: `Location "${data.name}" created successfully.` });
-            this.closeModal();
+            const newId = String(res.data || '');
+            const finalizeCreate = () => {
+              this.signalRService.notifyLocalChange('Location', 'created', newId);
+              this.loadLocations?.();
+              this.notification.set({ type: 'success', message: `Location "${data.name}" created successfully.` });
+              this.closeModal();
+            };
+            if (newId) {
+              this.locationsApi.saveDetails(newId, buildDetailsPayload(newId)).subscribe({
+                next: finalizeCreate,
+                error: finalizeCreate,
+              });
+            } else {
+              finalizeCreate();
+            }
           } else {
             this.notification.set({ type: 'error', message: res.message || 'Failed to create location.' });
           }
@@ -661,10 +690,6 @@ export class LocationListComponent {
 
   isEditing(): boolean {
     return this.selectedLocation() !== null;
-  }
-
-  isMockBadge(): boolean {
-    return this.mockUsed;
   }
 
   fieldError(field: string): string {

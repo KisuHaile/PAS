@@ -6,19 +6,80 @@ using Application.Features.PropertyManagement.Locations.Queries.GetLocationById;
 using Application.Features.PropertyManagement.Locations.Queries.GetLocations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using PAS.API.Configurations;
 using PAS.API.Models.Responses;
 using Swashbuckle.AspNetCore.Annotations;
+using System.Text.Json;
 
 namespace PAS.API.Controllers;
 
 [Authorize]
 public class LocationsController : BaseApiController
 {
-    private readonly ILogger<LocationsController> _logger;
+    private static readonly SemaphoreSlim DetailsLock = new(1, 1);
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true
+    };
 
-    public LocationsController(ILogger<LocationsController> logger)
+    private readonly ILogger<LocationsController> _logger;
+    private readonly FileStorageSettings _fileStorage;
+
+    public LocationsController(
+        ILogger<LocationsController> logger,
+        IOptions<FileStorageSettings> fileStorageOptions)
     {
         _logger = logger;
+        _fileStorage = fileStorageOptions.Value;
+    }
+
+    public class LocationDetailMetadata
+    {
+        public Guid LocationId { get; set; }
+        public string? ParentId { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public string ContactPerson { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string AddressLine1 { get; set; } = string.Empty;
+        public string AddressLine2 { get; set; } = string.Empty;
+        public string City { get; set; } = string.Empty;
+        public string ZipCode { get; set; } = string.Empty;
+        public string Latitude { get; set; } = string.Empty;
+        public string Longitude { get; set; } = string.Empty;
+        public int MaxCapacity { get; set; }
+        public bool AllowStorage { get; set; } = true;
+        public bool GenerateQR { get; set; } = true;
+    }
+
+    private string GetDetailsPath()
+    {
+        var baseDir = !string.IsNullOrWhiteSpace(_fileStorage.LocalPath)
+            ? Path.GetFullPath(_fileStorage.LocalPath)
+            : Path.Combine(AppContext.BaseDirectory, "App_Data");
+        Directory.CreateDirectory(baseDir);
+        return Path.Combine(baseDir, "location-details.json");
+    }
+
+    private async Task<List<LocationDetailMetadata>> ReadDetailsAsync(CancellationToken ct)
+    {
+        var path = GetDetailsPath();
+        if (!System.IO.File.Exists(path))
+            return new List<LocationDetailMetadata>();
+        var json = await System.IO.File.ReadAllTextAsync(path, ct);
+        if (string.IsNullOrWhiteSpace(json))
+            return new List<LocationDetailMetadata>();
+        return JsonSerializer.Deserialize<List<LocationDetailMetadata>>(json, JsonOpts)
+               ?? new List<LocationDetailMetadata>();
+    }
+
+    private async Task WriteDetailsAsync(List<LocationDetailMetadata> items, CancellationToken ct)
+    {
+        var path = GetDetailsPath();
+        var json = JsonSerializer.Serialize(items, JsonOpts);
+        await System.IO.File.WriteAllTextAsync(path, json, ct);
     }
 
     /// <summary>
@@ -103,5 +164,45 @@ public class LocationsController : BaseApiController
         var command = new DeleteLocationCommand(id);
         var result = await Mediator.Send(command);
         return HandleResult(result);
+    }
+
+    [HttpGet("details")]
+    [SwaggerOperation(Summary = "Get extended location details (map coordinates, address, contact)")]
+    public async Task<ActionResult<ApiResponse<List<LocationDetailMetadata>>>> GetAllDetails(CancellationToken ct = default)
+    {
+        await DetailsLock.WaitAsync(ct);
+        try
+        {
+            var items = await ReadDetailsAsync(ct);
+            return Ok(ApiResponse<List<LocationDetailMetadata>>.SuccessResponse(items));
+        }
+        finally
+        {
+            DetailsLock.Release();
+        }
+    }
+
+    [HttpPut("{id:guid}/details")]
+    [SwaggerOperation(Summary = "Save extended location details (map coordinates, address, contact)")]
+    public async Task<ActionResult<ApiResponse<LocationDetailMetadata>>> SaveDetails(
+        Guid id,
+        [FromBody] LocationDetailMetadata payload,
+        CancellationToken ct = default)
+    {
+        payload.LocationId = id;
+        await DetailsLock.WaitAsync(ct);
+        try
+        {
+            var items = await ReadDetailsAsync(ct);
+            items.RemoveAll(x => x.LocationId == id);
+            items.Add(payload);
+            await WriteDetailsAsync(items, ct);
+        }
+        finally
+        {
+            DetailsLock.Release();
+        }
+
+        return Ok(ApiResponse<LocationDetailMetadata>.SuccessResponse(payload, "Location map & address details saved."));
     }
 }

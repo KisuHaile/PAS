@@ -17,6 +17,34 @@ public class GetCategoriesHandler : IRequestHandler<GetCategoriesQuery, Result<L
 
     public async Task<Result<List<CategoryDto>>> Handle(GetCategoriesQuery request, CancellationToken cancellationToken)
     {
+        // Ensure any Admin PropertyCategories missing in Catalog Categories are synced as root parents
+        var propCats = await _context.PropertyCategories
+            .Where(pc => !pc.IsDeleted)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        if (propCats.Count > 0)
+        {
+            var existingNames = await _context.Categories
+                .Where(c => !c.IsDeleted)
+                .Select(c => c.Name)
+                .ToListAsync(cancellationToken);
+            var existingSet = new HashSet<string>(existingNames, StringComparer.OrdinalIgnoreCase);
+            var addedAny = false;
+            foreach (var pc in propCats)
+            {
+                if (!string.IsNullOrWhiteSpace(pc.Name) && !existingSet.Contains(pc.Name))
+                {
+                    _context.Categories.Add(new Category(pc.Name, pc.Description ?? string.Empty, null));
+                    existingSet.Add(pc.Name);
+                    addedAny = true;
+                }
+            }
+            if (addedAny)
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+        }
+
         var query = _context.Categories
             .Include(c => c.SubCategories)
             .Include(c => c.Items)
@@ -31,7 +59,7 @@ public class GetCategoriesHandler : IRequestHandler<GetCategoriesQuery, Result<L
         {
             query = query.Where(c => c.ParentCategoryId == request.ParentCategoryId);
         }
-        else
+        else if (!request.IncludeAll)
         {
             query = query.Where(c => c.ParentCategoryId == null);
         }

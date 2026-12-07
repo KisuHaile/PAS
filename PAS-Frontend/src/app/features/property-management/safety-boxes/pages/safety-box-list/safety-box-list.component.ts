@@ -1,11 +1,15 @@
-﻿import { Component, DestroyRef, signal, computed, inject, effect } from '@angular/core';
+import { Component, DestroyRef, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { SafetyBoxesService, SafetyBoxDto } from '../../../../../core/services/safety-boxes.service';
-import { LocationsService } from '../../../../../core/services/locations.service';
+import { LocationsService, LocationDetailMetadataDto } from '../../../../../core/services/locations.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
+import { LocationMapPickerComponent, MapPickedLocation } from '../../../../../shared/components/location-map-picker/location-map-picker.component';
+import { findBestMatchingLocationId, formatPinnedLocationLabel } from '../../../../../core/utils/location-map.util';
 
 interface SafetyBox {
   id: string;
@@ -28,6 +32,9 @@ interface SafetyBox {
 interface LocationOption {
   id: string;
   name: string;
+  latitude?: string;
+  longitude?: string;
+  city?: string;
 }
 
 type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
@@ -35,7 +42,7 @@ type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
 @Component({
   selector: 'app-safety-box-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LocationMapPickerComponent],
   templateUrl: './safety-box-list.component.html',
   styleUrls: ['./safety-box-list.component.scss']
 })
@@ -60,7 +67,11 @@ export class SafetyBoxListComponent {
 
   locationOptions = signal<string[]>(['All']);
   availableLocations = signal<LocationOption[]>([]);
-  mockUsed = false;
+  showMapPicker = signal(false);
+  mapLat = signal('');
+  mapLng = signal('');
+  lastPinnedMapLocation = signal<MapPickedLocation | null>(null);
+  creatingPinnedLocation = signal(false);
 
   modalForm = {
     boxNumber: '',
@@ -143,12 +154,28 @@ export class SafetyBoxListComponent {
     this.isLoading.set(true);
     this.loadError.set(null);
 
-    this.locationsApi.getAll().subscribe({
-      next: (response: any) => {
-        const list = Array.isArray(response?.data) ? response.data : (response?.data?.items || []);
+    forkJoin({
+      locs: this.locationsApi.getAll().pipe(catchError(() => of({ data: [] }))),
+      details: this.locationsApi.getAllDetails().pipe(catchError(() => of({ data: [] as LocationDetailMetadataDto[] }))),
+    }).subscribe({
+      next: ({ locs, details }: any) => {
+        const detMap = new Map<string, LocationDetailMetadataDto>();
+        for (const d of (details?.data ?? [])) {
+          if (d?.locationId) detMap.set(String(d.locationId).toLowerCase(), d);
+        }
+        const list = Array.isArray(locs?.data) ? locs.data : (locs?.data?.items || []);
         const activeLocs: LocationOption[] = list
           .filter((l: any) => l?.id && l?.name && l?.isActive !== false)
-          .map((l: any) => ({ id: String(l.id), name: String(l.name) }));
+          .map((l: any) => {
+            const det = detMap.get(String(l.id).toLowerCase());
+            return {
+              id: String(l.id),
+              name: String(l.name),
+              latitude: det?.latitude,
+              longitude: det?.longitude,
+              city: det?.city,
+            };
+          });
         this.availableLocations.set(activeLocs);
         const names: string[] = Array.from(new Set(list.map((l: any) => l.name).filter(Boolean)));
         this.locationOptions.set(['All', ...names]);
@@ -181,7 +208,6 @@ export class SafetyBoxListComponent {
               createdAt: new Date().toISOString(),
             };
           });
-          this.mockUsed = false;
           this.safetyBoxes.set(boxes);
           this.page.set(1);
         } else {
@@ -241,6 +267,8 @@ export class SafetyBoxListComponent {
   openAddModal(): void {
     this.loadData();
     this.selectedBox.set(null);
+    this.showMapPicker.set(false);
+    this.lastPinnedMapLocation.set(null);
     this.modalForm = {
       boxNumber: 'SB-' + String(this.safetyBoxes().length + 1).padStart(3, '0'),
       location: '',
@@ -259,6 +287,8 @@ export class SafetyBoxListComponent {
 
   openEditModal(box: SafetyBox): void {
     this.selectedBox.set(box);
+    this.showMapPicker.set(false);
+    this.lastPinnedMapLocation.set(null);
     this.modalForm = {
       boxNumber: box.boxNumber,
       location: box.locationId || box.location,
@@ -273,6 +303,60 @@ export class SafetyBoxListComponent {
     this.formErrors.set({});
     this.modalMode.set('add-edit');
     this.showModal.set(true);
+  }
+
+  onMapLocationPicked(picked: MapPickedLocation): void {
+    this.mapLat.set(picked.latitude);
+    this.mapLng.set(picked.longitude);
+    this.lastPinnedMapLocation.set(picked);
+    const matchedId = findBestMatchingLocationId(picked, this.availableLocations());
+    if (matchedId) {
+      this.modalForm.location = matchedId;
+      const locName = this.availableLocations().find((l) => l.id === matchedId)?.name || '';
+      this.notification.set({ type: 'success', message: `Matched existing location: "${locName}"` });
+    }
+  }
+
+  createAndSelectPinnedLocation(): void {
+    const picked = this.lastPinnedMapLocation();
+    if (!picked || this.creatingPinnedLocation()) return;
+    const name = formatPinnedLocationLabel(picked);
+    this.creatingPinnedLocation.set(true);
+    this.locationsApi.create({ name, locationType: 'Room', isActive: true }).subscribe({
+      next: (res) => {
+        const newId = String(res?.data ?? '');
+        const finish = () => {
+          this.creatingPinnedLocation.set(false);
+          if (newId) {
+            this.availableLocations.update((list) => [
+              ...list,
+              { id: newId, name, latitude: picked.latitude, longitude: picked.longitude, city: picked.city },
+            ]);
+            this.modalForm.location = newId;
+            this.showMapPicker.set(false);
+            this.signalRService.notifyLocalChange('Location', 'created', newId);
+            this.notification.set({ type: 'success', message: `Created & selected "${name}".` });
+          }
+        };
+        if (newId) {
+          this.locationsApi.saveDetails(newId, {
+            locationId: newId,
+            addressLine1: picked.addressLine1 || '',
+            city: picked.city || '',
+            zipCode: picked.zipCode || '',
+            latitude: picked.latitude,
+            longitude: picked.longitude,
+            allowStorage: true,
+          }).subscribe({ next: finish, error: finish });
+        } else {
+          finish();
+        }
+      },
+      error: () => {
+        this.creatingPinnedLocation.set(false);
+        this.notification.set({ type: 'error', message: 'Could not register pinned location.' });
+      },
+    });
   }
 
   openDetailModal(box: SafetyBox): void {
@@ -450,10 +534,6 @@ export class SafetyBoxListComponent {
 
   isEditing(): boolean {
     return this.selectedBox() !== null;
-  }
-
-  isMockBadge(): boolean {
-    return this.mockUsed;
   }
 
   fieldError(field: string): string {

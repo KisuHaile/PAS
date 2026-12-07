@@ -33,14 +33,10 @@ export const routes: Routes = [
         path: 'dashboard',
         loadComponent: () => import('./features/dashboard/pages/admin/admin-dashboard.component').then(m => m.AdminDashboardComponent),
       },
-      // Property Management
+      // Property Management (view only; creation moved to Storekeeper "All Items")
       {
         path: 'properties',
         loadComponent: () => import('./features/property-management/properties/pages/property-list/property-list.component').then(m => m.PropertyListComponent),
-      },
-      {
-        path: 'properties/add',
-        loadComponent: () => import('./features/property-management/properties/pages/property-form/property-form.component').then(m => m.PropertyFormComponent),
       },
       {
         path: 'properties/edit/:id',
@@ -95,10 +91,6 @@ export const routes: Routes = [
       {
         path: 'inventory/low-stock',
         loadComponent: () => import('./features/store-inventory/low-stock/pages/low-stock.component').then(m => m.LowStockComponent),
-      },
-      {
-        path: 'inventory/adjustment',
-        loadComponent: () => import('./features/store-inventory/stock-adjustment/pages/stock-adjustment.component').then(m => m.StockAdjustmentComponent),
       },
       {
         path: 'inventory/transfer',
@@ -212,11 +204,7 @@ export const routes: Routes = [
             (m) => m.ItemManagementComponent,
           ),
       },
-      // Receiving
-      {
-        path: 'receiving/grn',
-        loadComponent: () => import('./features/receiving/grn/pages/grn.component').then(m => m.GrnComponent),
-      },
+      // Receiving (GRN moved to Storekeeper)
       {
         path: 'receiving/inspection',
         loadComponent: () => import('./features/receiving/pending-inspection/pages/pending-inspection.component').then(m => m.PendingInspectionComponent),
@@ -348,10 +336,14 @@ export const routes: Routes = [
         loadComponent: () => import('./features/pages/generic-page/generic-page.component').then(m => m.GenericPageComponent),
         data: { pageTitle: 'QR Code Scanner', pageDescription: 'Scan QR codes for items', icon: 'bi bi-qr-code-scan', pageType: 'scanner' },
       },
-      // Goods Receiving
+      // Goods Receiving & GRN
       {
         path: 'receiving',
         loadComponent: () => import('./features/store-inventory/receiving/pages/receiving.component').then(m => m.ReceivingComponent),
+      },
+      {
+        path: 'receiving/grn',
+        loadComponent: () => import('./features/receiving/grn/pages/grn.component').then(m => m.GrnComponent),
       },
       // Issuing
       {
@@ -366,6 +358,56 @@ export const routes: Routes = [
       {
         path: 'catalog/categories',
         loadComponent: () => import('./features/store-inventory/categories/pages/categories.component').then(m => m.CategoriesComponent),
+      },
+      // Properties ("All Items" — property creation in Storekeeper)
+      {
+        path: 'properties',
+        loadComponent: () => import('./features/property-management/properties/pages/property-list/property-list.component').then(m => m.PropertyListComponent),
+      },
+      {
+        path: 'properties/add',
+        loadComponent: () => import('./features/property-management/properties/pages/property-form/property-form.component').then(m => m.PropertyFormComponent),
+      },
+      {
+        path: 'properties/edit/:id',
+        loadComponent: () => import('./features/property-management/properties/pages/property-form/property-form.component').then(m => m.PropertyFormComponent),
+      },
+      // Requests (Storekeeper -> Admin Requisitions)
+      {
+        path: 'requests',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-list/service-request-list.component').then(m => m.ServiceRequestListComponent),
+      },
+      {
+        path: 'requests/pending',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-list/service-request-list.component').then(m => m.ServiceRequestListComponent),
+        data: { initialStatus: 'Pending' },
+      },
+      {
+        path: 'requests/approved',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-list/service-request-list.component').then(m => m.ServiceRequestListComponent),
+        data: { initialStatus: 'Approved' },
+      },
+      {
+        path: 'requests/rejected',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-list/service-request-list.component').then(m => m.ServiceRequestListComponent),
+        data: { initialStatus: 'Rejected' },
+      },
+      {
+        path: 'requests/completed',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-list/service-request-list.component').then(m => m.ServiceRequestListComponent),
+        data: { initialStatus: 'Completed' },
+      },
+      {
+        path: 'requests/create',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-form/service-request-form.component').then(m => m.ServiceRequestFormComponent),
+      },
+      {
+        path: 'requests/:id/edit',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-form/service-request-form.component').then(m => m.ServiceRequestFormComponent),
+      },
+      {
+        path: 'requests/:id',
+        loadComponent: () => import('./features/requisition/service-requests/pages/service-request-detail/service-request-detail.component').then(m => m.ServiceRequestDetailComponent),
       },
       // Reports (unified page with tabs)
       {
@@ -659,6 +701,14 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/store-inventory/stock-ledger/pages/stock-ledger.component').then(
             (m) => m.StockLedgerComponent,
+          ),
+        canActivate: [AuthGuard],
+      },
+      {
+        path: 'receiving/inspection',
+        loadComponent: () =>
+          import('./features/receiving/pending-inspection/pages/pending-inspection.component').then(
+            (m) => m.PendingInspectionComponent,
           ),
         canActivate: [AuthGuard],
       },

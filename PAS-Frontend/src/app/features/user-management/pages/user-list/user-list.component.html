@@ -242,11 +242,20 @@
       </div>
       <div class="modal-body">
         <div class="form-grid">
-          <div class="form-group"><label>Full Name</label><input class="form-input" [value]="editForm().name" (input)="updateEditName($event)" /></div>
-          <div class="form-group"><label>Username</label><input class="form-input" [value]="editForm().username" (input)="updateEditUsername($event)" /></div>
-          <div class="form-group"><label>Email</label><input class="form-input" type="email" [value]="editForm().email" (input)="updateEditEmail($event)" /></div>
-          <div class="form-group"><label>Phone</label><input class="form-input" [value]="editForm().phone" (input)="updateEditPhone($event)" /></div>
-          <div class="form-group"><label>Department</label><input class="form-input" [value]="editForm().department" (input)="updateEditDepartment($event)" /></div>
+          <div class="form-group"><label>Full Name</label><input class="form-input" [value]="editForm().name || ''" (input)="updateEditName($event)" /></div>
+          <div class="form-group"><label>Username</label><input class="form-input" [value]="editForm().username || ''" (input)="updateEditUsername($event)" /></div>
+          <div class="form-group"><label>Email</label><input class="form-input" type="email" [value]="editForm().email || ''" (input)="updateEditEmail($event)" /></div>
+          <div class="form-group"><label>Phone</label><input class="form-input" [value]="editForm().phone || ''" (input)="updateEditPhone($event)" /></div>
+          <div class="form-group"><label>Department</label><input class="form-input" [value]="editForm().department || ''" (input)="updateEditDepartment($event)" /></div>
+          <div class="form-group">
+            <label>Role</label>
+            <select class="form-input" [value]="editForm().roleId || ''" (change)="updateEditRole($event)">
+              <option value="">Select role...</option>
+              @for (r of roles(); track r.id) {
+                <option [value]="r.id">{{ r.name }}</option>
+              }
+            </select>
+          </div>
           <div class="form-group">
             <label>Status</label>
             <select class="form-input" [value]="editForm().status" (change)="updateEditStatus($event)">

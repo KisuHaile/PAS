@@ -33,7 +33,6 @@ export class CreateReturnComponent implements OnInit {
   protected readonly submitted = signal(false);
   protected readonly items = signal<any[]>([]);
   protected readonly shelves = signal<ShelfLocationDto[]>([]);
-  protected readonly usingSampleShelves = signal(false);
 
   protected readonly returnForm = this.fb.group({
     itemId: ['', [Validators.required]],
@@ -48,7 +47,6 @@ export class CreateReturnComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.initializeSampleData();
     this.fetchDataFromAPI();
   }
 
@@ -60,33 +58,8 @@ export class CreateReturnComponent implements OnInit {
     });
   }
 
-  private initializeSampleData(): void {
-    // Seeded item IDs matching BusinessDataSeed
-    this.items.set([
-      { id: '44444444-0000-0000-0000-000000000001', name: 'Laptop Dell XPS 13', sku: 'LAP-001', category: 'Electronics' },
-      { id: '44444444-0000-0000-0000-000000000002', name: 'Office Chair Ergonomic', sku: 'CHR-002', category: 'Furniture' },
-      { id: '44444444-0000-0000-0000-000000000003', name: 'HP Printer LaserJet', sku: 'PRT-003', category: 'Electronics' },
-      { id: '44444444-0000-0000-0000-000000000004', name: 'Desk Lamp LED', sku: 'LMP-004', category: 'Office Supplies' },
-      { id: '44444444-0000-0000-0000-000000000005', name: 'Monitor 24 inch', sku: 'MON-005', category: 'Electronics' },
-      { id: '44444444-0000-0000-0000-000000000006', name: 'Keyboard Wireless', sku: 'KEY-006', category: 'Electronics' },
-      { id: '44444444-0000-0000-0000-000000000007', name: 'Mouse Optical', sku: 'MOU-007', category: 'Electronics' },
-      { id: '44444444-0000-0000-0000-000000000008', name: 'Filing Cabinet', sku: 'CAB-008', category: 'Furniture' },
-      { id: '44444444-0000-0000-0000-000000000009', name: 'Whiteboard Marker', sku: 'MRK-009', category: 'Office Supplies' },
-      { id: '44444444-0000-0000-0000-000000000010', name: 'Paper A4 Ream', sku: 'PAP-010', category: 'Office Supplies' },
-      { id: '44444444-0000-0000-0000-000000000011', name: 'Cat6 Gigabit Ethernet Cable (3M)', sku: 'IT-CAB-006', category: 'Electronics' },
-    ]);
-
-    // Seeded shelf IDs matching BusinessDataSeed
-    this.shelves.set([
-      { id: '33333333-0000-0000-0000-000000000001', position: 'A', aisle: 'A1', section: 'R1', level: '001', warehouseId: '22222222-0000-0000-0000-000000000001', capacity: 50 } as any,
-      { id: '33333333-0000-0000-0000-000000000002', position: 'A', aisle: 'A1', section: 'R1', level: '002', warehouseId: '22222222-0000-0000-0000-000000000001', capacity: 50 } as any,
-      { id: '33333333-0000-0000-0000-000000000003', position: 'B', aisle: 'B1', section: 'R1', level: '001', warehouseId: '22222222-0000-0000-0000-000000000001', capacity: 50 } as any,
-      { id: '33333333-0000-0000-0000-000000000004', position: 'C', aisle: 'C1', section: 'R1', level: '001', warehouseId: '22222222-0000-0000-0000-000000000001', capacity: 50 } as any,
-    ]);
-  }
-
   private fetchDataFromAPI(): void {
-    // Try to fetch real data from API
+    // Fetch real data from API
     this.itemService.getItems({ pageSize: 100 }).subscribe({
       next: (res) => {
         if (res.success && res.data && res.data.items && res.data.items.length > 0) {
@@ -98,7 +71,6 @@ export class CreateReturnComponent implements OnInit {
           }));
           this.items.set(mapped);
           console.log('✅ Loaded items from API:', res.data.items.length);
-          // Pre-populate form with first item if available
           setTimeout(() => {
             if (this.items().length > 0) {
               this.returnForm.patchValue({
@@ -106,18 +78,13 @@ export class CreateReturnComponent implements OnInit {
               });
             }
           }, 100);
+        } else {
+          this.items.set([]);
         }
       },
       error: (err) => {
-        console.log('ℹ️ Using sample items (API failed):', err);
-        // Pre-populate with sample item
-        setTimeout(() => {
-          if (this.items().length > 0) {
-            this.returnForm.patchValue({
-              itemId: this.items()[0].id,
-            });
-          }
-        }, 100);
+        console.error('❌ Failed to load items from API:', err);
+        this.items.set([]);
       },
     });
 
@@ -125,9 +92,7 @@ export class CreateReturnComponent implements OnInit {
       next: (res) => {
         if (res.success && res.data && res.data.length > 0) {
           this.shelves.set(res.data);
-          this.usingSampleShelves.set(false);
           console.log('✅ Loaded shelves from API:', res.data.length);
-          // Pre-populate form with first shelf if available
           setTimeout(() => {
             if (this.shelves().length > 0) {
               this.returnForm.patchValue({
@@ -135,22 +100,13 @@ export class CreateReturnComponent implements OnInit {
               });
             }
           }, 100);
+        } else {
+          this.shelves.set([]);
         }
       },
       error: (err) => {
-        console.log('ℹ️ Using sample shelves (API failed):', err);
-        this.usingSampleShelves.set(true);
-        // Make sourceShelfId optional when using sample data
-        this.returnForm.get('sourceShelfId')?.clearValidators();
-        this.returnForm.get('sourceShelfId')?.updateValueAndValidity();
-        // Pre-populate with sample shelf
-        setTimeout(() => {
-          if (this.shelves().length > 0) {
-            this.returnForm.patchValue({
-              sourceShelfId: this.shelves()[0].id,
-            });
-          }
-        }, 100);
+        console.error('❌ Failed to load shelves from API:', err);
+        this.shelves.set([]);
       },
     });
   }
@@ -190,7 +146,7 @@ export class CreateReturnComponent implements OnInit {
       quantity: formValue.quantity!,
       reason: formValue.reason!,
       returnType: returnTypeMapping[formValue.returnType!] || formValue.returnType!,
-      ...(this.usingSampleShelves() ? {} : { sourceShelfId: formValue.sourceShelfId! }),
+      ...(formValue.sourceShelfId ? { sourceShelfId: formValue.sourceShelfId } : {}),
       batchNumber: formValue.batchNumber || '',
       expiryDate: formValue.expiryDate || '',
       reference: formValue.reference || '',
@@ -265,23 +221,5 @@ export class CreateReturnComponent implements OnInit {
 
   protected cancel(): void {
     this.router.navigate(['/employee/dashboard']);
-  }
-
-  protected addSampleData(): void {
-    // Pre-populate with different sample data
-    const randomItem = this.items()[Math.floor(Math.random() * this.items().length)];
-    const randomShelf = this.shelves()[Math.floor(Math.random() * this.shelves().length)];
-
-    this.returnForm.patchValue({
-      itemId: randomItem?.id,
-      quantity: Math.floor(Math.random() * 5) + 1,
-      reason: 'Defective item - needs to be returned to supplier',
-      returnType: 'CustomerReturn',
-      sourceShelfId: randomShelf?.id,
-      batchNumber: `BATCH-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 999) + 1).padStart(3, '0')}`,
-      expiryDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 1 year from now
-      reference: `REF-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 999) + 1).padStart(3, '0')}`,
-      remarks: 'Item shows signs of wear and needs to be returned for replacement or refund',
-    });
   }
 }

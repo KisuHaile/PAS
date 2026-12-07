@@ -21,6 +21,9 @@ export class ServiceRequestListComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
 
   readonly currentYear = new Date().getFullYear();
+  readonly isStorekeeperRoute = computed(() => this.router.url.startsWith('/storekeeper'));
+  readonly baseRoute = computed(() => (this.isStorekeeperRoute() ? '/storekeeper/requests' : '/admin/requisitions'));
+  readonly sivRoute = computed(() => (this.isStorekeeperRoute() ? '/storekeeper/issuing' : '/admin/sivs'));
 
   private rowMatchesStatus(row: ServiceRequestDto, expected: string): boolean {
     return (row.status ?? '').toLowerCase() === expected.toLowerCase();
@@ -256,15 +259,15 @@ export class ServiceRequestListComponent implements OnInit {
   }
 
   viewServiceRequest(id: string): void {
-    this.router.navigate(['/admin/requisitions', id]);
+    this.router.navigate([this.baseRoute(), id]);
   }
 
   editServiceRequest(id: string): void {
-    this.router.navigate(['/admin/requisitions', id, 'edit']);
+    this.router.navigate([this.baseRoute(), id, 'edit']);
   }
   
   createNewRequest(): void {
-    this.router.navigate(['/admin/requisitions/create']);
+    this.router.navigate([`${this.baseRoute()}/create`]);
   }
 
   approveRequest(id: string): void {

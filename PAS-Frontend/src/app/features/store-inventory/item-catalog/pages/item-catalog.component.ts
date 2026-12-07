@@ -2,12 +2,17 @@ import { Component, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { timeout, catchError } from 'rxjs/operators';
-import { of } from 'rxjs';
+import { forkJoin, of } from 'rxjs';
 import { CategoriesService } from '../../../../core/services/categories.service';
-import { ItemMasterService, ItemMasterPaginatedResponse } from '../../../../core/services/item-master.service';
+import { PropertyTypesService } from '../../../../core/services/property-types.service';
+import { PropertyCategoriesService } from '../../../../core/services/property-categories.service';
+import { ItemMasterService, ItemMasterPaginatedResponse, ItemClassificationDto } from '../../../../core/services/item-master.service';
 import { InventoryService } from '../../../../core/services/inventory.service';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
 import { ShelvesService, ShelfLocationDto } from '../../../../core/services/shelves.service';
+import { QrCodeService, DecodedQrPayload } from '../../../../core/services/qr-code.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
+import { QrScannerModalComponent } from '../../../../shared/components/qr-scanner-modal/qr-scanner-modal.component';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -26,11 +31,17 @@ interface Item {
   sku: string;
   name: string;
   category: string;
+  categoryId?: string;
+  propertyTypeId?: string;
+  propertyTypeName?: string;
+  propertyCategoryId?: string;
+  propertyCategoryName?: string;
   uom: string;
   minStock: number;
   currentStock: number;
   status: 'Active' | 'Low Stock' | 'Out of Stock';
   price: number;
+  qrCode?: string;
 }
 
 interface StockLocation {
@@ -59,7 +70,7 @@ interface Toast {
 @Component({
   selector: 'app-item-catalog',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgxEchartsDirective],
+  imports: [CommonModule, FormsModule, NgxEchartsDirective, QrScannerModalComponent],
   providers: [provideEchartsCore({ echarts })],
   templateUrl: './item-catalog.component.html',
   styleUrls: ['./item-catalog.component.scss']
@@ -157,10 +168,13 @@ export class ItemCatalogComponent {
     stockLocations = signal<StockLocation[]>([]);
   recentMovements = signal<Movement[]>([]);
 
-  newItem = signal<Partial<Item & { isActive?: boolean; warehouseId?: string; shelfId?: string }>>({
+  newItem = signal<Partial<Item & { isActive?: boolean; warehouseId?: string; shelfId?: string; subCategoryId?: string; qrCode?: string; propertyTypeId?: string; propertyCategoryId?: string }>>({
     sku: '',
     name: '',
     category: '',
+    subCategoryId: '',
+    propertyTypeId: '',
+    propertyCategoryId: '',
     uom: 'PCS',
     minStock: 0,
     currentStock: 0,
@@ -168,17 +182,34 @@ export class ItemCatalogComponent {
     isActive: true,
     warehouseId: '',
     shelfId: '',
+    qrCode: '',
   });
 
   private readonly itemService = inject(ItemMasterService);
   private readonly inventoryService = inject(InventoryService);
   private readonly categoriesService = inject(CategoriesService);
+  private readonly propertyTypesService = inject(PropertyTypesService);
+  private readonly propertyCategoriesService = inject(PropertyCategoriesService);
   private readonly warehousesService = inject(WarehousesService);
   private readonly shelvesService = inject(ShelvesService);
+  private readonly qrCodeService = inject(QrCodeService);
+  private readonly signalRService = inject(SignalRService);
 
+  propertyTypesList = signal<{ id: string; name: string }[]>([]);
+  propertyCategoriesList = signal<{ id: string; name: string }[]>([]);
   categoriesList = signal<{ id: string; name: string }[]>([]);
+  subCategoriesList = signal<{ id: string; name: string }[]>([]);
+  private readonly categoryHierarchy = signal<any[]>([]);
   warehousesList = signal<WarehouseDto[]>([]);
   shelvesList = signal<ShelfLocationDto[]>([]);
+
+  showQrScanner = signal(false);
+  qrScanTarget = signal<'form' | 'lookup'>('lookup');
+  qrPreviewUrl = signal<string | null>(null);
+  qrModalInfo = signal<{ title: string; subtitle: string; payload: string; dataUrl: string; decoded: DecodedQrPayload } | null>(null);
+  detailQrDataUrl = signal<string | null>(null);
+  detailQrPayload = signal<string>('');
+  detailQrDecoded = signal<DecodedQrPayload | null>(null);
   filteredShelves = computed(() => {
     const whId = this.newItem().warehouseId;
     if (!whId) return [];
@@ -251,9 +282,34 @@ export class ItemCatalogComponent {
 
   constructor() {
     this.loadCategories();
+    this.loadPropertyClassifications();
     this.loadWarehouses();
     this.loadShelves();
     this.loadItems();
+  }
+
+  loadPropertyClassifications(): void {
+    forkJoin({
+      typesRes: this.propertyTypesService.getAll().pipe(catchError(() => of({ data: [] }))),
+      propCatsRes: this.propertyCategoriesService.getAll().pipe(catchError(() => of({ data: [] }))),
+    }).subscribe({
+      next: ({ typesRes, propCatsRes }: any) => {
+        const typeRows = Array.isArray(typesRes?.data) ? typesRes.data : (typesRes?.data?.items ?? []);
+        this.propertyTypesList.set(
+          (typeRows || []).map((t: any) => ({
+            id: String(t.id),
+            name: String(t.name || t.typeName || ''),
+          })),
+        );
+        const catRows = Array.isArray(propCatsRes?.data) ? propCatsRes.data : (propCatsRes?.data?.items ?? []);
+        this.propertyCategoriesList.set(
+          (catRows || []).map((c: any) => ({
+            id: String(c.id),
+            name: String(c.name || ''),
+          })),
+        );
+      },
+    });
   }
 
   loadWarehouses(): void {
@@ -277,7 +333,7 @@ export class ItemCatalogComponent {
   }
 
   loadCategories(): void {
-    this.categoriesService.getAll().subscribe({
+    this.categoriesService.getAll(1, 200).subscribe({
       next: (res: any) => {
         const data = Array.isArray(res.data) ? res.data : (res.data?.items || []);
         if (data?.length) {
@@ -288,27 +344,66 @@ export class ItemCatalogComponent {
         }
       }
     });
+    this.categoriesService.getHierarchy().pipe(catchError(() => of(null))).subscribe({
+      next: (res: any) => {
+        const tree = Array.isArray(res?.data) ? res.data : [];
+        this.categoryHierarchy.set(tree);
+      }
+    });
+  }
+
+  private loadSubCategoriesFor(categoryId: string, selectedSubId: string = ''): void {
+    if (!categoryId) {
+      this.subCategoriesList.set([]);
+      return;
+    }
+    this.categoriesService.getSubCategories(categoryId).pipe(catchError(() => of(null))).subscribe({
+      next: (res: any) => {
+        const raw = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        const mapped = (raw || [])
+          .filter((s: any) => s.isActive !== false)
+          .map((s: any) => ({ id: String(s.id), name: String(s.name || s.categoryName || '') }));
+        this.subCategoriesList.set(mapped);
+        if (selectedSubId && mapped.some((s: any) => s.id === selectedSubId)) {
+          this.newItem.update((n) => ({ ...(n as any), subCategoryId: selectedSubId }));
+        }
+      }
+    });
   }
 
   loadItems(page = 1, pageSize = 50): void {
-    this.itemService.getItemMasters(page, pageSize).subscribe({
-      next: (res) => {
+    forkJoin({
+      itemsRes: this.itemService.getItemMasters(page, pageSize),
+      classRes: this.itemService.getClassifications().pipe(catchError(() => of({ success: true, data: [] as ItemClassificationDto[] }))),
+    }).subscribe({
+      next: ({ itemsRes: res, classRes }) => {
         if (res?.success && res.data) {
+          const classMap = new Map<string, ItemClassificationDto>();
+          for (const c of classRes?.data ?? []) {
+            if (c.itemId) classMap.set(String(c.itemId).toLowerCase(), c);
+          }
           const paginated = res.data as ItemMasterPaginatedResponse;
           const dt = paginated.items || [];
           const mapped = dt.map(i => {
             const curStock = Number(i.currentStock ?? (i as any).stockQuantity ?? 0);
             const minStk = Number(i.minStockLevel ?? 0);
+            const cls = classMap.get(String(i.id).toLowerCase());
             return {
               id: String(i.id),
               sku: i.sku,
               name: i.itemName,
               category: i.categoryName || 'Uncategorized',
+              categoryId: (i as any).categoryId ? String((i as any).categoryId) : undefined,
+              propertyTypeId: cls?.propertyTypeId ? String(cls.propertyTypeId) : undefined,
+              propertyTypeName: cls?.propertyTypeName || undefined,
+              propertyCategoryId: cls?.propertyCategoryId ? String(cls.propertyCategoryId) : undefined,
+              propertyCategoryName: cls?.propertyCategoryName || undefined,
               uom: i.unitOfMeasure || 'PCS',
               minStock: minStk,
               currentStock: curStock,
               status: this.computeStatus(curStock, minStk),
-              price: Number((i as any).unitPrice ?? (i as any).price ?? 0)
+              price: Number((i as any).unitPrice ?? (i as any).price ?? 0),
+              qrCode: (i as any).qrCode || undefined
             } as unknown as Item;
           });
           this.items.set(mapped);
@@ -451,6 +546,12 @@ export class ItemCatalogComponent {
     this.recentMovements.set([]);
     this.showItemModal.set(true);
 
+    const qrPayload = item.qrCode?.trim() || `PAS-ITEM:${item.sku}:${item.id || item.sku}`;
+    this.detailQrPayload.set(qrPayload);
+    this.detailQrDecoded.set(this.qrCodeService.decodePayload(qrPayload));
+    this.detailQrDataUrl.set(null);
+    void this.qrCodeService.toDataUrl(qrPayload, 160).then((url) => this.detailQrDataUrl.set(url));
+
     if (item.id) {
       this.itemService.getItemMaster(item.id).subscribe({
         next: (res: any) => {
@@ -491,10 +592,15 @@ export class ItemCatalogComponent {
 
   openAddForm(): void {
     this.isEditing.set(false);
+    this.subCategoriesList.set([]);
+    this.qrPreviewUrl.set(null);
     this.newItem.set({
       sku: '',
       name: '',
       category: '',
+      subCategoryId: '',
+      propertyTypeId: '',
+      propertyCategoryId: '',
       uom: 'PCS',
       minStock: 0,
       currentStock: 0,
@@ -502,6 +608,7 @@ export class ItemCatalogComponent {
       isActive: true,
       warehouseId: '',
       shelfId: '',
+      qrCode: '',
     });
     this.showAddForm.set(true);
   }
@@ -509,6 +616,8 @@ export class ItemCatalogComponent {
   cancelAddForm(): void {
     this.showAddForm.set(false);
     this.isEditing.set(false);
+    this.subCategoriesList.set([]);
+    this.qrPreviewUrl.set(null);
   }
 
   openBulkImportModal(): void { this.showBulkImportModal.set(true); }
@@ -516,17 +625,53 @@ export class ItemCatalogComponent {
 
   editItem(item: Item): void {
     this.isEditing.set(true);
-    const catObj = this.categoriesList().find(c => c.name === item.category || c.id === item.category);
+    let parentId = '';
+    let subId = '';
+
+    const directParent = this.categoriesList().find(c => c.id === item.categoryId || c.name === item.category);
+    if (directParent) {
+      parentId = directParent.id;
+    } else {
+      const findParent = (nodes: any[], topId = ''): boolean => {
+        for (const n of nodes || []) {
+          const nid = String(n.id);
+          const nname = String(n.name || n.categoryName || '');
+          const rootId = topId || nid;
+          if ((item.categoryId && nid === item.categoryId) || nname === item.category) {
+            parentId = rootId;
+            if (topId) subId = nid;
+            return true;
+          }
+          if (Array.isArray(n.subCategories) && findParent(n.subCategories, rootId)) {
+            return true;
+          }
+        }
+        return false;
+      };
+      findParent(this.categoryHierarchy());
+    }
+
+    if (!parentId) {
+      parentId = this.categoriesList()[0]?.id || '';
+    }
+
+    const qr = item.qrCode || '';
     this.newItem.set({
       sku: item.sku,
       name: item.name,
-      category: catObj ? catObj.id : (this.categoriesList()[0]?.id || ''),
+      category: parentId,
+      subCategoryId: subId,
+      propertyTypeId: item.propertyTypeId || '',
+      propertyCategoryId: item.propertyCategoryId || '',
       uom: item.uom,
       minStock: item.minStock,
       currentStock: item.currentStock,
       price: item.price,
-      isActive: item.status !== 'Out of Stock'
+      isActive: item.status !== 'Out of Stock',
+      qrCode: qr,
     });
+    this.loadSubCategoriesFor(parentId, subId);
+    void this.refreshQrPreview(qr);
     this.selectedItem.set(item);
     this.showAddForm.set(true);
   }
@@ -569,6 +714,10 @@ export class ItemCatalogComponent {
       this.showToast('SKU and Item Name are required.', 'error');
       return;
     }
+    if (!draft.propertyTypeId) {
+      this.showToast('Property Type is required.', 'error');
+      return;
+    }
 
     const initialStock = Number(draft.currentStock ?? 0);
     if (initialStock > 0 && (!draft.warehouseId || !draft.shelfId)) {
@@ -578,14 +727,21 @@ export class ItemCatalogComponent {
 
     const selectedCat = this.categoriesList().find(c => c.id === draft.category || c.name === draft.category)
       || this.categoriesList()[0];
+    const selectedSubCat = draft.subCategoryId
+      ? this.subCategoriesList().find(s => s.id === draft.subCategoryId)
+      : undefined;
+    const effectiveCat = selectedSubCat || selectedCat;
+    const ptObj = this.propertyTypesList().find(t => t.id === draft.propertyTypeId);
+    const pcObj = draft.propertyCategoryId ? this.propertyCategoriesList().find(c => c.id === draft.propertyCategoryId) : undefined;
+    const finalQrCode = draft.qrCode?.trim() || `PAS-ITEM:${draft.sku.trim()}:${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
     this.isLoading.set(true);
 
     const payload: any = {
       sku: draft.sku.trim(),
       itemName: draft.name.trim(),
-      categoryId: selectedCat?.id,
-      categoryName: selectedCat?.name || draft.category,
+      categoryId: effectiveCat?.id,
+      categoryName: effectiveCat?.name || draft.category,
       unitOfMeasure: draft.uom || 'PCS',
       minStockLevel: draft.minStock ?? 0,
       initialStock,
@@ -593,29 +749,49 @@ export class ItemCatalogComponent {
       warehouseId: draft.warehouseId || undefined,
       shelfId: draft.shelfId || undefined,
       unitPrice: draft.price ?? 0,
+      qrCode: finalQrCode,
       status: (draft.isActive ?? true) ? 'Active' : 'Inactive'
     };
 
     this.itemService.createItemMaster(payload).subscribe({
       next: (res: any) => {
-        this.isLoading.set(false);
         if (res?.success) {
-          this.cancelAddForm();
-          this.newItem.set({
-            sku: '',
-            name: '',
-            category: '',
-            uom: 'PCS',
-            minStock: 0,
-            currentStock: 0,
-            price: 0,
-            isActive: true,
-            warehouseId: '',
-            shelfId: '',
-          });
-          this.showToast('Item created and saved successfully');
-          this.loadItems();
+          const createdId = String(res.data || '');
+          const finishCreate = () => {
+            this.isLoading.set(false);
+            this.signalRService.notifyLocalChange('ItemMaster', 'created', createdId);
+            this.cancelAddForm();
+            this.newItem.set({
+              sku: '',
+              name: '',
+              category: '',
+              subCategoryId: '',
+              propertyTypeId: '',
+              propertyCategoryId: '',
+              uom: 'PCS',
+              minStock: 0,
+              currentStock: 0,
+              price: 0,
+              isActive: true,
+              warehouseId: '',
+              shelfId: '',
+              qrCode: '',
+            });
+            this.showToast('Item created and saved successfully');
+            this.loadItems();
+          };
+          if (createdId) {
+            this.itemService.setClassification(createdId, {
+              propertyTypeId: draft.propertyTypeId || null,
+              propertyTypeName: ptObj?.name || '',
+              propertyCategoryId: draft.propertyCategoryId || null,
+              propertyCategoryName: pcObj?.name || '',
+            }).subscribe({ next: finishCreate, error: finishCreate });
+          } else {
+            finishCreate();
+          }
         } else {
+          this.isLoading.set(false);
           this.showToast(res?.message || 'Failed to save item to database.', 'error');
         }
       },
@@ -634,9 +810,19 @@ export class ItemCatalogComponent {
       this.showToast('SKU and Item Name are required.', 'error');
       return;
     }
+    if (!draft.propertyTypeId) {
+      this.showToast('Property Type is required.', 'error');
+      return;
+    }
 
     const selectedCat = this.categoriesList().find(c => c.id === draft.category || c.name === draft.category)
       || this.categoriesList()[0];
+    const selectedSubCat = draft.subCategoryId
+      ? this.subCategoriesList().find(s => s.id === draft.subCategoryId)
+      : undefined;
+    const effectiveCat = selectedSubCat || selectedCat;
+    const ptObj = this.propertyTypesList().find(t => t.id === draft.propertyTypeId);
+    const pcObj = draft.propertyCategoryId ? this.propertyCategoriesList().find(c => c.id === draft.propertyCategoryId) : undefined;
 
     const targetStock = draft.currentStock !== undefined ? Number(draft.currentStock) : undefined;
     const oldStock = Number(this.selectedItem()?.currentStock ?? 0);
@@ -646,50 +832,59 @@ export class ItemCatalogComponent {
       id: id,
       sku: (draft.sku || '').trim(),
       itemName: (draft.name || '').trim(),
-      categoryId: selectedCat?.id,
+      categoryId: effectiveCat?.id,
       unitOfMeasure: draft.uom || 'PCS',
       minStockLevel: Number(draft.minStock) || 0,
       unitPrice: Number(draft.price) || 0,
+      qrCode: draft.qrCode?.trim() || this.selectedItem()?.qrCode,
       status: (draft.isActive ?? true) ? 'Active' : 'Inactive',
       requiresInspection: false
     };
 
     this.isLoading.set(true);
-    this.updateLocal(id, { ...draft, category: selectedCat?.name || draft.category });
+    this.updateLocal(id, { ...draft, category: effectiveCat?.name || draft.category });
 
     this.itemService.updateItemMaster(id, payload).subscribe({
       next: (res: any) => {
         if (res?.success !== false) {
-          if (stockNeedsAdjustment) {
-            this.inventoryService.adjustStock({
-              itemId: id,
-              shelfId: '',
-              adjustmentType: 'set',
-              quantity: targetStock!,
-              reason: 'Updated via Edit Item'
-            }).subscribe({
-              next: () => {
-                this.isLoading.set(false);
-                this.cancelAddForm();
-                this.isEditing.set(false);
-                this.showToast('Item updated successfully');
-                this.loadItems();
-              },
-              error: () => {
-                this.isLoading.set(false);
-                this.cancelAddForm();
-                this.isEditing.set(false);
-                this.showToast('Item details saved, but stock level adjustment failed.', 'error');
-                this.loadItems();
-              }
-            });
-          } else {
-            this.isLoading.set(false);
-            this.cancelAddForm();
-            this.isEditing.set(false);
-            this.showToast('Item updated successfully');
-            this.loadItems();
-          }
+          const afterClassification = () => {
+            if (stockNeedsAdjustment) {
+              this.inventoryService.adjustStock({
+                itemId: id,
+                shelfId: '',
+                adjustmentType: 'set',
+                quantity: targetStock!,
+                reason: 'Updated via Edit Item'
+              }).subscribe({
+                next: () => {
+                  this.isLoading.set(false);
+                  this.cancelAddForm();
+                  this.isEditing.set(false);
+                  this.showToast('Item updated successfully');
+                  this.loadItems();
+                },
+                error: () => {
+                  this.isLoading.set(false);
+                  this.cancelAddForm();
+                  this.isEditing.set(false);
+                  this.showToast('Item details saved, but stock level adjustment failed.', 'error');
+                  this.loadItems();
+                }
+              });
+            } else {
+              this.isLoading.set(false);
+              this.cancelAddForm();
+              this.isEditing.set(false);
+              this.showToast('Item updated successfully');
+              this.loadItems();
+            }
+          };
+          this.itemService.setClassification(id, {
+            propertyTypeId: draft.propertyTypeId || null,
+            propertyTypeName: ptObj?.name || '',
+            propertyCategoryId: draft.propertyCategoryId || null,
+            propertyCategoryName: pcObj?.name || '',
+          }).subscribe({ next: afterClassification, error: afterClassification });
         } else {
           this.isLoading.set(false);
           this.showToast(res?.message || 'Failed to update item in database.', 'error');
@@ -710,7 +905,105 @@ export class ItemCatalogComponent {
       this.newItem.update(n => ({ ...(n as any), warehouseId: v, shelfId: '' }));
       return;
     }
+    if (field === 'category') {
+      this.newItem.update(n => ({ ...(n as any), category: v, subCategoryId: '' }));
+      this.loadSubCategoriesFor(String(v || ''));
+      return;
+    }
+    if (field === 'qrCode') {
+      this.newItem.update(n => ({ ...(n as any), qrCode: String(v || '') }));
+      void this.refreshQrPreview(String(v || ''));
+      return;
+    }
     this.newItem.update(n => ({ ...(n as any), [field]: v }));
+  }
+
+  private async refreshQrPreview(raw: string): Promise<void> {
+    const cleaned = (raw || '').trim();
+    if (!cleaned) {
+      this.qrPreviewUrl.set(null);
+      return;
+    }
+    const url = await this.qrCodeService.toDataUrl(cleaned, 120);
+    this.qrPreviewUrl.set(url);
+  }
+
+  openLookupQrScan(): void {
+    this.qrScanTarget.set('lookup');
+    this.showQrScanner.set(true);
+  }
+
+  openFormQrScan(): void {
+    this.qrScanTarget.set('form');
+    this.showQrScanner.set(true);
+  }
+
+  async onQrScanned(code: string): Promise<void> {
+    this.showQrScanner.set(false);
+    const cleaned = (code || '').trim();
+    if (!cleaned) return;
+    const decoded = this.qrCodeService.decodePayload(cleaned);
+
+    if (this.qrScanTarget() === 'form') {
+      this.newItem.update((n) => ({
+        ...(n as any),
+        qrCode: cleaned,
+        name: n.name?.trim() ? n.name : decoded.name || n.name,
+        sku: n.sku?.trim() ? n.sku : decoded.serialNumber || decoded.tagNumber || n.sku,
+        price: (n.price ?? 0) > 0 ? n.price : decoded.unitPrice ?? n.price,
+      }));
+      await this.refreshQrPreview(cleaned);
+      this.showToast('QR code applied to item form', 'success');
+      return;
+    }
+
+    const needle = cleaned.toLowerCase();
+    const matched = this.items().find(
+      (i) =>
+        (i.qrCode && i.qrCode.toLowerCase() === needle) ||
+        i.sku.toLowerCase() === needle ||
+        (i.id && i.id.toLowerCase() === needle) ||
+        (decoded.tagNumber && i.sku.toLowerCase() === decoded.tagNumber.toLowerCase()) ||
+        (decoded.serialNumber && i.sku.toLowerCase() === decoded.serialNumber.toLowerCase()),
+    );
+    if (matched) {
+      this.openItemModal(matched);
+      this.showToast(`Matched item: ${matched.name} (${matched.sku})`, 'success');
+      return;
+    }
+
+    const dataUrl = await this.qrCodeService.toDataUrl(cleaned, 200);
+    this.qrModalInfo.set({
+      title: 'Decoded QR / Barcode',
+      subtitle: 'No existing catalog item matched this code yet:',
+      payload: cleaned,
+      dataUrl,
+      decoded,
+    });
+  }
+
+  async viewItemQr(item: Item): Promise<void> {
+    const payload = item.qrCode?.trim() || `PAS-ITEM:${item.sku}:${item.id || item.sku}`;
+    const decoded = this.qrCodeService.decodePayload(payload);
+    const dataUrl = await this.qrCodeService.toDataUrl(payload, 200);
+    this.qrModalInfo.set({
+      title: `${item.name} (${item.sku})`,
+      subtitle: item.qrCode?.trim() ? 'Registered Item QR Code' : 'System-Generated QR Code',
+      payload,
+      dataUrl,
+      decoded,
+    });
+  }
+
+  async downloadCurrentQr(): Promise<void> {
+    const info = this.qrModalInfo();
+    if (!info) return;
+    await this.qrCodeService.download(info.payload, info.title.split('(')[0].trim() || 'item-qr');
+  }
+
+  async downloadDetailQr(item: Item): Promise<void> {
+    const payload = this.detailQrPayload() || item.qrCode?.trim() || `PAS-ITEM:${item.sku}:${item.id || item.sku}`;
+    await this.qrCodeService.download(payload, item.name || item.sku || 'item-qr');
   }
 
   getShelfLabel(shelf: ShelfLocationDto | any): string {
@@ -806,9 +1099,25 @@ export class ItemCatalogComponent {
     this.showToast('Exported successfully', 'info');
   }
 
-  generateQRCodes(): void {
+  async generateQRCodes(): Promise<void> {
     const list = this.selectedIds().length ? this.filteredItems().filter(i => this.selectedIds().includes(i.id ?? i.sku)) : this.filteredItems();
-    const html = '<style>body{font-family:sans-serif;padding:20px;background:#f8fafc}h1{text-align:center;color:#1e293b;margin-bottom:30px}.qr-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;max-width:1200px;margin:0 auto}.qr-card{background:white;border-radius:12px;padding:20px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.08)}.qr-card svg{width:120px;height:120px;margin-bottom:12px}.qr-card .name{font-weight:700;color:#1e293b;margin-bottom:4px;font-size:14px}.qr-card .sku{color:#94a3b8;font-size:12px;font-family:monospace}</style><body><h1>Item QR Codes</h1><div class="qr-grid">' + list.map(i => '<div class="qr-card"><svg width="120" height="120" viewBox="0 0 100 100"><rect width="100" height="100" fill="white"/><path d="M10 10h15v15H10zM25 10h5v15h-5zM35 10h15v15H35zM55 10h15v15H55zM75 10h15v15H75zM10 25h15v5H10zM55 25h5v15h-5zM65 25h5v5h-5zM75 25h15v5H75zM90 25h5v5h-5zM10 35h15v15H10zM30 35h5v15h-5zM40 35h5v5h-5zM50 35h5v5h-5zM60 35h5v5h-5zM70 35h15v5H70zM90 35h5v5h-5zM30 45h5v5h-5zM40 45h5v5h-5zM50 45h5v5h-5zM60 45h5v5h-5zM70 45h15v5H70zM10 55h15v15H10zM30 55h5v5h-5zM40 55h5v5h-5zM50 55h5v5h-5zM60 55h5v5h-5zM70 55h5v5h-5zM80 55h5v5h-5zM90 55h5v5h-5zM10 75h15v15H10zM30 75h15v5H30zM50 75h5v5h-5zM60 75h15v15H60zM30 85h5v5h-5zM40 85h15v5H40zM80 85h5v5h-5z" fill="black"/></svg><div class="name">'+i.name+'</div><div class="sku">'+i.sku+'</div></div>').join('') + '</div></body></html>';
+    if (!list.length) {
+      this.showToast('No items available to print QR codes.', 'info');
+      return;
+    }
+    const entries = await Promise.all(
+      list.map(async (i) => {
+        const payload = i.qrCode?.trim() || `PAS-ITEM:${i.sku}:${i.id || i.sku}`;
+        const dataUrl = await this.qrCodeService.toDataUrl(payload, 140);
+        return { item: i, dataUrl };
+      }),
+    );
+    const esc = (s: string) =>
+      String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const html =
+      '<style>body{font-family:sans-serif;padding:20px;background:#f8fafc}h1{text-align:center;color:#1e293b;margin-bottom:30px}.qr-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;max-width:1200px;margin:0 auto}.qr-card{background:white;border-radius:12px;padding:16px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.08);page-break-inside:avoid}.qr-card img{width:130px;height:130px;margin-bottom:10px}.qr-card .name{font-weight:700;color:#1e293b;margin-bottom:4px;font-size:14px}.qr-card .sku{color:#64748b;font-size:12px;font-family:monospace}</style><body><h1>Item QR Codes</h1><div class="qr-grid">' +
+      entries.map(({ item, dataUrl }) => `<div class="qr-card"><img src="${dataUrl}" alt="${esc(item.sku)}"/><div class="name">${esc(item.name)}</div><div class="sku">${esc(item.sku)}</div></div>`).join('') +
+      '</div><script>window.addEventListener("load",()=>setTimeout(()=>window.print(),300));</script></body></html>';
     const w = window.open('', '_blank');
     if (w) { w.document.write(html); w.document.close(); }
   }

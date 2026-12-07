@@ -1,3 +1,34 @@
+@if (showQrScanner()) {
+  <app-qr-scanner-modal
+    title="Scan Shelf QR / Barcode"
+    (scanned)="onShelfQrScanned($event)"
+    (closed)="showQrScanner.set(false)"
+  />
+}
+
+@if (qrModalInfo(); as qr) {
+  <div class="modal-overlay" style="z-index: 4100;" (click)="qrModalInfo.set(null)">
+    <div class="modal-content glass-modal" style="max-width: 440px;" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <div class="modal-icon"><i class="bi bi-qr-code"></i></div>
+          <h3>{{ qr.title }}</h3>
+        </div>
+        <button type="button" class="modal-close" (click)="qrModalInfo.set(null)"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;align-items:center;gap:0.75rem;text-align:center;">
+        <p style="margin:0;font-size:0.85rem;color:#64748b;">{{ qr.subtitle }}</p>
+        <img [src]="qr.dataUrl" [alt]="qr.title" style="width:185px;height:185px;background:#fff;padding:0.4rem;border-radius:0.65rem;border:1px solid #cbd5e1;" />
+        <code style="font-size:0.8rem;word-break:break-all;background:#f1f5f9;padding:0.35rem 0.6rem;border-radius:0.45rem;">{{ qr.payload }}</code>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:0.5rem;">
+        <button type="button" class="btn btn-secondary" (click)="qrModalInfo.set(null)">Close</button>
+        <button type="button" class="btn btn-primary" (click)="downloadShelfQr()"><i class="bi bi-download"></i> Download PNG</button>
+      </div>
+    </div>
+  </div>
+}
+
 <div class="shelf-management-container">
   <div class="page-header">
     <div class="header-accent-bar"></div>
@@ -10,7 +41,10 @@
         <p class="subtitle">Live shelf locations </p>
       </div>
     </div>
-    <div class="header-badge">
+    <div class="header-badge" style="display:flex;align-items:center;gap:0.65rem;">
+      <button type="button" class="bulk-btn" style="padding:0.45rem 0.85rem;" (click)="showQrScanner.set(true)" title="Scan Shelf QR">
+        <i class="bi bi-qr-code-scan"></i> Scan QR
+      </button>
       <span class="badge-warehouse"><i class="bi bi-building"></i> {{ selectedWarehouseLabel() }}</span>
     </div>
   </div>
@@ -303,6 +337,7 @@
             <td>
               <div class="actions-cell">
                 <button type="button" class="action-btn action-view" (click)="viewShelf(shelf)" title="View"><i class="bi bi-eye"></i></button>
+                <button type="button" class="action-btn" (click)="viewShelfQr(shelf)" title="Shelf QR Code"><i class="bi bi-qr-code"></i></button>
                 <button type="button" class="action-btn action-edit" (click)="editShelf(shelf)" title="Edit"><i class="bi bi-pencil"></i></button>
                 <button type="button" class="action-btn action-print" (click)="printShelf(shelf)" title="Print"><i class="bi bi-printer"></i></button>
                 <button type="button" class="action-btn action-delete" (click)="deleteShelf(shelf)" title="Delete"><i class="bi bi-trash"></i></button>
@@ -336,9 +371,11 @@
       <span>Bulk Actions</span>
     </div>
     <div class="bulk-actions">
+      @if (!isStorekeeperMode()) {
       <button type="button" class="bulk-btn bulk-add" (click)="openAddShelfModal()" [disabled]="saving() || !selectedWarehouseId()">
         <i class="bi bi-plus-lg"></i> Add New Shelf
       </button>
+      }
       <button class="bulk-btn bulk-rearrange" (click)="openRearrangeModal()">
         <i class="bi bi-arrow-repeat"></i> Rearrange Shelves
       </button>

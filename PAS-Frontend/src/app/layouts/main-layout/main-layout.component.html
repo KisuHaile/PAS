@@ -38,7 +38,7 @@
           (click)="toggleNotifications($event)"
         >
           <i class="bi bi-bell"></i>
-          <span class="notification-badge" *ngIf="quickNotifications().length > 0">{{ quickNotifications().length }}</span>
+          <span class="notification-badge" *ngIf="unreadQuickCount() > 0">{{ unreadQuickCount() }}</span>
         </button>
 
         @if (notificationsOpen) {
@@ -46,10 +46,10 @@
             <header class="popover-header">
               <div class="popover-header-content">
                 <h2>{{ notificationsPopoverTitle() }}</h2>
-                <span class="notification-count">{{ quickNotifications().length }} new</span>
+                <span class="notification-count">{{ unreadQuickCount() }} unread</span>
               </div>
               <div class="popover-header-actions">
-                @if (quickNotifications().length > 0) {
+                @if (unreadQuickCount() > 0) {
                   <button
                     type="button"
                     class="popover-mark-all-btn"
@@ -73,29 +73,36 @@
             </header>
 
             <div class="popover-list">
-              @for (item of quickNotifications(); track item.title + item.time; let i = $index) {
-                <article class="popover-item">
+              @for (item of quickNotifications(); track item.id || (item.title + item.time); let i = $index) {
+                <article
+                  class="popover-item"
+                  [class.popover-item--unread]="!item.isRead"
+                  [class.popover-item--read]="item.isRead"
+                  (click)="onPopoverNotificationClick(item)"
+                >
                   <div class="popover-item-icon" [class]="'popover-item-icon--' + (item.type || 'info')">
-                    <i class="bi" [class.bi-check-circle-fill]="item.type === 'approved' || item.type === 'completed'"
-                                  [class.bi-x-circle-fill]="item.type === 'rejected'"
-                                  [class.bi-clock-fill]="item.type === 'submitted'"
+                    <i class="bi" [class.bi-check-circle-fill]="item.type === 'approved' || item.type === 'completed' || item.type === 'success'"
+                                  [class.bi-x-circle-fill]="item.type === 'rejected' || item.type === 'error'"
+                                  [class.bi-clock-fill]="item.type === 'submitted' || item.type === 'warning'"
                                   [class.bi-info-circle-fill]="!item.type || item.type === 'info'"></i>
                   </div>
                   <div class="popover-item-content">
                     <p class="popover-item-title">{{ item.title }}</p>
                     <p class="popover-item-text">{{ item.message }}</p>
-                    <span class="popover-item-time">{{ item.time }}</span>
+                    <span class="popover-item-time">{{ item.time }}@if (item.isRead) { · Read }</span>
                   </div>
                   <div class="popover-item-actions">
-                    <button
-                      type="button"
-                      class="popover-item-action-btn"
-                      title="Mark as read"
-                      aria-label="Mark notification as read"
-                      (click)="markWorkflowNotificationAsRead(item.id || ''); $event.stopPropagation()"
-                    >
-                      <i class="bi bi-check2"></i>
-                    </button>
+                    @if (!item.isRead) {
+                      <button
+                        type="button"
+                        class="popover-item-action-btn"
+                        title="Mark as read"
+                        aria-label="Mark notification as read"
+                        (click)="markWorkflowNotificationAsRead(item.id || ''); $event.stopPropagation()"
+                      >
+                        <i class="bi bi-check2"></i>
+                      </button>
+                    }
                     <button
                       type="button"
                       class="popover-item-action-btn popover-item-action-btn--dismiss"
@@ -110,7 +117,7 @@
               } @empty {
                 <div class="popover-empty">
                   <i class="bi bi-bell-slash"></i>
-                  <p>No new notifications</p>
+                  <p>No notifications</p>
                 </div>
               }
             </div>

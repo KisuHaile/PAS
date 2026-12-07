@@ -40,7 +40,7 @@ export class ServiceRequestDetailComponent implements OnInit {
     if (this.requestId) {
       this.loadServiceRequest();
     } else {
-      this.router.navigate(['/admin/requisitions']);
+      this.router.navigate([this.getBaseRoute()]);
     }
   }
 
@@ -92,13 +92,17 @@ export class ServiceRequestDetailComponent implements OnInit {
     });
   }
 
+  private getBaseRoute(): string {
+    return this.router.url.startsWith('/storekeeper') ? '/storekeeper/requests' : '/admin/requisitions';
+  }
+
   // Navigation
   goBack(): void {
-    this.router.navigate(['/admin/requisitions']);
+    this.router.navigate([this.getBaseRoute()]);
   }
 
   editRequest(): void {
-    this.router.navigate(['/admin/requisitions', this.requestId, 'edit']);
+    this.router.navigate([this.getBaseRoute(), this.requestId, 'edit']);
   }
 
   // Approval Actions
@@ -262,7 +266,7 @@ export class ServiceRequestDetailComponent implements OnInit {
         next: (response) => {
           if (response.success) {
             alert('Service request deleted successfully');
-            this.router.navigate(['/admin/requisitions']);
+            this.router.navigate([this.getBaseRoute()]);
           } else {
             alert('Failed to delete request: ' + response.message);
           }
@@ -361,11 +365,13 @@ export class ServiceRequestDetailComponent implements OnInit {
   }
 
   canApprove(): boolean {
+    if (this.router.url.startsWith('/storekeeper')) return false;
     const request = this.serviceRequest();
     return request?.status?.toLowerCase() === 'pending';
   }
 
   canReject(): boolean {
+    if (this.router.url.startsWith('/storekeeper')) return false;
     const request = this.serviceRequest();
     return request?.status?.toLowerCase() === 'pending';
   }

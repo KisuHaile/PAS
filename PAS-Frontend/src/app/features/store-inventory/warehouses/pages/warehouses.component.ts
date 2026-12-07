@@ -1,6 +1,7 @@
 import { Component, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -9,6 +10,9 @@ import { TooltipComponent, GridComponent, LegendComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
 import { ShelvesService } from '../../../../core/services/shelves.service';
+import { AuthService } from '../../../../core/services/auth.service';
+import { UsersService } from '../../../../core/services/users.service';
+import { LocationMapPickerComponent, MapPickedLocation } from '../../../../shared/components/location-map-picker/location-map-picker.component';
 
 echarts.use([BarChart, PieChart, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer]);
 
@@ -40,14 +44,30 @@ interface ShelfInfo {
 @Component({
   selector: 'app-warehouses',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgxEchartsDirective],
+  imports: [CommonModule, FormsModule, NgxEchartsDirective, LocationMapPickerComponent],
   providers: [provideEchartsCore({ echarts })],
   templateUrl: './warehouses.component.html',
   styleUrls: ['./warehouses.component.scss']
 })
 export class WarehousesComponent {
+  private readonly router = inject(Router);
+  private readonly authService = inject(AuthService);
   private readonly warehousesService = inject(WarehousesService);
   private readonly shelvesService = inject(ShelvesService);
+  private readonly usersService = inject(UsersService);
+
+  showMapPicker = signal(false);
+  mapLat = signal('');
+  mapLng = signal('');
+  storekeeperNames = signal<string[]>([]);
+
+  readonly isStorekeeperMode = computed(() => {
+    if (this.router.url.startsWith('/storekeeper')) return true;
+    const roles = (this.authService.getCurrentUser()?.roles ?? []).map((r) =>
+      r.toLowerCase().replace(/[^a-z]/g, ''),
+    );
+    return roles.includes('storekeeper') && !roles.includes('admin') && !roles.includes('manager');
+  });
 
   searchTerm = signal('');
   statusFilter = signal('All');
@@ -70,6 +90,7 @@ export class WarehousesComponent {
     capacity: 10000,
     managerName: '',
     contactNumber: '',
+    description: '',
     isActive: true,
   };
 
@@ -230,6 +251,37 @@ export class WarehousesComponent {
       }
     });
     this.loadWarehouses();
+    this.loadStorekeepers();
+  }
+
+  private loadStorekeepers(): void {
+    this.usersService.getUsers(1, 200).subscribe({
+      next: (res: any) => {
+        const raw = res?.data?.items ?? (Array.isArray(res?.data) ? res.data : []);
+        const storekeepers = (raw || []).filter((u: any) =>
+          String(u.roleName || u.role || '').toLowerCase().includes('store'),
+        );
+        const source = storekeepers.length > 0 ? storekeepers : raw;
+        const names = Array.from(
+          new Set(
+            (source || [])
+              .map((u: any) => String(u.employeeName || u.fullName || u.username || '').trim())
+              .filter(Boolean),
+          ),
+        ) as string[];
+        this.storekeeperNames.set(names);
+      },
+      error: () => this.storekeeperNames.set([]),
+    });
+  }
+
+  onMapLocationPicked(picked: MapPickedLocation): void {
+    this.mapLat.set(picked.latitude);
+    this.mapLng.set(picked.longitude);
+    const label = picked.displayName || picked.addressLine1 || picked.city;
+    this.modalForm.location = label
+      ? `${label} (${picked.latitude}, ${picked.longitude})`
+      : `${picked.latitude}, ${picked.longitude}`;
   }
 
   loadWarehouses(): void {
@@ -343,7 +395,14 @@ export class WarehousesComponent {
   }
 
   openAddModal(): void {
+    if (this.isStorekeeperMode()) {
+      this.notification.set({ type: 'error', message: 'Adding warehouses is forbidden in the Storekeeper workspace.' });
+      return;
+    }
     this.selectedWarehouse.set(null);
+    this.showMapPicker.set(false);
+    this.mapLat.set('');
+    this.mapLng.set('');
     this.modalForm = {
       warehouseName: '',
       warehouseCode: '',
@@ -351,6 +410,7 @@ export class WarehousesComponent {
       capacity: 10000,
       managerName: '',
       contactNumber: '',
+      description: '',
       isActive: true,
     };
     this.formErrors.set({});
@@ -360,6 +420,9 @@ export class WarehousesComponent {
 
   openEditModal(warehouse: Warehouse): void {
     this.selectedWarehouse.set(warehouse);
+    this.showMapPicker.set(false);
+    this.mapLat.set('');
+    this.mapLng.set('');
     this.modalForm = {
       warehouseName: warehouse.name,
       warehouseCode: warehouse.code,
@@ -367,6 +430,7 @@ export class WarehousesComponent {
       capacity: warehouse.capacity,
       managerName: warehouse.managerName,
       contactNumber: warehouse.contactNumber,
+      description: warehouse.description || '',
       isActive: warehouse.status === 'Active',
     };
     this.formErrors.set({});
@@ -452,6 +516,7 @@ export class WarehousesComponent {
         contactPhone: this.modalForm.contactNumber?.trim() || '',
         managerName: this.modalForm.managerName?.trim() || '',
         contactNumber: this.modalForm.contactNumber?.trim() || '',
+        description: this.modalForm.description?.trim() || '',
         isActive: this.modalForm.isActive,
       };
 
@@ -485,6 +550,7 @@ export class WarehousesComponent {
         contactPhone: this.modalForm.contactNumber?.trim() || '',
         managerName: this.modalForm.managerName?.trim() || '',
         contactNumber: this.modalForm.contactNumber?.trim() || '',
+        description: this.modalForm.description?.trim() || '',
       };
 
       this.isLoading.set(true);
@@ -534,7 +600,7 @@ export class WarehousesComponent {
 
   exportCSV(): void {
     const whs = this.filteredWarehouses();
-    const header = 'Name,Code,Location,Items,Stock Value,Capacity,Occupancy %,Status,Manager,Contact,Created';
+    const header = 'Name,Code,Location,Items,Stock Value,Capacity,Occupancy %,Status,Storekeeper,Contact,Created';
     const rows = whs.map(w =>
       `"${w.name}","${w.code}","${w.location}",${w.items},${w.value},${w.capacity},${w.occupancy},"${w.status}","${w.managerName}","${w.contactNumber}","${w.createdAt}"`
     );

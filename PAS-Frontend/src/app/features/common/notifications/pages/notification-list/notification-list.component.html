@@ -91,10 +91,10 @@
         [class.tone-warning]="cardTone(notification) === 'tone-warning'"
         [class.tone-error]="cardTone(notification) === 'tone-error'"
         [class.tone-info]="cardTone(notification) === 'tone-info'"
-        (click)="markAsRead(notification.id, $event)"
+        (click)="openNotificationTarget(notification, $event)"
         role="button"
         tabindex="0"
-        (keydown.enter)="markAsRead(notification.id, $event)"
+        (keydown.enter)="openNotificationTarget(notification, $event)"
       >
         <div class="n-card__accent"></div>
         <div class="n-card__icon"><i class="bi {{ getIconClass(notification.message) }}"></i></div>
@@ -110,6 +110,8 @@
             <button class="n-act n-act--read" title="Mark read" (click)="markAsRead(notification.id, $event)">
               <i class="bi bi-envelope-open"></i>
             </button>
+          } @else {
+            <span class="n-act" title="Read" style="opacity:0.55;cursor:default;"><i class="bi bi-check2-all"></i></span>
           }
           <button class="n-act n-act--del" title="Dismiss" (click)="dismissNotification(notification.id, $event)">
             <i class="bi bi-x"></i>

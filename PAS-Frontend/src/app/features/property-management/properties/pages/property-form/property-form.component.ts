@@ -3,14 +3,18 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { PropertiesService } from '../../../../../core/services/properties.service';
 import { PropertyTypesService } from '../../../../../core/services/property-types.service';
 import { PropertyCategoriesService } from '../../../../../core/services/property-categories.service';
-import { LocationsService } from '../../../../../core/services/locations.service';
+import { LocationsService, LocationDetailMetadataDto } from '../../../../../core/services/locations.service';
 import { SafetyBoxesService } from '../../../../../core/services/safety-boxes.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
 import { QrCodeService, DecodedQrPayload } from '../../../../../core/services/qr-code.service';
 import { QrScannerModalComponent } from '../../../../../shared/components/qr-scanner-modal/qr-scanner-modal.component';
+import { LocationMapPickerComponent, MapPickedLocation } from '../../../../../shared/components/location-map-picker/location-map-picker.component';
+import { findBestMatchingLocationId, formatPinnedLocationLabel } from '../../../../../core/utils/location-map.util';
 
 interface FormData {
   tagNumber: string;
@@ -41,7 +45,7 @@ interface FormData {
 @Component({
   selector: 'app-property-form',
   standalone: true,
-  imports: [CommonModule, FormsModule, QrScannerModalComponent],
+  imports: [CommonModule, FormsModule, QrScannerModalComponent, LocationMapPickerComponent],
   templateUrl: './property-form.component.html',
   styleUrls: ['./property-form.component.scss']
 })
@@ -61,6 +65,11 @@ export class PropertyFormComponent implements OnInit {
   isEditMode = computed(() => !!this.editingId());
   isSubmitting = signal(false);
   showQrScanner = signal(false);
+  showMapPicker = signal(false);
+  mapLat = signal('');
+  mapLng = signal('');
+  lastPinnedMapLocation = signal<MapPickedLocation | null>(null);
+  creatingPinnedLocation = signal(false);
   qrPreviewUrl = signal<string | null>(null);
   decodedQr = signal<DecodedQrPayload | null>(null);
   currentStep = signal(1);
@@ -99,7 +108,7 @@ export class PropertyFormComponent implements OnInit {
     { value: 'office-depot', label: 'Office Depot Trading' },
     { value: 'global-suppliers', label: 'Global Suppliers Inc' }
   ];
-  locations = signal<{ value: string; label: string; locationType: string; isActive: boolean }[]>([]);
+  locations = signal<{ value: string; label: string; locationType: string; isActive: boolean; latitude?: string; longitude?: string; city?: string }[]>([]);
   selectedLocationType = signal<string>('');
   availableLocationTypes = computed(() => {
     const types = Array.from(
@@ -229,15 +238,28 @@ export class PropertyFormComponent implements OnInit {
       }
     });
 
-    this.locationsService.getAll().subscribe({
-      next: (res: any) => {
-        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
-        const mapped = list.map((l: any) => ({
-          value: String(l.id),
-          label: l.name || 'Location',
-          locationType: String(l.locationType || 'Department'),
-          isActive: l.isActive !== false,
-        }));
+    forkJoin({
+      locs: this.locationsService.getAll().pipe(catchError(() => of({ data: [] }))),
+      details: this.locationsService.getAllDetails().pipe(catchError(() => of({ data: [] as LocationDetailMetadataDto[] }))),
+    }).subscribe({
+      next: ({ locs, details }: any) => {
+        const detMap = new Map<string, LocationDetailMetadataDto>();
+        for (const d of (details?.data ?? [])) {
+          if (d?.locationId) detMap.set(String(d.locationId).toLowerCase(), d);
+        }
+        const list = Array.isArray(locs?.data) ? locs.data : (locs?.data?.items || []);
+        const mapped = list.map((l: any) => {
+          const det = detMap.get(String(l.id).toLowerCase());
+          return {
+            value: String(l.id),
+            label: l.name || 'Location',
+            locationType: String(l.locationType || 'Department'),
+            isActive: l.isActive !== false,
+            latitude: det?.latitude,
+            longitude: det?.longitude,
+            city: det?.city,
+          };
+        });
         this.locations.set(mapped);
         const currentLocId = this.formData().location;
         if (currentLocId && !this.selectedLocationType()) {
@@ -261,6 +283,10 @@ export class PropertyFormComponent implements OnInit {
           })),
           { value: 'none', label: 'None' }
         ]);
+        const currentBox = this.formData().safetyBox;
+        if (currentBox && currentBox !== 'none') {
+          this.onSafetyBoxChange();
+        }
       }
     });
   }
@@ -297,6 +323,80 @@ export class PropertyFormComponent implements OnInit {
     if (!keepBox) {
       this.shelves.set([]);
     }
+  }
+
+  onMapLocationPicked(picked: MapPickedLocation): void {
+    this.mapLat.set(picked.latitude);
+    this.mapLng.set(picked.longitude);
+    this.lastPinnedMapLocation.set(picked);
+    const candidates = this.locations().map((l) => ({
+      id: l.value,
+      name: l.label,
+      latitude: l.latitude,
+      longitude: l.longitude,
+      city: l.city,
+    }));
+    const matchedId = findBestMatchingLocationId(picked, candidates);
+    if (matchedId) {
+      const matched = this.locations().find((l) => l.value === matchedId);
+      if (matched?.locationType) {
+        this.selectedLocationType.set(matched.locationType);
+      }
+      this.onLocationChange(matchedId);
+      this.showNotification(`Matched registered location: "${matched?.label || ''}"`, 'success');
+    }
+  }
+
+  createAndSelectPinnedLocation(): void {
+    const picked = this.lastPinnedMapLocation();
+    if (!picked || this.creatingPinnedLocation()) return;
+    const name = formatPinnedLocationLabel(picked);
+    const locType = this.selectedLocationType() || 'Department';
+    this.creatingPinnedLocation.set(true);
+    this.locationsService.create({ name, locationType: locType, isActive: true }).subscribe({
+      next: (res) => {
+        const newId = String(res?.data ?? '');
+        const finish = () => {
+          this.creatingPinnedLocation.set(false);
+          if (newId) {
+            this.locations.update((list) => [
+              ...list,
+              {
+                value: newId,
+                label: name,
+                locationType: locType,
+                isActive: true,
+                latitude: picked.latitude,
+                longitude: picked.longitude,
+                city: picked.city,
+              },
+            ]);
+            this.selectedLocationType.set(locType);
+            this.onLocationChange(newId);
+            this.showMapPicker.set(false);
+            this.signalRService.notifyLocalChange('Location', 'created', newId);
+            this.showNotification(`Created & selected "${name}".`, 'success');
+          }
+        };
+        if (newId) {
+          this.locationsService.saveDetails(newId, {
+            locationId: newId,
+            addressLine1: picked.addressLine1 || '',
+            city: picked.city || '',
+            zipCode: picked.zipCode || '',
+            latitude: picked.latitude,
+            longitude: picked.longitude,
+            allowStorage: true,
+          }).subscribe({ next: finish, error: finish });
+        } else {
+          finish();
+        }
+      },
+      error: () => {
+        this.creatingPinnedLocation.set(false);
+        this.showNotification('Could not register pinned location.', 'error');
+      },
+    });
   }
 
   onSafetyBoxChange(): void {
@@ -530,7 +630,7 @@ export class PropertyFormComponent implements OnInit {
 
   cancelConfirm(): void {
     this.showCancelConfirm.set(false);
-    this.router.navigate(['/admin/properties']);
+    this.router.navigate([`${this.getRolePrefix()}/properties`]);
   }
 
   cancelDismiss(): void {

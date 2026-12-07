@@ -62,6 +62,20 @@ export interface CreateServiceRequestItemRequest {
   shelfId?: string;
 }
 
+export interface UpdateServiceRequestItemRequest {
+  itemId: string;
+  srDetailId?: string;
+  requestedQty: number;
+  preferredShelfId?: string;
+  notes?: string;
+}
+
+export interface UpdateServiceRequestRequest {
+  id: string;
+  remarks?: string;
+  items: UpdateServiceRequestItemRequest[];
+}
+
 /** POST /api/ServiceRequests/{id}/approve — ApproveServiceRequestCommand */
 export interface ApproveServiceRequestRequest {
   id: string;
@@ -145,6 +159,32 @@ export class ServiceRequestService {
     const body = { command: buildCreateServiceRequestCommand(data) };
     return this.apiService.post<unknown>('ServiceRequests', body).pipe(
       map((raw) => this.normalizeEnvelope<string>(raw)),
+    );
+  }
+
+  update(id: string, data: UpdateServiceRequestRequest): Observable<ApiResponse<unknown>> {
+    const body = {
+      id,
+      remarks: data.remarks ?? '',
+      items: data.items.map((i) => {
+        const row: Record<string, unknown> = {
+          itemId: i.itemId,
+          requestedQty: i.requestedQty,
+        };
+        if (i.srDetailId && isGuidString(i.srDetailId)) {
+          row['srDetailId'] = i.srDetailId;
+        }
+        if (i.preferredShelfId && isGuidString(i.preferredShelfId)) {
+          row['preferredShelfId'] = i.preferredShelfId;
+        }
+        if (i.notes) {
+          row['notes'] = i.notes;
+        }
+        return row;
+      }),
+    };
+    return this.apiService.put<unknown>(`ServiceRequests/${id}`, body).pipe(
+      map((raw) => this.normalizeEnvelope(raw)),
     );
   }
 

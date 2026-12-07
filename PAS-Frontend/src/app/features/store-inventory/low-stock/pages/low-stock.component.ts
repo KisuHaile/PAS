@@ -7,6 +7,9 @@ import { forkJoin, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 import { ItemMasterService } from '../../../../core/services/item-master.service';
 import { InventoryValuationItemDto, ReportsService } from '../../../../core/services/reports.service';
+import { ServiceRequestService } from '../../../requisition/service-requests/services/service-request.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
+import { ApiService } from '../../../../core/services/api.service';
 
 type AlertSeverity = 'Critical' | 'Warning' | 'Info';
 type AlertThreshold = 'Critical Only' | 'Critical & Warning' | 'All Low Stock';
@@ -96,6 +99,9 @@ function estimateDaysUntilEmpty(current: number, minStock: number): number {
 export class LowStockComponent implements OnInit {
   private readonly inventory = inject(InventoryService);
   private readonly warehousesService = inject(WarehousesService);
+  private readonly serviceRequestService = inject(ServiceRequestService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly apiService = inject(ApiService);
   private readonly warehouseNameToId = new Map<string, string>();
 
   loading = signal(false);
@@ -346,9 +352,49 @@ export class LowStockComponent implements OnInit {
   createOrder(): void {
     const item = this.selectedItem();
     if (!item) return;
-    this.notification.set({ type: 'success', message: `Purchase order created for ${item.name} (Qty: ${this.orderQuantity()})` });
-    this.autoDismiss();
-    this.closeReorderModal();
+    const qty = Math.max(1, Number(this.orderQuantity()) || 1);
+    const isGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(item.itemId || ''));
+
+    if (isGuid) {
+      this.serviceRequestService.create({
+        department: 'Warehouse',
+        purpose: `Low Stock Restock Request: ${item.name} (${item.sku})`,
+        urgency: item.severity === 'Critical' ? 'urgent' : 'high',
+        notes: this.orderNotes() || `Requested quantity: ${qty} ${item.unit}`,
+        items: [{ itemId: item.itemId, requestedQty: qty }],
+      }).subscribe({
+        next: (res) => {
+          if (res?.success) {
+            this.signalRService.notifyLocalChange('ServiceRequest', 'created', String(res.data || ''));
+            this.notification.set({ type: 'success', message: `Restock request sent to Admin for ${item.name} (Qty: ${qty})` });
+          } else {
+            this.notification.set({ type: 'error', message: res?.message || 'Failed to send restock request to Admin.' });
+          }
+          this.autoDismiss();
+          this.closeReorderModal();
+        },
+        error: () => {
+          this.notification.set({ type: 'error', message: 'Failed to submit restock request to server.' });
+          this.autoDismiss();
+        }
+      });
+      return;
+    }
+
+    this.apiService.post<unknown>('Notifications/notify-admins', {
+      message: `Storekeeper requested restock for ${item.name} (${item.sku}), Qty: ${qty}.`
+    }).subscribe({
+      next: () => {
+        this.signalRService.notifyLocalChange('Notification', 'created');
+        this.notification.set({ type: 'success', message: `Restock notification sent to Admin for ${item.name} (Qty: ${qty})` });
+        this.autoDismiss();
+        this.closeReorderModal();
+      },
+      error: () => {
+        this.notification.set({ type: 'error', message: 'Failed to notify Admin.' });
+        this.autoDismiss();
+      }
+    });
   }
 
   onSearch(e: Event): void {

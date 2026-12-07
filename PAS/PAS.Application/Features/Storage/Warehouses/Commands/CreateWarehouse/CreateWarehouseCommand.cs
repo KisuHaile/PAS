@@ -4,7 +4,7 @@ using MediatR;
 
 namespace Application.Features.Storage.Warehouses.Commands;
 
-[Authorize(Permissions = Permissions.Warehouses.Create)]
+[Authorize(Roles = "Admin,Manager", Permissions = Permissions.Warehouses.Create)]
 public record CreateWarehouseCommand : IRequest<Result<Guid>>
 {
     public string WarehouseName { get; init; } = string.Empty;

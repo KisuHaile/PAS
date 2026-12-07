@@ -1,8 +1,11 @@
 import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { InspectionsService, InspectionDto } from '../../../../core/services/inspections.service';
+import { ReceivingNoteService, GrnInspectorAssignmentDto } from '../../receiving-notes/services/receiving-note.service';
 import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface InspectionChecklist {
@@ -27,29 +30,7 @@ interface InspectionLog {
   supplierName: string;
 }
 
-const MOCK_LOGS: InspectionLog[] = [
-  { id: 'INSP-001', date: '2026-05-29', grnNumber: 'GRN-2405-001', itemName: 'Laptop Dell Latitude 5540', inspectorName: 'James Kariuki', result: 'Pass', details: 'All 25 units passed inspection', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'All units meet specification', disposition: 'Released to stock', supplierName: 'Tech Supplies Ltd' },
-  { id: 'INSP-002', date: '2026-05-28', grnNumber: 'GRN-2405-002', itemName: 'HP LaserJet Printer', inspectorName: 'Grace Wanjiku', result: 'Fail', details: '3 of 10 units have paper feed issues', checklist: { packaging: true, physicalCondition: false, serialNumbers: true, accessories: true, powerOnTest: false }, comments: 'Paper tray misaligned on 3 units, power test failed on 1 unit', disposition: '3 units quarantined, 1 unit returned to supplier', supplierName: 'Office Solutions Ltd' },
-  { id: 'INSP-003', date: '2026-05-27', grnNumber: 'GRN-2405-003', itemName: 'Server Rack Cabinet', inspectorName: 'Peter Otieno', result: 'Pass', details: 'All items verified against PO', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'Heavy items - forklift used for unloading', disposition: 'Released to data center', supplierName: 'DataServ Ltd' },
-  { id: 'INSP-004', date: '2026-05-26', grnNumber: 'GRN-2405-004', itemName: 'Network Switch 48-Port', inspectorName: 'James Kariuki', result: 'Partial', details: 'Cable management kit missing from 5 units', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: false, powerOnTest: true }, comments: 'Cable management brackets not included in packaging', disposition: '5 units held - supplier to provide missing accessories', supplierName: 'NetPro Systems' },
-  { id: 'INSP-005', date: '2026-05-25', grnNumber: 'GRN-2405-005', itemName: 'External Hard Drive 2TB', inspectorName: 'Grace Wanjiku', result: 'Pass', details: '50 units all functional', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'Batch testing completed successfully', disposition: 'Released to stores', supplierName: 'Tech Supplies Ltd' },
-  { id: 'INSP-006', date: '2026-05-24', grnNumber: 'GRN-2405-006', itemName: 'Monitor 27" 4K', inspectorName: 'John Mwangi', result: 'Fail', details: '2 units have dead pixels', checklist: { packaging: true, physicalCondition: false, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'Dead pixels on left side of screen on 2 units', disposition: '2 units returned - warranty claim filed', supplierName: 'ViewTech Displays' },
-  { id: 'INSP-007', date: '2026-05-23', grnNumber: 'GRN-2405-007', itemName: 'UPS Battery Backup 1500VA', inspectorName: 'Peter Otieno', result: 'Pass', details: '20 units all passed load test', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'Battery charge levels verified', disposition: 'Released to IT stores', supplierName: 'PowerGuard Ltd' },
-  { id: 'INSP-008', date: '2026-05-22', grnNumber: 'GRN-2405-008', itemName: 'Cat6 Ethernet Cable 10m', inspectorName: 'James Kariuki', result: 'Partial', details: '15 boxes received, 2 boxes have incorrect colour', checklist: { packaging: true, physicalCondition: true, serialNumbers: false, accessories: false, powerOnTest: true }, comments: 'Colour mismatch - blue instead of grey', disposition: '2 boxes quarantined for return', supplierName: 'NetPro Systems' },
-  { id: 'INSP-009', date: '2026-05-21', grnNumber: 'GRN-2405-009', itemName: 'Keyboard & Mouse Combo', inspectorName: 'Grace Wanjiku', result: 'Pass', details: '100 units all functional', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'Sample testing of 20 units all passed', disposition: 'Released to general stores', supplierName: 'Office Solutions Ltd' },
-  { id: 'INSP-010', date: '2026-05-20', grnNumber: 'GRN-2405-010', itemName: 'Webcam 1080p', inspectorName: 'John Mwangi', result: 'Fail', details: '8 units have microphone issues', checklist: { packaging: true, physicalCondition: true, serialNumbers: false, accessories: true, powerOnTest: false }, comments: 'Microphone not detected on 8 units, serial numbers missing on packaging', disposition: '8 units returned, supplier notified', supplierName: 'Tech Supplies Ltd' },
-  { id: 'INSP-011', date: '2026-05-19', grnNumber: 'GRN-2405-011', itemName: 'Wireless Access Point', inspectorName: 'Peter Otieno', result: 'Pass', details: '30 units all configured and tested', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'Firmware updated before acceptance', disposition: 'Released to network team', supplierName: 'NetPro Systems' },
-  { id: 'INSP-012', date: '2026-05-18', grnNumber: 'GRN-2405-012', itemName: 'Desk Mount Dual Monitor Arm', inspectorName: 'James Kariuki', result: 'Partial', details: 'Missing VESA mount screws in 10 units', checklist: { packaging: true, physicalCondition: true, serialNumbers: false, accessories: false, powerOnTest: false }, comments: 'Screw packets not included in boxes', disposition: 'Supplier sending replacement screws', supplierName: 'Office Solutions Ltd' },
-  { id: 'INSP-013', date: '2026-05-17', grnNumber: 'GRN-2405-013', itemName: 'USB-C Hub Multiport', inspectorName: 'Grace Wanjiku', result: 'Pass', details: '40 units all tested OK', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'HDMI and USB ports verified', disposition: 'Released to stores', supplierName: 'Tech Supplies Ltd' },
-  { id: 'INSP-014', date: '2026-05-16', grnNumber: 'GRN-2405-014', itemName: 'Smartboard Interactive Display', inspectorName: 'John Mwangi', result: 'Fail', details: 'Touch calibration off on 1 unit, dead pixels on another', checklist: { packaging: true, physicalCondition: false, serialNumbers: true, accessories: true, powerOnTest: false }, comments: 'Calibration software needs update, panel defect on unit 2', disposition: '1 unit returned, 1 unit held for technician review', supplierName: 'ViewTech Displays' },
-  { id: 'INSP-015', date: '2026-05-15', grnNumber: 'GRN-2405-015', itemName: 'Laptop Docking Station', inspectorName: 'Peter Otieno', result: 'Pass', details: '35 units all passed connectivity test', checklist: { packaging: true, physicalCondition: true, serialNumbers: true, accessories: true, powerOnTest: true }, comments: 'Dual monitor output verified on each unit', disposition: 'Released to IT equipment store', supplierName: 'DataServ Ltd' },
-];
-
 const WEEK_LABELS = ['May 4', 'May 11', 'May 18', 'May 25', 'Jun 1', 'Jun 8', 'Jun 15', 'Jun 22'];
-
-const CHART_PASS = [18, 22, 15, 25, 20, 28, 24, 30];
-const CHART_FAIL = [4, 3, 6, 2, 5, 1, 3, 2];
-const CHART_PARTIAL = [3, 5, 2, 4, 3, 6, 2, 4];
 
 @Component({
   selector: 'app-inspection-logs',
@@ -60,6 +41,7 @@ const CHART_PARTIAL = [3, 5, 2, 4, 3, 6, 2, 4];
 })
 export class InspectionLogsComponent implements OnInit {
   private readonly inspectionsService = inject(InspectionsService);
+  private readonly receivingNoteService = inject(ReceivingNoteService);
   private readonly signalRService = inject(SignalRService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -78,7 +60,6 @@ export class InspectionLogsComponent implements OnInit {
   allLogs = signal<InspectionLog[]>([]);
   loading = signal(false);
   error = signal<string | null>(null);
-  useMockData = signal(false);
 
   chartPass = signal<number[]>([]);
   chartFail = signal<number[]>([]);
@@ -164,11 +145,31 @@ export class InspectionLogsComponent implements OnInit {
   loadLogs(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.inspectionsService.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
-      next: (res: any) => {
+    forkJoin({
+      inspRes: this.inspectionsService.getAll({ pageNumber: 1, pageSize: 200 }),
+      notesRes: this.receivingNoteService.getAll({ pageNumber: 1, pageSize: 200 }).pipe(catchError(() => of({ data: [] as any[] }))),
+      assignRes: this.receivingNoteService.getAssignments().pipe(catchError(() => of({ data: [] as GrnInspectorAssignmentDto[] }))),
+    }).subscribe({
+      next: ({ inspRes: res, notesRes, assignRes }: any) => {
         const list: InspectionDto[] = Array.isArray(res?.data?.items)
           ? res.data.items
           : Array.isArray(res?.data) ? res.data : [];
+
+        const notesList = Array.isArray(notesRes?.data) ? notesRes.data : [];
+        const supplierByNoteId = new Map<string, string>();
+        for (const n of notesList) {
+          if (n.id && n.supplierName) {
+            supplierByNoteId.set(String(n.id).toLowerCase(), String(n.supplierName));
+          }
+        }
+
+        const assignByNoteId = new Map<string, GrnInspectorAssignmentDto>();
+        for (const a of (assignRes?.data ?? [])) {
+          if (a.receivingNoteId) {
+            assignByNoteId.set(String(a.receivingNoteId).toLowerCase(), a);
+          }
+        }
+
         const mapped: InspectionLog[] = list.map((d) => {
           const items = Array.isArray(d.items) ? d.items : [];
           const hasRejected = items.some((i) => Number(i.rejectedQuantity || 0) > 0);
@@ -178,12 +179,19 @@ export class InspectionLogsComponent implements OnInit {
             : (hasAccepted && hasRejected ? 'Partial' : 'Fail');
           const itemNames = items.map((i) => i.itemName).filter(Boolean).join(', ') || 'Received Items';
           const dateStr = d.inspectionDate ? new Date(d.inspectionDate).toISOString().split('T')[0] : '';
+          const noteKey = String(d.receivingNoteId || '').toLowerCase();
+          const assign = assignByNoteId.get(noteKey);
+          const resolvedInspector = (d.inspectorName && d.inspectorName.trim())
+            || (assign?.assigneeName && assign.assigneeName.trim())
+            || 'Inspector';
+          const resolvedSupplier = supplierByNoteId.get(noteKey) || '—';
+
           return {
             id: d.id,
             date: dateStr,
             grnNumber: d.grnNumber || '—',
             itemName: itemNames,
-            inspectorName: d.inspectorName || 'Inspector',
+            inspectorName: resolvedInspector,
             result,
             details: `${d.receivedQuantity || 0} units inspected`,
             checklist: {
@@ -195,17 +203,15 @@ export class InspectionLogsComponent implements OnInit {
             },
             comments: d.deviationNotes || '',
             disposition: d.isPassed ? 'Released to stock' : 'Quarantined / Rejected',
-            supplierName: '',
+            supplierName: resolvedSupplier,
           };
         });
         this.allLogs.set(mapped);
-        this.useMockData.set(false);
         this.updateChartsFromLogs(mapped);
         this.loading.set(false);
       },
       error: () => {
         this.allLogs.set([]);
-        this.useMockData.set(false);
         this.updateChartsFromLogs([]);
         this.error.set('Could not load inspection logs from server.');
         this.loading.set(false);

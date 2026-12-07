@@ -1,11 +1,11 @@
 <div class="categories-container">
   <div class="page-header">
     <div class="header-info">
-      <h1>Categories</h1>
-      <p class="subtitle">Organize items into hierarchical categories</p>
+      <h1>{{ isStorekeeperMode() ? 'Subcategories' : 'Categories' }}</h1>
+      <p class="subtitle">{{ isStorekeeperMode() ? 'Create and manage subcategories under Admin property categories' : 'Organize items into hierarchical categories' }}</p>
     </div>
-    <button class="btn btn-primary" (click)="openAddModal()">
-      <i class="bi bi-plus-lg"></i> Add New
+    <button class="btn btn-primary" (click)="openAddModal()" [disabled]="isStorekeeperMode() && getRootCategories().length === 0">
+      <i class="bi bi-plus-lg"></i> {{ isStorekeeperMode() ? 'Add Subcategory' : 'Add New' }}
     </button>
   </div>
 
@@ -189,12 +189,19 @@
                     <button class="action-btn" (click)="openCategoryItemsModal(cat)" title="View">
                       <i class="bi bi-eye"></i>
                     </button>
-                    <button class="action-btn" (click)="editCategory(cat)" title="Edit">
-                      <i class="bi bi-pencil"></i>
-                    </button>
-                    <button class="action-btn" (click)="deleteCategory(cat)" title="Delete">
-                      <i class="bi bi-trash"></i>
-                    </button>
+                    @if (cat.parentCategory === '-') {
+                      <button class="action-btn" (click)="openAddModal(cat.id)" title="Add Subcategory">
+                        <i class="bi bi-folder-plus"></i>
+                      </button>
+                    }
+                    @if (!isStorekeeperMode() || cat.parentCategory !== '-') {
+                      <button class="action-btn" (click)="editCategory(cat)" title="Edit">
+                        <i class="bi bi-pencil"></i>
+                      </button>
+                      <button class="action-btn" (click)="deleteCategory(cat)" title="Delete">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    }
                     @if (cat.subcategories > 0) {
                       <button class="action-btn" (click)="viewSubcategories(cat)" title="Subcategories">
                         <i class="bi bi-folder"></i>
@@ -224,8 +231,8 @@
             <i class="bi bi-folder-plus"></i>
           </div>
           <div>
-            <h3>{{ isEditingCategory() ? 'Edit Category' : 'Add New Category' }}</h3>
-            <p class="modal-subtitle">{{ isEditingCategory() ? 'Update category details' : 'Create a new category in the hierarchy' }}</p>
+            <h3>{{ isEditingCategory() ? (isStorekeeperMode() ? 'Edit Subcategory' : 'Edit Category') : (isStorekeeperMode() ? 'Add New Subcategory' : 'Add New Category') }}</h3>
+            <p class="modal-subtitle">{{ isStorekeeperMode() ? 'Select an Admin category and enter the subcategory details' : (isEditingCategory() ? 'Update category details' : 'Create a new category in the hierarchy') }}</p>
           </div>
         </div>
         <button class="btn-close" (click)="closeAddModal()">
@@ -235,24 +242,34 @@
       <div class="modal-body">
         <form [formGroup]="categoryForm" (ngSubmit)="saveCategory()">
           <div class="form-section">
-            <h4>Category Information</h4>
+            <h4>{{ isStorekeeperMode() ? 'Subcategory Information' : 'Category Information' }}</h4>
             <div class="form-grid">
               <div class="form-field full-width">
-                <label>Category Name <span class="required">*</span></label>
-                <input type="text" formControlName="name" placeholder="Enter category name">
+                <label>{{ isStorekeeperMode() ? 'Subcategory Name' : 'Category Name' }} <span class="required">*</span></label>
+                <input type="text" formControlName="name" [placeholder]="isStorekeeperMode() ? 'Enter subcategory name' : 'Enter category name'">
                 @if (categoryForm.controls.name.invalid && categoryForm.controls.name.touched) {
-                  <p class="field-error">Category name is required (min 2 characters).</p>
+                  <p class="field-error">Name is required (min 2 characters).</p>
                 }
               </div>
               <div class="form-field full-width">
-                <label>Parent Category</label>
+                <label>Parent Category (Admin Category) @if (isStorekeeperMode()) { <span class="required">*</span> }</label>
                 <select formControlName="parentCategoryId">
-                  <option value="">None (Root Category)</option>
-                  @for (cat of categories(); track cat.id) {
-                    <option [value]="cat.id">{{ cat.name }}</option>
+                  @if (isStorekeeperMode()) {
+                    <option value="">Select Admin Category...</option>
+                    @for (cat of getRootCategories(); track cat.id) {
+                      <option [value]="cat.id">{{ cat.name }}</option>
+                    }
+                  } @else {
+                    <option value="">None (Root Category)</option>
+                    @for (cat of categories(); track cat.id) {
+                      <option [value]="cat.id">{{ cat.name }}</option>
+                    }
                   }
                 </select>
-                <p class="field-hint">Leave empty to create a top-level category</p>
+                @if (isStorekeeperMode() && categoryForm.controls.parentCategoryId.invalid && categoryForm.controls.parentCategoryId.touched) {
+                  <p class="field-error">Parent category is required for Storekeepers.</p>
+                }
+                <p class="field-hint">{{ isStorekeeperMode() ? 'Storekeepers can only create subcategories under categories created by Admin.' : 'Leave empty to create a top-level category' }}</p>
               </div>
               <div class="form-field full-width">
                 <label>Description</label>

@@ -17,16 +17,6 @@ export interface ReceivingReportItem {
 export class ReceivingReportService {
   constructor(private apiService: ApiService) {}
 
-  private createMockReceivings(): ReceivingReportItem[] {
-    return [
-      { date: 'Dec 15', grnNumber: 'GRN-045', supplier: 'Tech Supplies', items: 3, quantity: 125, value: 30740, status: 'Pending' },
-      { date: 'Dec 14', grnNumber: 'GRN-044', supplier: 'Office Depot', items: 2, quantity: 50, value: 12500, status: 'Passed' },
-      { date: 'Dec 14', grnNumber: 'GRN-043', supplier: 'Global Suppliers', items: 1, quantity: 100, value: 500, status: 'Failed' },
-      { date: 'Dec 13', grnNumber: 'GRN-042', supplier: 'Paper Co', items: 2, quantity: 200, value: 5000, status: 'Passed' },
-      { date: 'Dec 12', grnNumber: 'GRN-041', supplier: 'Tech Supplies', items: 3, quantity: 75, value: 18750, status: 'Passed' }
-    ];
-  }
-
   getReceivingReport(filters?: {
     supplierId?: string;
     status?: string;
@@ -53,10 +43,10 @@ export class ReceivingReportService {
       }),
       catchError(() => {
         return of({
-          success: true,
-          message: 'Using mock receiving report data',
-          data: this.createMockReceivings(),
-          statusCode: 200
+          success: false,
+          message: 'Failed to load receiving report data from server.',
+          data: [],
+          statusCode: 500
         } as ApiResponse<ReceivingReportItem[]>);
       })
     );

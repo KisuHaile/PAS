@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
 import { ShelvesService, ShelfLocationDto } from '../../../../core/services/shelves.service';
+import { AuthService } from '../../../../core/services/auth.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -48,8 +49,17 @@ interface Shelf {
 export class WarehouseViewComponent implements OnInit {
   readonly Math = Math;
   readonly router = inject(Router);
+  private readonly authService = inject(AuthService);
   private readonly warehousesService = inject(WarehousesService);
   private readonly shelvesService = inject(ShelvesService);
+
+  readonly isStorekeeperMode = computed(() => {
+    if (this.router.url.startsWith('/storekeeper')) return true;
+    const roles = (this.authService.getCurrentUser()?.roles ?? []).map((r) =>
+      r.toLowerCase().replace(/[^a-z]/g, ''),
+    );
+    return roles.includes('storekeeper') && !roles.includes('admin') && !roles.includes('manager');
+  });
 
   warehousesList = signal<any[]>([]);
   selectedWarehouseId = signal<string>('');
@@ -292,6 +302,7 @@ export class WarehouseViewComponent implements OnInit {
   }
 
   addShelf(): void {
+    if (this.isStorekeeperMode()) return;
     this.router.navigate(['/storekeeper/warehouse/shelves'], { queryParams: { add: 'true' } });
   }
 

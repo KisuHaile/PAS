@@ -7,6 +7,10 @@ export interface SupplierModel {
   address?: string;
   tin?: string;
   isActive: boolean;
+  propertyTypeId?: string;
+  propertyTypeName?: string;
+  supplyCategoryId?: string;
+  supplyCategoryName?: string;
 }
 
 export interface CreateSupplierRequest {

@@ -4,7 +4,7 @@ using MediatR;
 
 namespace Application.Features.Storage.ShelfLocations.Commands;
 
-[Authorize(Permissions = Permissions.ShelfLocations.Create)]
+[Authorize(Roles = "Admin,Manager", Permissions = Permissions.ShelfLocations.Create)]
 public record CreateShelfLocationCommand : IRequest<Result<Guid>>
 {
     public Guid WarehouseId { get; init; }

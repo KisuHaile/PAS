@@ -2,43 +2,35 @@ import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angula
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { SupplierModel } from '../../models/supplier.model';
-import { SuppliersService } from '../../../../../core/services/suppliers.service';
+import { SuppliersService, SupplierCategoryMappingDto } from '../../../../../core/services/suppliers.service';
+import { CategoriesService } from '../../../../../core/services/categories.service';
+import { PropertyTypesService } from '../../../../../core/services/property-types.service';
+import { PropertyCategoriesService } from '../../../../../core/services/property-categories.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
 import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../../core/utils/phone-number.util';
-
-const MOCK_SUPPLIERS: SupplierModel[] = [
-  { id: 'SUP-001', name: 'Ethio Cement PLC', contactPerson: 'Abebe Kebede', email: 'abebe@ethiociment.com', phone: '+251-911-123456', address: 'Addis Ababa, Bole Sub-city', tin: 'TIN-00012345', isActive: true },
-  { id: 'SUP-002', name: 'Blue Nile Logistics SC', contactPerson: 'Sara Hailu', email: 'sara@bluenilelog.com', phone: '+251-922-234567', address: 'Bahir Dar, Tana Sub-city', tin: 'TIN-00023456', isActive: true },
-  { id: 'SUP-003', name: 'Dashen Breweries SC', contactPerson: 'Mekonnen Wondimu', email: 'mekonnen@dashenbeer.com', phone: '+251-933-345678', address: 'Gondar, Arada', tin: 'TIN-00034567', isActive: true },
-  { id: 'SUP-004', name: 'Habesha Metal Works', contactPerson: 'Tigist Alemu', email: 'tigist@habeshametal.com', phone: '+251-944-456789', address: 'Addis Ababa, Nifas Silk', tin: 'TIN-00045678', isActive: true },
-  { id: 'SUP-005', name: 'Tana Trading House', contactPerson: 'Dawit Eshetu', email: 'dawit@tanatrading.com', phone: '+251-955-567890', address: 'Bahir Dar, Tana Sub-city', tin: 'TIN-00056789', isActive: true },
-  { id: 'SUP-006', name: 'Awash Agro-Industry', contactPerson: 'Lemlem Hailu', email: 'lemlem@awashagro.com', phone: '+251-966-678901', address: 'Adama, Oromia', tin: 'TIN-00067890', isActive: true },
-  { id: 'SUP-007', name: 'Lalibela Construction PLC', contactPerson: 'Henok Tesfaye', email: 'henok@lalibela.com', phone: '+251-977-789012', address: 'Addis Ababa, Kirkos', tin: 'TIN-00078901', isActive: false },
-  { id: 'SUP-008', name: 'Oromia Coffee Export', contactPerson: 'Amina Mohammed', email: 'amina@oromiacoffee.com', phone: '+251-988-890123', address: 'Jimma, Oromia', tin: 'TIN-00089012', isActive: true },
-  { id: 'SUP-009', name: 'Axum Transport & Logistics', contactPerson: 'Yonas Gebre', email: 'yonas@axumtrans.com', phone: '+251-999-901234', address: 'Mekele, Tigray', tin: 'TIN-00090123', isActive: true },
-  { id: 'SUP-010', name: 'Harar Industrial Supply', contactPerson: 'Fatima Ahmed', email: 'fatima@hararind.com', phone: '+251-910-012345', address: 'Dire Dawa, Industrial Zone', tin: 'TIN-00001234', isActive: false },
-  { id: 'SUP-011', name: 'Semien Pharmaceuticals', contactPerson: 'Berhanu Ayele', email: 'berhanu@semienpharma.com', phone: '+251-921-123457', address: 'Gondar, Fasil', tin: 'TIN-00011223', isActive: true },
-  { id: 'SUP-012', name: 'Bale Agricultural Products', contactPerson: 'Mulugeta Tadesse', email: 'mulugeta@baleagri.com', phone: '+251-932-234568', address: 'Adama, Oromia', tin: 'TIN-00022334', isActive: true },
-  { id: 'SUP-013', name: 'Gambella Timber Works', contactPerson: 'Opiew Gatluak', email: 'opiew@gambellatimber.com', phone: '+251-943-345679', address: 'Addis Ababa, Akaki', tin: 'TIN-00033445', isActive: false },
-  { id: 'SUP-014', name: 'Sidama Food Processing', contactPerson: 'Asnakech Wondimu', email: 'asnakech@sidamafood.com', phone: '+251-954-456780', address: 'Hawassa, Sidama', tin: 'TIN-00044556', isActive: true },
-  { id: 'SUP-015', name: 'Tigray Engineering Corp', contactPerson: 'Gebremedhin Kahsay', email: 'gebremedhin@tigrayeng.com', phone: '+251-965-567891', address: 'Mekele, Tigray', tin: 'TIN-00055667', isActive: false },
-];
+import { LocationMapPickerComponent, MapPickedLocation } from '../../../../../shared/components/location-map-picker/location-map-picker.component';
 
 @Component({
   selector: 'app-supplier-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LocationMapPickerComponent],
   templateUrl: './supplier-list.component.html',
   styleUrls: ['./supplier-list.component.scss']
 })
 export class SupplierListComponent implements OnInit {
   private readonly suppliersService = inject(SuppliersService);
+  private readonly categoriesService = inject(CategoriesService);
+  private readonly propertyTypesService = inject(PropertyTypesService);
+  private readonly propertyCategoriesService = inject(PropertyCategoriesService);
   private readonly signalRService = inject(SignalRService);
   private readonly destroyRef = inject(DestroyRef);
 
   suppliers = signal<SupplierModel[]>([]);
-  useMockData = signal(false);
+  propertyTypesList = signal<{ id: string; name: string }[]>([]);
+  categoriesList = signal<{ id: string; name: string; label: string }[]>([]);
   loading = signal(false);
   error = signal<string | null>(null);
 
@@ -56,6 +48,9 @@ export class SupplierListComponent implements OnInit {
   showFormModal = signal(false);
   formMode = signal<'add' | 'edit'>('add');
   formData = signal<Partial<SupplierModel>>({});
+  showMapPicker = signal(false);
+  mapLat = signal('');
+  mapLng = signal('');
 
   showDeleteConfirm = signal(false);
   deleteTarget = signal<SupplierModel | null>(null);
@@ -123,6 +118,7 @@ export class SupplierListComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.loadCategories();
     this.loadSuppliers();
     this.signalRService.entityChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -130,32 +126,95 @@ export class SupplierListComponent implements OnInit {
         if (evt.entityType === 'Supplier') {
           this.loadSuppliers();
         }
+        if (evt.entityType === 'Category' || evt.entityType === 'PropertyCategory' || evt.entityType === 'PropertyType') {
+          this.loadCategories();
+        }
       });
+  }
+
+  private loadCategories(): void {
+    forkJoin({
+      typesRes: this.propertyTypesService.getAll().pipe(catchError(() => of({ data: [] }))),
+      propCatsRes: this.propertyCategoriesService.getAll().pipe(catchError(() => of({ data: [] }))),
+      catsRes: this.categoriesService.getAllIncludingSubcategories().pipe(catchError(() => of({ data: [] }))),
+    }).subscribe({
+      next: ({ typesRes, propCatsRes, catsRes }: any) => {
+        const typeRows = Array.isArray(typesRes?.data) ? typesRes.data : (typesRes?.data?.items ?? []);
+        this.propertyTypesList.set(
+          (typeRows || []).map((t: any) => ({
+            id: String(t.id),
+            name: String(t.name || t.typeName || ''),
+          })),
+        );
+
+        const propCats = Array.isArray(propCatsRes?.data) ? propCatsRes.data : (propCatsRes?.data?.items ?? []);
+        const cats = Array.isArray(catsRes?.data) ? catsRes.data : (catsRes?.data?.items ?? []);
+        const merged = new Map<string, { id: string; name: string; label: string }>();
+        const seenNames = new Set<string>();
+        for (const c of cats || []) {
+          const id = String(c.id);
+          const name = String(c.name || c.categoryName || '').trim();
+          if (!name) continue;
+          const label = c.parentCategoryName ? `${c.parentCategoryName} > ${name}` : name;
+          const key = label.toLowerCase();
+          if (!seenNames.has(key)) {
+            seenNames.add(key);
+            merged.set(id.toLowerCase(), { id, name, label });
+          }
+        }
+        for (const pc of propCats || []) {
+          const id = String(pc.id);
+          const name = String(pc.name || '').trim();
+          if (!name) continue;
+          const key = name.toLowerCase();
+          if (!seenNames.has(key) && !merged.has(id.toLowerCase())) {
+            seenNames.add(key);
+            merged.set(id.toLowerCase(), { id, name, label: name });
+          }
+        }
+        this.categoriesList.set(Array.from(merged.values()).sort((a, b) => a.label.localeCompare(b.label)));
+      },
+    });
   }
 
   loadSuppliers(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.suppliersService.getAll().subscribe({
-      next: (res: any) => {
-        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items ?? []);
-        const mapped: SupplierModel[] = list.map((s: any) => ({
-          id: String(s.id),
-          name: s.supplierName || s.name || 'Unnamed Supplier',
-          contactPerson: s.contactPerson,
-          email: s.email,
-          phone: s.phone || s.phoneNumber,
-          address: s.address,
-          tin: s.tinNumber || s.tin || s.taxId,
-          isActive: s.isActive !== false
-        }));
+    forkJoin({
+      supRes: this.suppliersService.getAll(),
+      catRes: this.suppliersService.getSupplyCategories().pipe(catchError(() => of({ success: true, data: [] as SupplierCategoryMappingDto[] }))),
+    }).subscribe({
+      next: ({ supRes, catRes }: any) => {
+        const list = Array.isArray(supRes?.data) ? supRes.data : (supRes?.data?.items ?? []);
+        const catMap = new Map<string, SupplierCategoryMappingDto>();
+        for (const m of (catRes?.data ?? [])) {
+          if (m.supplierId) catMap.set(String(m.supplierId).toLowerCase(), m);
+        }
+        const mapped: SupplierModel[] = list.map((s: any) => {
+          const mapEntry = catMap.get(String(s.id).toLowerCase());
+          const fallbackCat = mapEntry?.derivedCategories?.[0] || '';
+          const catId = mapEntry?.propertyCategoryId || mapEntry?.categoryId;
+          const catName = mapEntry?.propertyCategoryName || mapEntry?.categoryName || fallbackCat || '';
+          return {
+            id: String(s.id),
+            name: s.supplierName || s.name || 'Unnamed Supplier',
+            contactPerson: s.contactPerson,
+            email: s.email,
+            phone: s.phone || s.phoneNumber,
+            address: s.address,
+            tin: s.tinNumber || s.tin || s.taxId,
+            isActive: s.isActive !== false,
+            propertyTypeId: mapEntry?.propertyTypeId ? String(mapEntry.propertyTypeId) : '',
+            propertyTypeName: mapEntry?.propertyTypeName || '',
+            supplyCategoryId: catId ? String(catId) : '',
+            supplyCategoryName: catName,
+          };
+        });
         this.suppliers.set(mapped);
-        this.useMockData.set(false);
         this.loading.set(false);
       },
       error: () => {
         this.suppliers.set([]);
-        this.useMockData.set(false);
         this.error.set('Could not load suppliers from server.');
         this.loading.set(false);
       }
@@ -224,18 +283,35 @@ export class SupplierListComponent implements OnInit {
 
   openAddModal(): void {
     this.formMode.set('add');
-    this.formData.set({ id: '', name: '', contactPerson: '', email: '', phone: DEFAULT_COUNTRY_CODE, address: '', tin: '', isActive: true });
+    this.showMapPicker.set(false);
+    this.mapLat.set('');
+    this.mapLng.set('');
+    this.formData.set({ id: '', name: '', contactPerson: '', email: '', phone: DEFAULT_COUNTRY_CODE, address: '', tin: '', isActive: true, propertyTypeId: '', propertyTypeName: '', supplyCategoryId: '', supplyCategoryName: '' });
     this.showFormModal.set(true);
   }
 
   openEditModal(supplier: SupplierModel): void {
     this.formMode.set('edit');
+    this.showMapPicker.set(false);
+    this.mapLat.set('');
+    this.mapLng.set('');
     this.formData.set({ ...supplier, phone: ensureCountryCode(supplier.phone) });
     this.showFormModal.set(true);
   }
 
+  onMapLocationPicked(picked: MapPickedLocation): void {
+    this.mapLat.set(picked.latitude);
+    this.mapLng.set(picked.longitude);
+    const label = picked.displayName || picked.addressLine1 || picked.city;
+    const addressValue = label
+      ? `${label} (${picked.latitude}, ${picked.longitude})`
+      : `${picked.latitude}, ${picked.longitude}`;
+    this.formData.update(d => ({ ...d, address: addressValue }));
+  }
+
   closeFormModal(): void {
     this.showFormModal.set(false);
+    this.showMapPicker.set(false);
     this.formData.set({});
   }
 
@@ -246,6 +322,23 @@ export class SupplierListComponent implements OnInit {
       this.autoDismissNotification();
       return;
     }
+    if (!data.propertyTypeId) {
+      this.notification.set({ type: 'error', message: 'Property Type is required.' });
+      this.autoDismissNotification();
+      return;
+    }
+    const typeId = data.propertyTypeId || null;
+    const typeObj = this.propertyTypesList().find((t) => t.id === typeId);
+    const catId = data.supplyCategoryId || null;
+    const catObj = this.categoriesList().find((c) => c.id === catId);
+    const classificationPayload = {
+      propertyTypeId: typeId,
+      propertyTypeName: typeObj?.name || '',
+      propertyCategoryId: catId,
+      propertyCategoryName: catObj?.name || '',
+      categoryId: catId,
+      categoryName: catObj?.name || '',
+    };
     const payload = {
       supplierName: data.name.trim(),
       contactPerson: data.contactPerson?.trim() || undefined,
@@ -258,11 +351,22 @@ export class SupplierListComponent implements OnInit {
     if (this.formMode() === 'add') {
       this.suppliersService.create(payload).subscribe({
         next: (res: any) => {
-          this.signalRService.notifyLocalChange('Supplier', 'created', String(res?.data ?? ''));
-          this.notification.set({ type: 'success', message: `Supplier "${payload.supplierName}" created successfully!` });
-          this.closeFormModal();
-          this.autoDismissNotification();
-          this.loadSuppliers();
+          const newId = String(res?.data ?? '');
+          const afterCat = () => {
+            this.signalRService.notifyLocalChange('Supplier', 'created', newId);
+            this.notification.set({ type: 'success', message: `Supplier "${payload.supplierName}" created successfully!` });
+            this.closeFormModal();
+            this.autoDismissNotification();
+            this.loadSuppliers();
+          };
+          if (newId && (typeId || catId)) {
+            this.suppliersService.setSupplyCategory(newId, classificationPayload).subscribe({
+              next: afterCat,
+              error: afterCat,
+            });
+          } else {
+            afterCat();
+          }
         },
         error: (err: any) => {
           this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to create supplier.' });
@@ -272,11 +376,17 @@ export class SupplierListComponent implements OnInit {
     } else if (data.id) {
       this.suppliersService.update({ id: String(data.id), ...payload }).subscribe({
         next: () => {
-          this.signalRService.notifyLocalChange('Supplier', 'updated', String(data.id));
-          this.notification.set({ type: 'success', message: `Supplier "${payload.supplierName}" updated successfully!` });
-          this.closeFormModal();
-          this.autoDismissNotification();
-          this.loadSuppliers();
+          const afterCat = () => {
+            this.signalRService.notifyLocalChange('Supplier', 'updated', String(data.id));
+            this.notification.set({ type: 'success', message: `Supplier "${payload.supplierName}" updated successfully!` });
+            this.closeFormModal();
+            this.autoDismissNotification();
+            this.loadSuppliers();
+          };
+          this.suppliersService.setSupplyCategory(String(data.id), classificationPayload).subscribe({
+            next: afterCat,
+            error: afterCat,
+          });
         },
         error: (err: any) => {
           this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to update supplier.' });
@@ -284,6 +394,18 @@ export class SupplierListComponent implements OnInit {
         }
       });
     }
+  }
+
+  updateFormPropertyType(e: Event): void {
+    const val = (e.target as HTMLSelectElement).value;
+    const pt = this.propertyTypesList().find((t) => t.id === val);
+    this.formData.update(f => ({ ...f, propertyTypeId: val, propertyTypeName: pt?.name || '' }));
+  }
+
+  updateFormSupplyCategory(e: Event): void {
+    const val = (e.target as HTMLSelectElement).value;
+    const cat = this.categoriesList().find((c) => c.id === val);
+    this.formData.update(f => ({ ...f, supplyCategoryId: val, supplyCategoryName: cat?.name || '' }));
   }
 
   updateFormName(e: Event): void {

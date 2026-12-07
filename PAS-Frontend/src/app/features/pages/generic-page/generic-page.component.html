@@ -672,7 +672,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (item of sampleData; track item.id) {
+          @for (item of pageItems; track item.id) {
           <tr>
             <td><input type="checkbox" /></td>
             <td>{{ item.id }}</td>
@@ -828,7 +828,7 @@
     </div>
 
     <div class="list-container">
-      @for (item of sampleData; track item.id) {
+      @for (item of pageItems; track item.id) {
       <div class="list-item">
         <div class="item-header">
           <h4>{{ item.name }}</h4>

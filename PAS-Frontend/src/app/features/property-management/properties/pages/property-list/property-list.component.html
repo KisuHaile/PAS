@@ -49,16 +49,18 @@
       </svg>
     </div>
     <div class="header-content">
-      <h1>All Properties</h1>
+      <h1>{{ isStorekeeperRoute() ? 'All Items' : 'All Properties' }}</h1>
       <p class="subtitle">View and manage all organizational assets</p>
     </div>
     <div class="header-actions" style="display: flex; gap: 0.75rem;">
       <button class="btn btn-secondary" (click)="openScanLookup()" title="Scan & decode company QR or barcode">
         <i class="bi bi-qr-code-scan"></i> Scan QR / Barcode
       </button>
-      <button class="btn btn-primary" (click)="addNewProperty()">
-        <i class="bi bi-plus-lg"></i> Add Property
-      </button>
+      @if (canCreateProperty()) {
+        <button class="btn btn-primary" (click)="addNewProperty()">
+          <i class="bi bi-plus-lg"></i> Add Property
+        </button>
+      }
     </div>
   </div>
 
@@ -201,7 +203,7 @@
 
   <div class="table-section">
     <div class="table-toolbar">
-      <span class="toolbar-title">All Properties ({{ filteredProperties().length }})</span>
+      <span class="toolbar-title">{{ isStorekeeperRoute() ? 'All Items' : 'All Properties' }} ({{ filteredProperties().length }})</span>
       <div class="toolbar-actions">
         <button class="btn btn-sm btn-secondary" (click)="exportProperties()">
           <i class="bi bi-download"></i> Export

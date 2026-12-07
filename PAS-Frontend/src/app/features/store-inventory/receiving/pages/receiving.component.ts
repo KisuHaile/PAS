@@ -2,9 +2,16 @@ import { Component, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { CurrentUserService } from '../../../../core/services/current-user.service';
 import { SuppliersService } from '../../../../core/services/suppliers.service';
 import { ReceivingNotesService } from '../../../../core/services/receiving-notes.service';
+import {
+  ReceivingNoteService,
+  AssignableInspectorDto,
+  GrnInspectorAssignmentDto,
+} from '../../../receiving/receiving-notes/services/receiving-note.service';
 import { ItemMasterService } from '../../../../core/services/item-master.service';
 import { InspectionsService } from '../../../../core/services/inspections.service';
 import { UsersService } from '../../../../core/services/users.service';
@@ -101,6 +108,7 @@ export class ReceivingComponent {
   private readonly currentUserService = inject(CurrentUserService);
   private readonly suppliersService = inject(SuppliersService);
   private readonly receivingNotesService = inject(ReceivingNotesService);
+  private readonly receivingNoteApi = inject(ReceivingNoteService);
   private readonly itemMasterService = inject(ItemMasterService);
   private readonly inspectionsService = inject(InspectionsService);
   private readonly usersService = inject(UsersService);
@@ -478,6 +486,7 @@ export class ReceivingComponent {
   selectedAssignInspection = signal<InspectionRecord | null>(null);
   selectedInspectorName = signal('');
   availableInspectors = signal<string[]>([]);
+  assignableInspectorsList = signal<AssignableInspectorDto[]>([]);
 
   constructor() {
     this.loadSuppliers();
@@ -503,36 +512,53 @@ export class ReceivingComponent {
   }
 
   private loadInspections(): void {
-    this.receivingNotesService.getAll({ pageSize: 50 }).subscribe({
-      next: (res: any) => {
+    forkJoin({
+      notesRes: this.receivingNotesService.getAll({ pageSize: 50 }),
+      assignRes: this.receivingNoteApi.getAssignments().pipe(catchError(() => of({ success: true, data: [] as GrnInspectorAssignmentDto[] }))),
+    }).subscribe({
+      next: ({ notesRes, assignRes }) => {
+        const res: any = notesRes;
         const payload = res?.data ?? res;
         const list: any[] = Array.isArray(payload)
           ? payload
           : (Array.isArray(payload?.items) ? payload.items : []);
 
+        const assignMap = new Map<string, GrnInspectorAssignmentDto>();
+        for (const a of (assignRes?.data ?? [])) {
+          if (a.receivingNoteId) {
+            assignMap.set(String(a.receivingNoteId).toLowerCase(), a);
+          }
+        }
+
         const pendingNotes = list.filter((r: any) =>
           !r.hasInspection && (!r.status || r.status.toLowerCase().includes('pending') || r.status.toLowerCase().includes('review'))
         );
 
-        this.allInspections.set(pendingNotes.map((r: any) => ({
-          id: r.id,
-          grnNumber: r.grnNumber || 'GRN-N/A',
-          supplier: r.supplierName || 'Unknown Supplier',
-          receivedDate: r.receivedDate ? new Date(r.receivedDate).toLocaleDateString() : 'N/A',
-          inspector: r.receivedBy || 'Unassigned',
-          status: 'Pending',
-          priority: 'High',
-          items: [
-            {
-              itemName: 'Shipment Items',
-              sku: `Items: ${r.itemCount || 1}`,
-              delivered: r.totalQuantity || 1,
-              passed: r.totalQuantity || 1,
-              failed: 0,
-              status: 'Pending'
-            }
-          ]
-        })));
+        this.allInspections.set(pendingNotes.map((r: any) => {
+          const assign = assignMap.get(String(r.id).toLowerCase());
+          const inspectorDisplay = assign
+            ? `${assign.assigneeRole} - ${assign.assigneeName}`
+            : (r.receivedBy || 'Unassigned');
+          return {
+            id: r.id,
+            grnNumber: r.grnNumber || 'GRN-N/A',
+            supplier: r.supplierName || 'Unknown Supplier',
+            receivedDate: r.receivedDate ? new Date(r.receivedDate).toLocaleDateString() : 'N/A',
+            inspector: inspectorDisplay,
+            status: 'Pending',
+            priority: 'High',
+            items: [
+              {
+                itemName: 'Shipment Items',
+                sku: `Items: ${r.itemCount || 1}`,
+                delivered: r.totalQuantity || 1,
+                passed: r.totalQuantity || 1,
+                failed: 0,
+                status: 'Pending'
+              }
+            ]
+          };
+        }));
       },
       error: (err: any) => {
         console.error('Failed to load pending inspections from database:', err);
@@ -620,47 +646,27 @@ export class ReceivingComponent {
   }
 
   private loadInspectors(): void {
-    this.usersService.getAll().subscribe({
-      next: (res: any) => {
-        const payload = res?.data;
-        const list: any[] = Array.isArray(payload)
-          ? payload
-          : (Array.isArray(payload?.items) ? payload.items : []);
-
-        if (list.length > 0) {
-          const names = list
-            .filter((u: any) => u.isActive !== false)
-            .map((u: any) => {
-              const role = u.roleName ? u.roleName : '';
-              const uname = u.username ? u.username.charAt(0).toUpperCase() + u.username.slice(1) : '';
-
-              if (role && uname && role.toLowerCase() !== uname.toLowerCase()) {
-                return `${role} - ${uname}`;
-              }
-              return role || uname || u.email;
-            })
-            .filter((name: string) => !!name);
-
-          this.availableInspectors.set(names);
-
-          if (names.length > 0 && !this.selectedInspectorName()) {
-            this.selectedInspectorName.set(names[0]);
-          }
-        } else {
-          this.availableInspectors.set([]);
+    this.receivingNoteApi.getAssignableInspectors().subscribe({
+      next: (res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        this.assignableInspectorsList.set(list);
+        const names = list.map((u) => `${u.role} - ${u.fullName}`);
+        this.availableInspectors.set(names);
+        if (names.length > 0 && !this.selectedInspectorName()) {
+          this.selectedInspectorName.set(names[0]);
         }
       },
-      error: (err: any) => {
-        console.error('Failed to load database users for inspector assignment:', err);
+      error: () => {
+        this.assignableInspectorsList.set([]);
         this.availableInspectors.set([]);
-      }
+      },
     });
   }
 
   assignInspector(inspection: InspectionRecord): void {
     this.selectedAssignInspection.set(inspection);
     this.selectedInspectorName.set(
-      inspection.inspector !== 'Unassigned' ? inspection.inspector : 'Quality Inspector A'
+      inspection.inspector !== 'Unassigned' ? inspection.inspector : (this.availableInspectors()[0] || '')
     );
     this.showAssignModal.set(true);
   }
@@ -674,6 +680,27 @@ export class ReceivingComponent {
     const insp = this.selectedAssignInspection();
     const inspector = this.selectedInspectorName();
     if (!insp || !inspector) return;
+
+    const matched = this.assignableInspectorsList().find((u) => `${u.role} - ${u.fullName}` === inspector);
+    if (matched) {
+      this.receivingNoteApi.assignInspector(insp.id, {
+        assigneeUserId: matched.userId,
+        assigneeName: matched.fullName,
+        assigneeRole: matched.role,
+      }).subscribe({
+        next: () => {
+          this.allInspections.update(list => list.map(item =>
+            item.id === insp.id ? { ...item, inspector } : item
+          ));
+          this.closeAssignModal();
+          this.toast.success(`Assigned ${inspector} to ${insp.grnNumber}`);
+        },
+        error: () => {
+          this.toast.error(`Failed to assign ${inspector} to ${insp.grnNumber}`);
+        },
+      });
+      return;
+    }
 
     this.allInspections.update(list => list.map(item =>
       item.id === insp.id ? { ...item, inspector } : item

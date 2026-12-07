@@ -32,6 +32,15 @@ public class CreatePropertyCategoryCommandHandler : IRequestHandler<CreateProper
         var category = new PropertyCategory(request.Name, request.Description);
 
         _context.PropertyCategories.Add(category);
+
+        // Keep Storekeeper Catalog parent Categories synced with Admin Property Categories
+        var catalogExists = await _context.Categories
+            .AnyAsync(c => c.Name == request.Name && !c.IsDeleted, cancellationToken);
+        if (!catalogExists)
+        {
+            _context.Categories.Add(new Domain.Catalog.Category(request.Name, request.Description, null));
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
 
         var auditTrail = new AuditTrail(

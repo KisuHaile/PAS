@@ -63,7 +63,7 @@
           <div class="section-title">Document Content</div>
           <div class="document-paper">
             <div class="paper-watermark">PAS SECURITY CERTIFIED</div>
-            @for (line of doc.mockContent; track line) {
+            @for (line of doc.summaryLines; track line) {
               <p class="paper-line">{{ line }}</p>
             }
           </div>

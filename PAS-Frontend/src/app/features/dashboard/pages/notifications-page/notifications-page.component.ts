@@ -16,6 +16,10 @@ import {
   ServiceRequest,
   NotificationMessage,
 } from '../../../../core/services/workflow.service';
+import {
+  detectRolePrefix,
+  resolveNotificationRoute,
+} from '../../../../core/utils/notification-route.util';
 
 export interface RequestUpdate {
   srNumber: string;
@@ -64,14 +68,16 @@ export class NotificationsPageComponent {
 
   loadNotifications(): void {
     // API
-    this.notificationService.getNotifications().subscribe({
-      next: (response) => {
-        if (response.success && response.data) {
-          this.notifications = response.data.notifications;
-        }
-      },
-      error: (err) => console.error('Error loading notifications:', err),
-    });
+    this.notificationService
+      .getNotifications({ showOnlyUnread: false, pageNumber: 1, pageSize: 100 })
+      .subscribe({
+        next: (response) => {
+          if (response.success && response.data) {
+            this.notifications = response.data.notifications;
+          }
+        },
+        error: (err) => console.error('Error loading notifications:', err),
+      });
 
     // Workflow
     const currentUser = this.currentUserService.getCurrentUserValue();
@@ -131,7 +137,23 @@ export class NotificationsPageComponent {
   }
 
   get unreadCount(): number {
-    return this.notifications.filter((n) => !n.isRead).length;
+    return [...this.notifications, ...this.workflowNotifications].filter((n) => !n.isRead).length;
+  }
+
+  openNotification(notification: ExtendedNotification, event?: Event): void {
+    event?.stopPropagation();
+    if (!notification.isRead) {
+      this.markAsRead(notification.id);
+    }
+    const rolePrefix = detectRolePrefix(this.router.url);
+    if (notification.requestId && rolePrefix === '/employee') {
+      void this.router.navigate(['/employee/dashboard/my-requests'], {
+        queryParams: { search: notification.requestId },
+      });
+      return;
+    }
+    const targetUrl = resolveNotificationRoute(notification.message, rolePrefix);
+    void this.router.navigateByUrl(targetUrl);
   }
 
   markAllAsRead(): void {

@@ -4,14 +4,17 @@ import { Router } from '@angular/router';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { FormBuilder, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import { finalize, catchError } from 'rxjs/operators';
+import { forkJoin, of } from 'rxjs';
 
 import { PropertyCategoriesService } from '../../../../../core/services/property-categories.service';
+import { CategoriesService } from '../../../../../core/services/categories.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
 
 interface Category {
   id: string;
   name: string;
+  description?: string;
   icon: string;
   parentId: string | null;
   subcategories: Category[];
@@ -58,6 +61,7 @@ export class PropertyCategoryListComponent implements OnInit {
   private router = inject(Router);
   private readonly formBuilder = inject(FormBuilder);
   private readonly propertyCategoriesService = inject(PropertyCategoriesService);
+  private readonly categoriesService = inject(CategoriesService);
   private readonly signalRService = inject(SignalRService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -70,65 +74,7 @@ export class PropertyCategoryListComponent implements OnInit {
   categoryToDelete = signal<string | null>(null);
   notification = signal<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
-  categories = signal<Category[]>([
-    {
-      id: '1',
-      name: 'Electronics',
-      icon: '💻',
-      parentId: null,
-      subcategories: [
-        { id: '1-1', name: 'Computers', icon: '💻', parentId: '1', subcategories: [], propertiesCount: 45, status: 'Active', color: 'blue', displayOrder: 1 },
-        { id: '1-2', name: 'Printers', icon: '🖨️', parentId: '1', subcategories: [], propertiesCount: 32, status: 'Active', color: 'blue', displayOrder: 2 },
-        { id: '1-3', name: 'Networking', icon: '🌐', parentId: '1', subcategories: [], propertiesCount: 28, status: 'Active', color: 'blue', displayOrder: 3 },
-        { id: '1-4', name: 'Audio/Visual', icon: '🔊', parentId: '1', subcategories: [], propertiesCount: 12, status: 'Active', color: 'blue', displayOrder: 4 },
-        { id: '1-5', name: 'Cables', icon: '🔌', parentId: '1', subcategories: [], propertiesCount: 8, status: 'Active', color: 'blue', displayOrder: 5 }
-      ],
-      propertiesCount: 125,
-      status: 'Active',
-      color: 'blue',
-      displayOrder: 1
-    },
-    {
-      id: '2',
-      name: 'Furniture',
-      icon: '🪑',
-      parentId: null,
-      subcategories: [
-        { id: '2-1', name: 'Chairs', icon: '🪑', parentId: '2', subcategories: [], propertiesCount: 145, status: 'Active', color: 'green', displayOrder: 1 },
-        { id: '2-2', name: 'Desks', icon: '🖥️', parentId: '2', subcategories: [], propertiesCount: 98, status: 'Active', color: 'green', displayOrder: 2 },
-        { id: '2-3', name: 'Cabinets', icon: '🗄️', parentId: '2', subcategories: [], propertiesCount: 69, status: 'Active', color: 'green', displayOrder: 3 }
-      ],
-      propertiesCount: 312,
-      status: 'Active',
-      color: 'green',
-      displayOrder: 2
-    },
-    {
-      id: '3',
-      name: 'Vehicles',
-      icon: '🚗',
-      parentId: null,
-      subcategories: [
-        { id: '3-1', name: 'Cars', icon: '🚗', parentId: '3', subcategories: [], propertiesCount: 23, status: 'Active', color: 'red', displayOrder: 1 },
-        { id: '3-2', name: 'Trucks', icon: '🚚', parentId: '3', subcategories: [], propertiesCount: 22, status: 'Active', color: 'red', displayOrder: 2 }
-      ],
-      propertiesCount: 45,
-      status: 'Active',
-      color: 'red',
-      displayOrder: 3
-    },
-    {
-      id: '4',
-      name: 'Machinery',
-      icon: '⚙️',
-      parentId: null,
-      subcategories: [],
-      propertiesCount: 89,
-      status: 'Active',
-      color: 'orange',
-      displayOrder: 4
-    }
-  ]);
+  categories = signal<Category[]>([]);
 
   flatCategories = computed(() => {
     const flat: { cat: Category; depth: number }[] = [];
@@ -229,7 +175,7 @@ export class PropertyCategoryListComponent implements OnInit {
     this.signalRService.entityChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((evt) => {
-        if (evt.entityType === 'PropertyCategory' || evt.entityType === 'Property') {
+        if (evt.entityType === 'PropertyCategory' || evt.entityType === 'Property' || evt.entityType === 'Category') {
           this.loadCategories();
         }
       });
@@ -237,29 +183,60 @@ export class PropertyCategoryListComponent implements OnInit {
 
   loadCategories(): void {
     this.loading.set(true);
-    this.propertyCategoriesService.getAll()
+    forkJoin({
+      propCats: this.propertyCategoriesService.getAll(),
+      hierarchy: this.categoriesService.getHierarchy().pipe(catchError(() => of({ success: false, data: [] as any[] }))),
+    })
       .pipe(finalize(() => this.loading.set(false)))
       .subscribe({
-        next: (response) => {
-          if (response.success && response.data) {
-            const items = (response.data as any).items ?? response.data as any;
-            const transformedCategories = (Array.isArray(items) ? items : []).map((cat: any) => ({
-              id: String(cat.id),
-              name: cat.name ?? '',
-              icon: '💻',
-              parentId: null,
-              subcategories: [] as Category[],
-              propertiesCount: Number(cat.propertiesCount ?? 0),
-              status: 'Active' as 'Active' | 'Inactive',
-              color: 'blue',
-              displayOrder: 1
-            }));
+        next: ({ propCats, hierarchy }) => {
+          const treeList: any[] = Array.isArray((hierarchy as any)?.data) ? (hierarchy as any).data : [];
+          const childrenByParentName = new Map<string, any[]>();
+          for (const node of treeList) {
+            const key = String(node.name ?? '').trim().toLowerCase();
+            if (key && Array.isArray(node.children)) {
+              childrenByParentName.set(key, node.children);
+            }
+          }
+
+          if (propCats.success && propCats.data) {
+            const items = (propCats.data as any).items ?? propCats.data as any;
+            const transformedCategories = (Array.isArray(items) ? items : []).map((cat: any) => {
+              const name = String(cat.name ?? '');
+              const matchedSubs = childrenByParentName.get(name.trim().toLowerCase()) ?? [];
+              const subcategories: Category[] = matchedSubs.map((sub: any, idx: number) => ({
+                id: String(sub.id),
+                name: String(sub.name ?? ''),
+                icon: '📁',
+                parentId: String(cat.id),
+                subcategories: [],
+                propertiesCount: 0,
+                status: 'Active' as const,
+                color: 'blue',
+                displayOrder: idx + 1,
+              }));
+              return {
+                id: String(cat.id),
+                name,
+                description: String(cat.description ?? ''),
+                icon: '💻',
+                parentId: null,
+                subcategories,
+                propertiesCount: Number(cat.propertiesCount ?? 0),
+                status: 'Active' as 'Active' | 'Inactive',
+                color: 'blue',
+                displayOrder: 1,
+              };
+            });
             this.categories.set(transformedCategories);
+          } else {
+            this.categories.set([]);
           }
         },
         error: () => {
+          this.categories.set([]);
           this.showNotification('Failed to load property categories from server', 'info');
-        }
+        },
       });
   }
 
@@ -323,7 +300,7 @@ export class PropertyCategoryListComponent implements OnInit {
       name: category.name,
       parentId: category.parentId,
       icon: category.icon,
-      description: '',
+      description: category.description || '',
       color: category.color,
       displayOrder: category.displayOrder
     });

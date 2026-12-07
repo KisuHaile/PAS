@@ -6,6 +6,7 @@ import {
   NotificationFeatureService,
   Notification,
 } from '../../../common/notifications/services/notification-feature.service';
+import { resolveNotificationRoute } from '../../../../core/utils/notification-route.util';
 
 export interface ApprovalRequest {
   srNumber: string;
@@ -43,14 +44,16 @@ export class ManagerNotificationsPageComponent {
   }
 
   loadNotifications(): void {
-    this.notificationService.getNotifications().subscribe({
-      next: (response) => {
-        if (response.success && response.data) {
-          this.notifications = response.data.notifications;
-        }
-      },
-      error: (err) => console.error('Error loading notifications:', err)
-    });
+    this.notificationService
+      .getNotifications({ showOnlyUnread: false, pageNumber: 1, pageSize: 100 })
+      .subscribe({
+        next: (response) => {
+          if (response.success && response.data) {
+            this.notifications = response.data.notifications;
+          }
+        },
+        error: (err) => console.error('Error loading notifications:', err),
+      });
   }
 
   approvalRequests: ApprovalRequest[] = [];
@@ -80,12 +83,22 @@ export class ManagerNotificationsPageComponent {
   }
 
   markAsRead(id: string): void {
-    this.notificationService.markAsRead(id).subscribe(() => {
-      const notification = this.notifications.find((n) => n.id === id);
-      if (notification) {
-        notification.isRead = true;
-      }
+    const notification = this.notifications.find((n) => n.id === id);
+    if (notification && !notification.isRead) {
+      notification.isRead = true;
+    }
+    this.notificationService.markAsRead(id).subscribe({
+      error: (err) => console.error('Error marking notification as read:', err),
     });
+  }
+
+  openNotification(notification: Notification, event?: Event): void {
+    event?.stopPropagation();
+    if (!notification.isRead) {
+      this.markAsRead(notification.id);
+    }
+    const targetUrl = resolveNotificationRoute(notification.message, '/manager');
+    void this.router.navigateByUrl(targetUrl);
   }
 
   dismiss(id: string): void {

@@ -45,6 +45,8 @@ builder.Services.AddScoped<IDateTimeService, DateTimeService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IFileStorageService, FileStorageService>();
 builder.Services.AddScoped<IImageAnalysisService, ImageAnalysisService>();
+builder.Services.AddSingleton<ProcurementReplyAiService>();
+builder.Services.AddHostedService<PAS.API.BackgroundServices.ProcurementReplyMonitorService>();
 
 builder.Services.AddHttpContextAccessor();
 

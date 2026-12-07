@@ -78,6 +78,7 @@ public class ShelfLocationsController : BaseApiController
     /// Create a new shelf location
     /// </summary>
     [HttpPost]
+    [Authorize(Roles = "Admin,Manager")]
     [SwaggerOperation(Summary = "Create a new shelf location")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]

@@ -34,6 +34,14 @@ export interface ItemMasterPaginatedResponse {
 
 export type ItemMasterListDto = ItemMaster;
 
+export interface ItemClassificationDto {
+  itemId: string;
+  propertyTypeId?: string | null;
+  propertyTypeName: string;
+  propertyCategoryId?: string | null;
+  propertyCategoryName: string;
+}
+
 export interface ItemMasterApiResponse {
   success: boolean;
   message: string;
@@ -82,5 +90,16 @@ export class ItemMasterService {
         return [];
       })
     );
+  }
+
+  getClassifications(): Observable<{ success: boolean; data: ItemClassificationDto[] }> {
+    return this.http.get<{ success: boolean; data: ItemClassificationDto[] }>(`${this.baseUrl}/classifications`);
+  }
+
+  setClassification(
+    id: string,
+    payload: { propertyTypeId?: string | null; propertyTypeName?: string; propertyCategoryId?: string | null; propertyCategoryName?: string },
+  ): Observable<{ success: boolean; data: ItemClassificationDto }> {
+    return this.http.put<{ success: boolean; data: ItemClassificationDto }>(`${this.baseUrl}/${encodeURIComponent(id)}/classification`, payload);
   }
 }

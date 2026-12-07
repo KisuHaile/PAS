@@ -211,64 +211,6 @@ export class WorkflowService {
     }
   }
 
-  private seedSampleData(): void {
-    const now = Date.now();
-    const day = 86400000;
-    const empId = 'emp_001';
-    const empName = 'Employee';
-    const empEmail = 'employee@africom.com';
-    const dept = 'IT Department';
-    const mgrId = 'mgr_001';
-
-    const approvedStatuses: RequestStatus[] = ['Manager Approved', 'Admin Approved', 'Completed'];
-    const baseRequest = (i: number, status: RequestStatus, daysAgo: number): ServiceRequest => {
-      const d = new Date(now - daysAgo * day);
-      const completed = status === 'Completed' ? new Date(now - (daysAgo - 1) * day) : undefined;
-      return {
-        id: `seed_${i}`,
-        srNumber: `SR-2026-${String(i).padStart(4, '0')}`,
-        employeeId: empId,
-        employeeName: empName,
-        employeeEmail: empEmail,
-        department: dept,
-        managerId: mgrId,
-        managerName: 'Manager',
-        items: [
-          { id: `item_${i}_1`, name: 'Dell Latitude 5420 Laptop', description: 'Laptop', quantity: 1, unitCost: 1200, totalCost: 1200, category: 'Electronics' },
-        ],
-        priority: i % 3 === 0 ? 'Urgent' : i % 3 === 1 ? 'High' : 'Medium',
-        status,
-        justification: 'Official request for office equipment',
-        submittedDate: d,
-        requiredDate: new Date(d.getTime() + 7 * day),
-        estimatedCost: 1200,
-        completedDate: completed,
-        workflowHistory: [
-          { id: `wh_${i}_1`, action: 'Request Submitted', performedBy: empName, performedByRole: 'Employee', timestamp: d, previousStatus: 'Draft', newStatus: 'Submitted' },
-        ],
-      };
-    };
-
-    const samples: ServiceRequest[] = [];
-
-    for (let i = 1; i <= 6; i++) {
-      samples.push(baseRequest(i, 'Manager Approved', 5 + i));
-    }
-    for (let i = 7; i <= 8; i++) {
-      samples.push(baseRequest(i, 'Admin Approved', 10 + i));
-    }
-    for (let i = 9; i <= 10; i++) {
-      samples.push(baseRequest(i, 'Completed', 15 + i));
-    }
-    samples.push(baseRequest(1, 'Manager Rejected', 3));
-    for (let i = 11; i <= 13; i++) {
-      samples.push(baseRequest(i, 'Submitted', i - 10));
-    }
-
-    this.requests.set(samples);
-    this.persist();
-  }
-
   /** Reload workflow data when another tab updates localStorage (e.g. employee submit → manager tab). */
   private listenForCrossTabUpdates(): void {
     if (typeof window === 'undefined') {

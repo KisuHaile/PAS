@@ -10,6 +10,9 @@ import { CanvasRenderer } from 'echarts/renderers';
 import jsQR from 'jsqr';
 import { InventoryService, InventoryStockDto } from '../../../core/services/inventory.service';
 import { ItemMasterService } from '../../../core/services/item-master.service';
+import { QrCodeService } from '../../../core/services/qr-code.service';
+import { PropertiesService } from '../../../core/services/properties.service';
+import { ShelvesService } from '../../../core/services/shelves.service';
 
 echarts.use([BarChart, LineChart, TooltipComponent, GridComponent, CanvasRenderer]);
 
@@ -28,13 +31,16 @@ export class GenericPageComponent implements OnInit, OnDestroy {
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly inventoryService = inject(InventoryService);
   private readonly itemMasterService = inject(ItemMasterService);
+  private readonly qrCodeService = inject(QrCodeService);
+  private readonly propertiesService = inject(PropertiesService);
+  private readonly shelvesService = inject(ShelvesService);
 
   readonly pageTitle = this.route.snapshot.data['pageTitle'] || 'Page';
   readonly pageDescription = this.route.snapshot.data['pageDescription'] || '';
   readonly icon = this.route.snapshot.data['icon'] || 'bi bi-grid';
   readonly pageType = this.route.snapshot.data['pageType'] || 'placeholder';
 
-  sampleData: any[] = [];
+  pageItems: any[] = [];
   recentActivities: any[] = [];
   topItems: any[] = [];
   recentScans: any[] = [];
@@ -196,9 +202,9 @@ export class GenericPageComponent implements OnInit, OnDestroy {
     } else if (currentUrl.includes('/safety-boxes')) {
       this.router.navigate([`${rolePrefix}/safety-boxes/add`]);
     } else if (currentUrl.includes('/inventory/movements')) {
-      this.router.navigate([`${rolePrefix}/inventory/adjustment`]);
+      this.router.navigate([rolePrefix === '/admin' ? '/admin/inventory' : `${rolePrefix}/inventory/adjustment`]);
     } else if (currentUrl.includes('/inventory')) {
-      this.router.navigate([`${rolePrefix}/inventory/adjustment`]);
+      this.router.navigate([rolePrefix === '/admin' ? '/admin/inventory' : `${rolePrefix}/inventory/adjustment`]);
     } else if (currentUrl.includes('/requisitions')) {
       this.router.navigate([`${rolePrefix}/requisitions`]);
     } else if (currentUrl.includes('/receiving')) {
@@ -360,19 +366,20 @@ export class GenericPageComponent implements OnInit, OnDestroy {
   }
 
   private performItemLookup(rawCode: string): void {
-    let code = rawCode.trim();
-    if (!code) return;
+    const rawTrimmed = (rawCode || '').trim();
+    if (!rawTrimmed) return;
 
-    if (code.startsWith('{')) {
-      try {
-        const parsed = JSON.parse(code);
-        code = String(parsed?.sku || parsed?.name || parsed?.id || code).trim();
-      } catch { }
+    const decoded = this.qrCodeService.decodePayload(rawTrimmed);
+    let code = decoded.tagNumber || decoded.serialNumber || decoded.name || rawTrimmed;
+    if (rawTrimmed.startsWith('PAS-ITEM:') || rawTrimmed.startsWith('PAS-PROP:')) {
+      const parts = rawTrimmed.split(':');
+      if (parts[1]) code = parts[1].trim();
     }
 
     const startTime = performance.now();
     this.totalScans.update((t) => t + 1);
     const termLower = code.toLowerCase();
+    const rawLower = rawTrimmed.toLowerCase();
 
     this.inventoryService.getStockOverview({ searchTerm: code, pageSize: 20 }).subscribe({
       next: (res) => {
@@ -384,6 +391,7 @@ export class GenericPageComponent implements OnInit, OnDestroy {
           items.find(
             (i) =>
               i.sku?.toLowerCase() === termLower ||
+              i.sku?.toLowerCase() === rawLower ||
               i.shelfLocation?.toLowerCase() === termLower ||
               String(i.itemId || '').toLowerCase() === termLower ||
               String(i.id || '').toLowerCase() === termLower
@@ -461,15 +469,11 @@ export class GenericPageComponent implements OnInit, OnDestroy {
                 this.addScanToRecent(scanItem);
                 this.showToast(`Catalog Item: ${scanItem.itemName}`, 'success');
               } else {
-                this.scanErrors.update((e) => e + 1);
-                this.scanAnimation.set('error');
-                this.showToast(`No item or shelf found matching "${code}"`, 'error');
+                this.fallbackLookupPropertyOrShelf(rawTrimmed, code);
               }
             },
             error: () => {
-              this.scanErrors.update((e) => e + 1);
-              this.scanAnimation.set('error');
-              this.showToast(`Item "${code}" not found in database.`, 'error');
+              this.fallbackLookupPropertyOrShelf(rawTrimmed, code);
             },
           });
         }
@@ -484,6 +488,83 @@ export class GenericPageComponent implements OnInit, OnDestroy {
         this.scanAnimation.set('error');
         this.showToast('Failed to connect to database.', 'error');
         setTimeout(() => this.scanAnimation.set('idle'), 1800);
+      },
+    });
+  }
+
+  private fallbackLookupPropertyOrShelf(rawCode: string, term: string): void {
+    this.propertiesService.getByQr(rawCode).subscribe({
+      next: (propRes: any) => {
+        if (propRes?.success && propRes.data) {
+          const p = propRes.data;
+          this.scanCount.update((c) => c + 1);
+          this.scanAnimation.set('success');
+          const scanItem = {
+            id: String(p.id),
+            itemName: p.name || 'Property Asset',
+            sku: p.tagNumber || p.serialNumber || rawCode,
+            location: p.locationName || 'Property Location',
+            scannedAt: new Date().toISOString(),
+            time: 'Just now',
+            status: 'In Stock',
+            quantity: Number(p.quantity ?? 1),
+            available: Number(p.quantity ?? 1),
+            unitOfMeasure: 'Units',
+          };
+          this.scanResult.set(scanItem);
+          this.selectedScanId = scanItem.id;
+          this.addScanToRecent(scanItem);
+          this.showToast(`Matched property: ${scanItem.itemName} (${scanItem.sku})`, 'success');
+          return;
+        }
+        this.lookupShelfByQr(rawCode, term);
+      },
+      error: () => this.lookupShelfByQr(rawCode, term),
+    });
+  }
+
+  private lookupShelfByQr(rawCode: string, term: string): void {
+    this.shelvesService.getAll({ searchTerm: term, pageSize: 20 }).subscribe({
+      next: (shelfRes) => {
+        const shelves = Array.isArray(shelfRes?.data) ? shelfRes.data : [];
+        const needle = rawCode.toLowerCase();
+        const termLower = term.toLowerCase();
+        const shelf = shelves.find(
+          (s) =>
+            String(s.qrCodeValue || '').toLowerCase() === needle ||
+            String(s.fullAddress || s.shelfCode || '').toLowerCase() === termLower ||
+            String(s.id || '').toLowerCase() === needle,
+        ) || shelves[0];
+
+        if (shelf) {
+          this.scanCount.update((c) => c + 1);
+          this.scanAnimation.set('success');
+          const scanItem = {
+            id: String(shelf.id),
+            itemName: `Shelf ${shelf.fullAddress || shelf.shelfCode || shelf.id}`,
+            sku: shelf.qrCodeValue || shelf.fullAddress || shelf.id,
+            location: shelf.warehouseName || 'Warehouse',
+            scannedAt: new Date().toISOString(),
+            time: 'Just now',
+            status: shelf.isActive ? 'In Stock' : 'Out of Stock',
+            quantity: Number(shelf.totalQuantity ?? shelf.itemCount ?? 0),
+            available: Number(shelf.capacity ?? 0),
+            unitOfMeasure: 'Shelf Cap',
+          };
+          this.scanResult.set(scanItem);
+          this.selectedScanId = scanItem.id;
+          this.addScanToRecent(scanItem);
+          this.showToast(`Matched shelf: ${scanItem.itemName}`, 'success');
+          return;
+        }
+        this.scanErrors.update((e) => e + 1);
+        this.scanAnimation.set('error');
+        this.showToast(`No item, property, or shelf found matching "${term}"`, 'error');
+      },
+      error: () => {
+        this.scanErrors.update((e) => e + 1);
+        this.scanAnimation.set('error');
+        this.showToast(`No item, property, or shelf found matching "${term}"`, 'error');
       },
     });
   }

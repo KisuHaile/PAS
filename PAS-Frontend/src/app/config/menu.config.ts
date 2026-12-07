@@ -25,7 +25,6 @@ export const adminMenuConfig: MenuItem[] = [
       { label: 'Current Stock', route: '/admin/inventory/current-stock' },
       { label: 'Stock Movements', route: '/admin/inventory/movements' },
       { label: 'Low Stock', route: '/admin/inventory/low-stock' },
-      { label: 'Stock Adjustment', route: '/admin/inventory/adjustment' },
       { label: 'Stock Transfer', route: '/admin/inventory/transfer' },
       { label: 'Warehouses', route: '/admin/warehouses' },
       { label: 'Shelf Locations', route: '/admin/shelf-locations' },
@@ -64,7 +63,6 @@ export const adminMenuConfig: MenuItem[] = [
     label: 'Receiving',
     icon: 'bi bi-truck',
     children: [
-      { label: 'GRN', route: '/admin/receiving/grn' },
       { label: 'Inspection', route: '/admin/receiving/inspection' },
       { label: 'Inspection Logs', route: '/admin/receiving/logs' },
       { label: 'Suppliers', route: '/admin/receiving/suppliers' },
@@ -139,9 +137,27 @@ export const storekeeperMenuConfig: MenuItem[] = [
     ],
   },
   {
-    label: 'Goods Receiving',
+    label: 'Properties',
+    icon: 'bi bi-buildings',
+    children: [
+      { label: 'All Items', route: '/storekeeper/properties' },
+    ],
+  },
+  {
+    label: 'Requests',
+    icon: 'bi bi-send',
+    children: [
+      { label: 'My Requests', route: '/storekeeper/requests' },
+      { label: 'Send Request to Admin', route: '/storekeeper/requests/create' },
+    ],
+  },
+  {
+    label: 'Receiving',
     icon: 'bi bi-truck',
-    route: '/storekeeper/receiving',
+    children: [
+      { label: 'Goods Receiving', route: '/storekeeper/receiving' },
+      { label: 'GRN', route: '/storekeeper/receiving/grn' },
+    ],
   },
   {
     label: 'Issuance',
@@ -297,6 +313,7 @@ export const managerMenuConfig: MenuItem[] = [
       { label: 'Low Stock', route: '/manager/inventory/low-stock' },
       { label: 'Stock Movements', route: '/manager/inventory/movements' },
       { label: 'Stock Ledger', route: '/manager/inventory/ledger' },
+      { label: 'GRN Inspection', route: '/manager/receiving/inspection' },
     ],
   },
   {

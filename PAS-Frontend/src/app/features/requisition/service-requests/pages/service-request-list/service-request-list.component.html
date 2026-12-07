@@ -37,7 +37,7 @@
 
   <nav class="req-segments" role="tablist" aria-label="Filter by status">
     <a
-      routerLink="/admin/requisitions"
+      [routerLink]="baseRoute()"
       routerLinkActive="active"
       [routerLinkActiveOptions]="{ exact: true }"
       class="req-segment req-segment--all"
@@ -48,28 +48,28 @@
         <span class="req-count">{{ statusCounts().all }}</span>
       </span>
     </a>
-    <a routerLink="/admin/requisitions/pending" routerLinkActive="active" class="req-segment req-segment--pending" role="tab">
+    <a [routerLink]="baseRoute() + '/pending'" routerLinkActive="active" class="req-segment req-segment--pending" role="tab">
       <span class="req-segment__inner">
         <i class="bi bi-hourglass-split req-segment__icon" aria-hidden="true"></i>
         <span class="req-segment__label">Pending approvals</span>
         <span class="req-count">{{ statusCounts().pending }}</span>
       </span>
     </a>
-    <a routerLink="/admin/requisitions/approved" routerLinkActive="active" class="req-segment req-segment--approved" role="tab">
+    <a [routerLink]="baseRoute() + '/approved'" routerLinkActive="active" class="req-segment req-segment--approved" role="tab">
       <span class="req-segment__inner">
         <i class="bi bi-patch-check-fill req-segment__icon" aria-hidden="true"></i>
         <span class="req-segment__label">Approved</span>
         <span class="req-count">{{ statusCounts().approved }}</span>
       </span>
     </a>
-    <a routerLink="/admin/requisitions/rejected" routerLinkActive="active" class="req-segment req-segment--rejected" role="tab">
+    <a [routerLink]="baseRoute() + '/rejected'" routerLinkActive="active" class="req-segment req-segment--rejected" role="tab">
       <span class="req-segment__inner">
         <i class="bi bi-x-octagon-fill req-segment__icon" aria-hidden="true"></i>
         <span class="req-segment__label">Rejected</span>
         <span class="req-count">{{ statusCounts().rejected }}</span>
       </span>
     </a>
-    <a routerLink="/admin/requisitions/completed" routerLinkActive="active" class="req-segment req-segment--completed" role="tab">
+    <a [routerLink]="baseRoute() + '/completed'" routerLinkActive="active" class="req-segment req-segment--completed" role="tab">
       <span class="req-segment__inner">
         <i class="bi bi-flag-fill req-segment__icon" aria-hidden="true"></i>
         <span class="req-segment__label">Completed</span>
@@ -77,7 +77,7 @@
       </span>
     </a>
     <a
-      routerLink="/admin/sivs"
+      [routerLink]="sivRoute()"
       routerLinkActive="active"
       class="req-segment req-segment--siv"
       role="tab">
@@ -225,11 +225,11 @@
                         <i class="bi bi-chat-left-text req-action-sheet__item-icon"></i>
                         <span>Add comment</span>
                       </button>
-                      <div class="req-action-sheet__sep" *ngIf="statusEquals(sr, 'Pending')"></div>
+                      <div class="req-action-sheet__sep" *ngIf="!isStorekeeperRoute() && statusEquals(sr, 'Pending')"></div>
                       <button
                         type="button"
                         class="req-action-sheet__item req-action-sheet__item--success"
-                        *ngIf="statusEquals(sr, 'Pending')"
+                        *ngIf="!isStorekeeperRoute() && statusEquals(sr, 'Pending')"
                         (click)="approveRequest(sr.id); closeSheet(rowSheet)">
                         <i class="bi bi-check-lg req-action-sheet__item-icon"></i>
                         <span>Approve</span>
@@ -237,7 +237,7 @@
                       <button
                         type="button"
                         class="req-action-sheet__item req-action-sheet__item--danger"
-                        *ngIf="statusEquals(sr, 'Pending')"
+                        *ngIf="!isStorekeeperRoute() && statusEquals(sr, 'Pending')"
                         (click)="rejectRequest(sr.id); closeSheet(rowSheet)">
                         <i class="bi bi-x-lg req-action-sheet__item-icon"></i>
                         <span>Reject</span>

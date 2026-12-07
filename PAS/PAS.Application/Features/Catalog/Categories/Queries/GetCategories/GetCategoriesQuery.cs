@@ -8,6 +8,7 @@ namespace Application.Features.Catalog.Categories.Queries.GetCategories;
 public record GetCategoriesQuery : IRequest<Result<List<CategoryDto>>>
 {
     public bool IncludeInactive { get; init; }
+    public bool IncludeAll { get; init; }
     public Guid? ParentCategoryId { get; init; }
     public string? SearchTerm { get; init; }
 }

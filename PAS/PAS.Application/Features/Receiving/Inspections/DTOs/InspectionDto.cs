@@ -23,6 +23,14 @@ public class InspectionDto : IMapFrom<Domain.Receiving.InspectionLog>
             .ForMember(d => d.GRNNumber, opt => opt.MapFrom(s => s.ReceivingNote != null ? s.ReceivingNote.GRNNumber : string.Empty))
             .ForMember(d => d.InspectorName, opt => opt.Ignore())
             .ForMember(d => d.Items, opt => opt.Ignore());
+
+        profile.CreateMap<Domain.Receiving.InspectionLog, InspectionDetailDto>()
+            .ForMember(d => d.GRNNumber, opt => opt.MapFrom(s => s.ReceivingNote != null ? s.ReceivingNote.GRNNumber : string.Empty))
+            .ForMember(d => d.InspectorName, opt => opt.Ignore())
+            .ForMember(d => d.Items, opt => opt.Ignore())
+            .ForMember(d => d.ReceivingNoteSummary, opt => opt.Ignore())
+            .ForMember(d => d.Attachments, opt => opt.Ignore())
+            .ForMember(d => d.Deviations, opt => opt.Ignore());
     }
 }
 

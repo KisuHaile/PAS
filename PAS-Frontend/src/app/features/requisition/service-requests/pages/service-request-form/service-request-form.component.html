@@ -5,14 +5,11 @@
         <i class="bi bi-plus-lg"></i>
       </div>
       <div class="header-text">
-        <h1>Create New Service Request</h1>
-        <p>Fill in the details to create a new service request</p>
+        <h1>{{ isEditMode() ? (isAdminProcurement() ? 'Edit Company Requisition' : 'Edit Service Request') : (isAdminProcurement() ? 'Create Company Requisition' : 'Create New Service Request') }}</h1>
+        <p>{{ isEditMode() ? 'Update the existing request details and requested items' : (isAdminProcurement() ? 'Select supplier company, order low-stock items, and generate formal letter & PDF' : 'Fill in the details to create a new service request') }}</p>
       </div>
     </div>
     <div class="header-actions">
-      @if (isUsingMock()) {
-        <span class="sample-badge">Sample Data</span>
-      }
       <button type="button" class="action-btn secondary" (click)="saveDraft()" [disabled]="loading()">
         <i class="bi bi-save"></i> Save Draft
       </button>
@@ -24,7 +21,7 @@
           <i class="bi bi-trash"></i> Clear Draft
         </button>
       }
-      <a class="action-btn primary" routerLink="/admin/requisitions">
+      <a class="action-btn primary" [routerLink]="backRoute()">
         <i class="bi bi-arrow-left"></i> Back to Requests
       </a>
     </div>
@@ -39,7 +36,9 @@
   }
 
   <div class="wizard-steps">
-    @for (step of [{ num: 1, label: 'Request Details', icon: 'bi-file-earmark-text' }, { num: 2, label: 'Select Items', icon: 'bi-cart-plus' }, { num: 3, label: 'Review & Submit', icon: 'bi-check-circle' }]; track step.num) {
+    @for (step of (isAdminProcurement()
+      ? [{ num: 1, label: 'Company Details', icon: 'bi-building' }, { num: 2, label: 'Low Stock Items', icon: 'bi-exclamation-triangle' }, { num: 3, label: 'Formal Letter & PDF', icon: 'bi-envelope-paper' }]
+      : [{ num: 1, label: 'Request Details', icon: 'bi-file-earmark-text' }, { num: 2, label: 'Select Items', icon: 'bi-cart-plus' }, { num: 3, label: 'Review & Submit', icon: 'bi-check-circle' }]); track step.num) {
       <div class="wizard-step" [class.active]="currentStep() >= step.num" [class.completed]="currentStep() > step.num" (click)="goToStep(step.num)">
         <div class="step-indicator">
           @if (currentStep() > step.num) {
@@ -70,50 +69,119 @@
   @if (currentStep() === 1) {
     <div class="card-panel">
       <div class="panel-header">
-        <h3><i class="bi bi-file-earmark-text"></i> Request Details</h3>
-        <span class="panel-subtitle">Provide basic information about your service request</span>
+        <h3>
+          <i class="bi" [class.bi-building]="isAdminProcurement()" [class.bi-file-earmark-text]="!isAdminProcurement()"></i>
+          {{ isAdminProcurement() ? 'Supplier Company & Requisition Details' : 'Request Details' }}
+        </h3>
+        <span class="panel-subtitle">{{ isAdminProcurement() ? 'Enter or pick the recipient company name for this purchase requisition' : 'Provide basic information about your service request' }}</span>
       </div>
       <div class="panel-body">
         <form [formGroup]="requestForm">
-          <div class="form-row">
-            <div class="form-group">
-              <label for="department">Department <span class="required">*</span></label>
-              <div class="select-wrap">
-                <i class="bi bi-building"></i>
-                <select id="department" formControlName="department">
-                  <option value="">Select Department</option>
-                  @for (dept of departments; track dept) {
-                    <option [value]="dept">{{ dept }}</option>
-                  }
-                </select>
+          @if (isAdminProcurement()) {
+            <div class="form-row">
+              <div class="form-group">
+                <label for="supplierId">Company Name (Admin Suppliers List) <span class="required">*</span></label>
+                <div class="select-wrap">
+                  <i class="bi bi-building"></i>
+                  <select id="supplierId" formControlName="supplierId" (change)="onSupplierSelectById($any($event.target).value)">
+                    <option value="">Select Supplier Company...</option>
+                    @for (sup of suppliersList(); track sup.id) {
+                      <option [value]="sup.id">
+                        {{ sup.name }}{{ sup.propertyTypeName || sup.supplyCategoryName ? ' — [' + (sup.propertyTypeName || 'No Type') + (sup.supplyCategoryName ? ' / ' + sup.supplyCategoryName : '') + ']' : '' }}
+                      </option>
+                    }
+                  </select>
+                </div>
+                @if (requestForm.get('companyName')?.invalid && (requestForm.get('companyName')?.touched || requestForm.get('supplierId')?.touched)) {
+                  <span class="field-error">Please select a supplier company from the list</span>
+                }
+                @if (suppliersList().length === 0) {
+                  <span class="field-hint">No active suppliers found. <a routerLink="/admin/receiving/suppliers/new">Add a supplier in Receiving &rarr; Suppliers</a>.</span>
+                }
               </div>
-              @if (requestForm.get('department')?.invalid && requestForm.get('department')?.touched) {
-                <span class="field-error">Department is required</span>
+              <div class="form-group">
+                <label>Property Type &amp; Category</label>
+                <input
+                  type="text"
+                  [value]="(activeSupplyTypeLabel() || 'Type: Not Set') + ' / ' + (activeSupplyCategoryLabel() || 'Category: Optional / All')"
+                  readonly
+                  style="background:#f8fafc;color:#334155;"
+                >
+                @if (selectedSupplier()) {
+                  <span class="field-hint" style="color:#0369a1;font-weight:600;">
+                    {{ matchingLowStockCount() }} low-stock item(s) found under {{ activeSupplierClassificationLabel() || 'General Supplies' }} for Stage 2
+                  </span>
+                }
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="companyEmail">Company Email Address</label>
+                <input id="companyEmail" type="email" formControlName="companyEmail" placeholder="procurement@company.com">
+              </div>
+              <div class="form-group">
+                <label for="contactPerson">Contact Person / Attention</label>
+                <input id="contactPerson" type="text" formControlName="contactPerson" placeholder="e.g., Sales Manager">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="urgency">Urgency Level <span class="required">*</span></label>
+                <div class="select-wrap">
+                  <i class="bi bi-lightning"></i>
+                  <select id="urgency" formControlName="urgency">
+                    @for (level of urgencyLevels; track level.value) {
+                      <option [value]="level.value">{{ level.label }}</option>
+                    }
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="notes">Additional Remarks / Delivery Instructions</label>
+              <textarea id="notes" formControlName="notes" rows="2" placeholder="Delivery deadline, payment terms, or special instructions..."></textarea>
+            </div>
+          } @else {
+            <div class="form-row">
+              <div class="form-group">
+                <label for="department">Department <span class="required">*</span></label>
+                <div class="select-wrap">
+                  <i class="bi bi-building"></i>
+                  <select id="department" formControlName="department">
+                    <option value="">Select Department</option>
+                    @for (dept of departments; track dept) {
+                      <option [value]="dept">{{ dept }}</option>
+                    }
+                  </select>
+                </div>
+                @if (requestForm.get('department')?.invalid && requestForm.get('department')?.touched) {
+                  <span class="field-error">Department is required</span>
+                }
+              </div>
+              <div class="form-group">
+                <label for="urgency">Urgency Level <span class="required">*</span></label>
+                <div class="select-wrap">
+                  <i class="bi bi-lightning"></i>
+                  <select id="urgency" formControlName="urgency">
+                    @for (level of urgencyLevels; track level.value) {
+                      <option [value]="level.value">{{ level.label }}</option>
+                    }
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="purpose">Purpose of Request <span class="required">*</span></label>
+              <textarea id="purpose" formControlName="purpose" rows="3" placeholder="Describe the purpose and justification for this request..."></textarea>
+              @if (requestForm.get('purpose')?.invalid && requestForm.get('purpose')?.touched) {
+                <span class="field-error">Purpose is required</span>
               }
             </div>
             <div class="form-group">
-              <label for="urgency">Urgency Level <span class="required">*</span></label>
-              <div class="select-wrap">
-                <i class="bi bi-lightning"></i>
-                <select id="urgency" formControlName="urgency">
-                  @for (level of urgencyLevels; track level.value) {
-                    <option [value]="level.value">{{ level.label }}</option>
-                  }
-                </select>
-              </div>
+              <label for="notes">Additional Notes</label>
+              <textarea id="notes" formControlName="notes" rows="2" placeholder="Any additional information or special instructions..."></textarea>
             </div>
-          </div>
-          <div class="form-group">
-            <label for="purpose">Purpose of Request <span class="required">*</span></label>
-            <textarea id="purpose" formControlName="purpose" rows="3" placeholder="Describe the purpose and justification for this request..."></textarea>
-            @if (requestForm.get('purpose')?.invalid && requestForm.get('purpose')?.touched) {
-              <span class="field-error">Purpose is required</span>
-            }
-          </div>
-          <div class="form-group">
-            <label for="notes">Additional Notes</label>
-            <textarea id="notes" formControlName="notes" rows="2" placeholder="Any additional information or special instructions..."></textarea>
-          </div>
+          }
         </form>
       </div>
     </div>
@@ -122,14 +190,38 @@
   @if (currentStep() === 2) {
     <div class="items-layout">
       <div class="card-panel">
-        <div class="panel-header">
-          <h3><i class="bi bi-box"></i> Available Items</h3>
-          <span class="panel-subtitle">Select items to add to your request</span>
+        <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h3><i class="bi bi-box"></i> {{ isAdminProcurement() ? ('Low Stock Items' + (filterBySupplierCategory() && activeSupplierClassificationLabel() ? ' — ' + activeSupplierClassificationLabel() : '')) : 'Available Items' }}</h3>
+            <span class="panel-subtitle">
+              {{ isAdminProcurement() ? ('Select low-stock items for ' + (requestForm.get('companyName')?.value || 'selected supplier')) : 'Select items to add to your request' }}
+            </span>
+          </div>
+          @if (isAdminProcurement()) {
+            <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+              @if (hasSupplierClassification()) {
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
+                  <input type="checkbox" [checked]="filterBySupplierCategory()" (change)="filterBySupplierCategory.set($any($event.target).checked)">
+                  Match Supplier: {{ activeSupplierClassificationLabel() }}
+                </label>
+              }
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
+                <input type="checkbox" [checked]="lowStockOnly()" (change)="lowStockOnly.set($any($event.target).checked)">
+                Low Stock Only ({{ lowStockCount() }})
+              </label>
+            </div>
+          }
         </div>
         <div class="panel-body">
+          @if (isAdminProcurement() && !hasSupplierClassification()) {
+            <div class="info-note" style="margin-bottom:12px;">
+              <i class="bi bi-tags"></i>
+              <span>No Property Type or Category is assigned to <strong>{{ requestForm.get('companyName')?.value }}</strong> yet — showing all low-stock items. You can assign Property Type &amp; Category in Receiving &rarr; Suppliers.</span>
+            </div>
+          }
           <div class="search-field">
             <i class="bi bi-search"></i>
-            <input type="text" placeholder="Search items by name, SKU, or description..." [value]="itemSearch()" (input)="onItemSearch($event)">
+            <input type="text" placeholder="Search items by name, SKU, category, or description..." [value]="itemSearch()" (input)="onItemSearch($event)">
           </div>
           @if (loading()) {
             <div class="loading-state">
@@ -143,10 +235,16 @@
                   <div class="item-body">
                     <h5>{{ item.itemName }}</h5>
                     <div class="item-meta">
+                      @if (item.propertyTypeName) {
+                        <span class="meta-tag"><i class="bi bi-layers"></i> {{ item.propertyTypeName }}</span>
+                      }
+                      @if (item.propertyCategoryName || item.categoryName) {
+                        <span class="meta-tag"><i class="bi bi-tag"></i> {{ item.propertyCategoryName || item.categoryName }}</span>
+                      }
                       <span class="meta-tag"><i class="bi bi-upc-scan"></i> {{ item.sku }}</span>
                       <span class="meta-tag"><i class="bi bi-rulers"></i> {{ item.unitOfMeasure }}</span>
-                      <span class="meta-tag stock-tag" [class.low]="item.stockQuantity < 10">
-                        <i class="bi bi-box"></i> {{ item.stockQuantity }}
+                      <span class="meta-tag stock-tag" [class.low]="item.isLowStock || item.stockQuantity < 10">
+                        <i class="bi bi-box"></i> Stock: {{ item.stockQuantity }} (Min: {{ item.minStock ?? 10 }})
                       </span>
                     </div>
                     @if (item.description) {
@@ -164,7 +262,7 @@
               } @empty {
                 <div class="empty-state">
                   <i class="bi bi-inbox"></i>
-                  <p>No items match your search</p>
+                  <p>{{ isAdminProcurement() && lowStockOnly() ? 'No low-stock items found. Uncheck "Low Stock Only" to view all catalog items.' : 'No items match your search' }}</p>
                 </div>
               }
             </div>
@@ -175,14 +273,14 @@
       <div class="card-panel selected-panel">
         <div class="panel-header">
           <h3><i class="bi bi-cart"></i> Selected Items</h3>
-          <span class="panel-subtitle">{{ selectedItems().length }} item(s) in your request</span>
+          <span class="panel-subtitle">{{ selectedItems().length }} item(s) in your requisition</span>
         </div>
         <div class="panel-body">
           @if (selectedItems().length === 0) {
             <div class="empty-state">
               <i class="bi bi-cart-plus"></i>
               <p>No items selected yet</p>
-              <span class="hint">Select items from the catalog on the left</span>
+              <span class="hint">Select items from the list on the left</span>
             </div>
           } @else {
             <div class="selected-list">
@@ -190,12 +288,17 @@
                 <div class="selected-row">
                   <div class="sel-info">
                     <strong>{{ item.itemName }}</strong>
-                    <span class="sel-meta">{{ item.sku }} &middot; {{ item.unitOfMeasure }} &middot; Available: {{ item.availableStock }}</span>
+                    <span class="sel-meta">{{ item.sku }} &middot; {{ item.unitOfMeasure }} &middot; Current Stock: {{ item.availableStock }}</span>
                   </div>
                   <div class="qty-controls">
                     <button type="button" class="qty-btn" (click)="updateItemQuantity(item.id, item.requestedQty - 1)" [disabled]="item.requestedQty <= 1"><i class="bi bi-dash"></i></button>
-                    <input type="number" class="qty-input" [value]="item.requestedQty" (change)="updateItemQuantity(item.id, +($any($event.target).value))" min="1" [max]="item.availableStock">
-                    <button type="button" class="qty-btn" (click)="updateItemQuantity(item.id, item.requestedQty + 1)" [disabled]="item.requestedQty >= item.availableStock"><i class="bi bi-plus"></i></button>
+                    @if (isAdminProcurement()) {
+                      <input type="number" class="qty-input" [value]="item.requestedQty" (change)="updateItemQuantity(item.id, +($any($event.target).value))" min="1">
+                      <button type="button" class="qty-btn" (click)="updateItemQuantity(item.id, item.requestedQty + 1)"><i class="bi bi-plus"></i></button>
+                    } @else {
+                      <input type="number" class="qty-input" [value]="item.requestedQty" (change)="updateItemQuantity(item.id, +($any($event.target).value))" min="1" [max]="item.availableStock">
+                      <button type="button" class="qty-btn" (click)="updateItemQuantity(item.id, item.requestedQty + 1)" [disabled]="item.requestedQty >= item.availableStock"><i class="bi bi-plus"></i></button>
+                    }
                   </div>
                   <button type="button" class="icon-btn danger" title="Remove" (click)="removeItem(item.id)"><i class="bi bi-trash"></i></button>
                 </div>
@@ -207,7 +310,7 @@
                 <strong>{{ totalItemsCount() }}</strong>
               </div>
               <div class="summary-row">
-                <span>Total Quantity:</span>
+                <span>Total Order Quantity:</span>
                 <strong>{{ totalQuantity() }}</strong>
               </div>
             </div>
@@ -220,61 +323,132 @@
   @if (currentStep() === 3) {
     <div class="card-panel">
       <div class="panel-header">
-        <h3><i class="bi bi-check-circle"></i> Review & Submit</h3>
-        <span class="panel-subtitle">Please review your request before submitting</span>
+        <h3>
+          <i class="bi" [class.bi-envelope-paper]="isAdminProcurement()" [class.bi-check-circle]="!isAdminProcurement()"></i>
+          {{ isAdminProcurement() ? 'Formal Email Letter & PDF Export' : 'Review & Submit' }}
+        </h3>
+        <span class="panel-subtitle">{{ isAdminProcurement() ? 'Review the formal procurement letter addressed to the company, submit, email, or download as PDF' : 'Please review your request before submitting' }}</span>
       </div>
       <div class="panel-body">
-        <div class="review-section">
-          <h4>Request Information</h4>
-          <div class="review-grid">
-            <div class="review-item"><span class="label">Department</span><span class="value">{{ requestForm.get('department')?.value }}</span></div>
-            <div class="review-item">
-              <span class="label">Urgency</span>
-              <span class="value"><span class="urgency-badge" [class]="getUrgencyClass(requestForm.get('urgency')?.value)">{{ getUrgencyLabel(requestForm.get('urgency')?.value) }}</span></span>
+        @if (isAdminProcurement()) {
+          <div class="review-section">
+            <h4>Recipient Company Summary</h4>
+            <div class="review-grid">
+              <div class="review-item"><span class="label">Company Name</span><span class="value">{{ requestForm.get('companyName')?.value }}</span></div>
+              <div class="review-item"><span class="label">Company Email</span><span class="value">{{ requestForm.get('companyEmail')?.value || 'Not provided' }}</span></div>
+              <div class="review-item"><span class="label">Contact Person</span><span class="value">{{ requestForm.get('contactPerson')?.value || 'Procurement / Sales Team' }}</span></div>
+              <div class="review-item">
+                <span class="label">Urgency</span>
+                <span class="value"><span class="urgency-badge" [class]="getUrgencyClass(requestForm.get('urgency')?.value)">{{ getUrgencyLabel(requestForm.get('urgency')?.value) }}</span></span>
+              </div>
             </div>
-            <div class="review-item full"><span class="label">Purpose</span><span class="value">{{ requestForm.get('purpose')?.value }}</span></div>
-            @if (requestForm.get('notes')?.value) {
-              <div class="review-item full"><span class="label">Notes</span><span class="value">{{ requestForm.get('notes')?.value }}</span></div>
-            }
           </div>
-        </div>
-        <div class="review-section">
-          <h4>Items Summary ({{ totalItemsCount() }})</h4>
-          <table class="data-table">
-            <thead>
-              <tr><th>Item</th><th>SKU</th><th>Unit</th><th>Quantity</th><th>Available</th></tr>
-            </thead>
-            <tbody>
-              @for (item of selectedItems(); track item.id) {
-                <tr>
-                  <td><div class="user-cell"><div class="avatar-sm">{{ item.itemName.charAt(0) }}</div>{{ item.itemName }}</div></td>
-                  <td class="mono">{{ item.sku }}</td>
-                  <td>{{ item.unitOfMeasure }}</td>
-                  <td>{{ item.requestedQty }}</td>
-                  <td>
-                    <span class="stock-badge" [class.sufficient]="item.availableStock >= item.requestedQty" [class.insufficient]="item.availableStock < item.requestedQty">
-                      {{ item.availableStock }}
-                    </span>
-                  </td>
-                </tr>
+
+          <div class="review-section">
+            <h4>Requested Low Stock Items ({{ totalItemsCount() }})</h4>
+            <table class="data-table">
+              <thead>
+                <tr><th>Item</th><th>SKU</th><th>Unit</th><th>Current Stock</th><th>Requested Qty</th></tr>
+              </thead>
+              <tbody>
+                @for (item of selectedItems(); track item.id) {
+                  <tr>
+                    <td><div class="user-cell"><div class="avatar-sm">{{ item.itemName.charAt(0) }}</div>{{ item.itemName }}</div></td>
+                    <td class="mono">{{ item.sku }}</td>
+                    <td>{{ item.unitOfMeasure }}</td>
+                    <td><span class="stock-badge insufficient">{{ item.availableStock }}</span></td>
+                    <td><strong>{{ item.requestedQty }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr><th colspan="4">Total Quantity Requested</th><th>{{ totalQuantity() }}</th></tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="review-section" style="margin-top:20px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+              <h4 style="margin:0;"><i class="bi bi-envelope-paper"></i> Generated Formal Email Letter</h4>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="action-btn secondary sm" (click)="refreshFormalLetter()">
+                  <i class="bi bi-arrow-clockwise"></i> Regenerate Letter
+                </button>
+                <button type="button" class="action-btn secondary sm" (click)="copyLetterToClipboard()">
+                  <i class="bi bi-clipboard"></i> Copy Letter
+                </button>
+                <button type="button" class="action-btn secondary sm" (click)="downloadCurrentPdf()">
+                  <i class="bi bi-file-earmark-pdf"></i> Download PDF
+                </button>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+              <label for="letterSubject">Email Subject</label>
+              <input id="letterSubject" type="text" [value]="emailSubject()" (input)="emailSubject.set($any($event.target).value)">
+            </div>
+            <div class="form-group">
+              <label for="letterBody">Formal Letter Body</label>
+              <textarea id="letterBody" rows="13" style="font-family:inherit;line-height:1.55;" [value]="emailBody()" (input)="emailBody.set($any($event.target).value)"></textarea>
+            </div>
+          </div>
+
+          <div class="info-note">
+            <i class="bi bi-info-circle"></i>
+            <span>Click <strong>Submit &amp; Generate</strong> below to save this company requisition so you can send the email and download the PDF anytime by company name from the Requisitions Dashboard.</span>
+          </div>
+        } @else {
+          <div class="review-section">
+            <h4>Request Information</h4>
+            <div class="review-grid">
+              <div class="review-item"><span class="label">Department</span><span class="value">{{ requestForm.get('department')?.value }}</span></div>
+              <div class="review-item">
+                <span class="label">Urgency</span>
+                <span class="value"><span class="urgency-badge" [class]="getUrgencyClass(requestForm.get('urgency')?.value)">{{ getUrgencyLabel(requestForm.get('urgency')?.value) }}</span></span>
+              </div>
+              <div class="review-item full"><span class="label">Purpose</span><span class="value">{{ requestForm.get('purpose')?.value }}</span></div>
+              @if (requestForm.get('notes')?.value) {
+                <div class="review-item full"><span class="label">Notes</span><span class="value">{{ requestForm.get('notes')?.value }}</span></div>
               }
-            </tbody>
-            <tfoot>
-              <tr><th colspan="3">Total</th><th>{{ totalQuantity() }}</th><th></th></tr>
-            </tfoot>
-          </table>
-        </div>
-        <div class="info-note">
-          <i class="bi bi-info-circle"></i>
-          <span>Once submitted, this request will be sent for approval. You will be notified of any status changes.</span>
-        </div>
+            </div>
+          </div>
+          <div class="review-section">
+            <h4>Items Summary ({{ totalItemsCount() }})</h4>
+            <table class="data-table">
+              <thead>
+                <tr><th>Item</th><th>SKU</th><th>Unit</th><th>Quantity</th><th>Available</th></tr>
+              </thead>
+              <tbody>
+                @for (item of selectedItems(); track item.id) {
+                  <tr>
+                    <td><div class="user-cell"><div class="avatar-sm">{{ item.itemName.charAt(0) }}</div>{{ item.itemName }}</div></td>
+                    <td class="mono">{{ item.sku }}</td>
+                    <td>{{ item.unitOfMeasure }}</td>
+                    <td>{{ item.requestedQty }}</td>
+                    <td>
+                      <span class="stock-badge" [class.sufficient]="item.availableStock >= item.requestedQty" [class.insufficient]="item.availableStock < item.requestedQty">
+                        {{ item.availableStock }}
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr><th colspan="3">Total</th><th>{{ totalQuantity() }}</th><th></th></tr>
+              </tfoot>
+            </table>
+          </div>
+          <div class="info-note">
+            <i class="bi bi-info-circle"></i>
+            <span>Once submitted, this request will be sent for approval. You will be notified of any status changes.</span>
+          </div>
+        }
       </div>
     </div>
   }
 
   <div class="form-actions">
     <div class="actions-left">
-      <a class="action-btn secondary" routerLink="/admin/requisitions"><i class="bi bi-x-lg"></i> Cancel</a>
+      <a class="action-btn secondary" [routerLink]="backRoute()"><i class="bi bi-x-lg"></i> Cancel</a>
     </div>
     <div class="actions-right">
       @if (currentStep() > 1) {
@@ -292,7 +466,7 @@
           @if (loading()) {
             <span><span class="spinner sm"></span> Submitting...</span>
           } @else {
-            <span><i class="bi bi-check-circle"></i> Submit Request</span>
+            <span><i class="bi bi-check-circle"></i> {{ isEditMode() ? (isAdminProcurement() ? 'Save & Regenerate Letter' : 'Update Request') : (isAdminProcurement() ? 'Submit & Generate Letter' : 'Submit Request') }}</span>
           }
         </button>
       }
@@ -346,18 +520,39 @@
 
 @if (showSuccessModal()) {
   <div class="modal-overlay">
-    <div class="modal-card modal-sm">
+    <div class="modal-card" [class.modal-sm]="!isAdminProcurement()">
       <div class="modal-header">
-        <h3><i class="bi bi-check-circle" style="color:#059669"></i> Request Submitted</h3>
+        <h3><i class="bi bi-check-circle" style="color:#059669"></i> {{ isAdminProcurement() ? 'Company Requisition Created' : 'Request Submitted' }}</h3>
       </div>
       <div class="modal-body">
         <div class="confirm-content">
           <div class="confirm-icon" style="color:#059669"><i class="bi bi-check-circle-fill"></i></div>
-          <p>Service request created successfully!</p>
-          <p class="confirm-hint">Your request has been submitted for approval. You will be notified of any updates.</p>
+          @if (isAdminProcurement() && savedProcurement(); as pr) {
+            <p><strong>{{ pr.requisitionNumber }}</strong> saved for <strong>{{ pr.companyName }}</strong>.</p>
+            <p class="confirm-hint">You can send the formal email letter now, download the PDF for {{ pr.companyName }}, or download it anytime later by searching company name on the dashboard.</p>
+            @if (emailStatusMessage()) {
+              <p style="margin-top:8px;font-size:13px;color:#1d4ed8;">{{ emailStatusMessage() }}</p>
+            }
+          } @else {
+            <p>Service request created successfully!</p>
+            <p class="confirm-hint">Your request has been submitted for approval. You will be notified of any updates.</p>
+          }
         </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        @if (isAdminProcurement()) {
+          <button type="button" class="action-btn secondary" (click)="downloadCurrentPdf()">
+            <i class="bi bi-file-earmark-pdf"></i> Download PDF
+          </button>
+          <button type="button" class="action-btn secondary" (click)="sendFormalEmail()" [disabled]="emailSending()">
+            <i class="bi bi-envelope"></i> {{ emailSending() ? 'Sending...' : 'Send Email Letter' }}
+          </button>
+          @if (mailtoFallbackUrl(); as mailUrl) {
+            <a class="action-btn secondary" [href]="mailUrl">
+              <i class="bi bi-box-arrow-up-right"></i> Open Mail Client
+            </a>
+          }
+        }
         <button type="button" class="action-btn primary" (click)="navigateToList()"><i class="bi bi-list-check"></i> View All Requests</button>
       </div>
     </div>

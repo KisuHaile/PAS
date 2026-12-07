@@ -1,4 +1,5 @@
-﻿using Application.Features.Catalog.ItemMasters.Commands.CreateItemMaster;
+﻿using Application.Common.Interfaces;
+using Application.Features.Catalog.ItemMasters.Commands.CreateItemMaster;
 using Application.Features.Catalog.ItemMasters.Commands.DeleteItemMaster;
 using Application.Features.Catalog.ItemMasters.Commands.UpdateItemMaster;
 using Application.Features.Catalog.ItemMasters.Dtos;
@@ -8,19 +9,77 @@ using Application.Features.Catalog.ItemMasters.Queries.GetItemsByCategory;
 using Application.Features.Catalog.ItemMasters.Queries.GetLowStockItems;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using PAS.API.Configurations;
 using PAS.API.Models.Responses;
 using Swashbuckle.AspNetCore.Annotations;
+using System.Text.Json;
 
 namespace PAS.API.Controllers;
 
 [Authorize]
 public class ItemMastersController : BaseApiController
 {
-    private readonly ILogger<ItemMastersController> _logger;
+    private static readonly SemaphoreSlim ClassificationLock = new(1, 1);
+    private static readonly JsonSerializerOptions ClassificationJsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true
+    };
 
-    public ItemMastersController(ILogger<ItemMastersController> logger)
+    private readonly ILogger<ItemMastersController> _logger;
+    private readonly FileStorageSettings _fileStorage;
+
+    public ItemMastersController(
+        ILogger<ItemMastersController> logger,
+        IOptions<FileStorageSettings> fileStorageOptions)
     {
         _logger = logger;
+        _fileStorage = fileStorageOptions.Value;
+    }
+
+    public class ItemClassificationRecord
+    {
+        public Guid ItemId { get; set; }
+        public Guid? PropertyTypeId { get; set; }
+        public string PropertyTypeName { get; set; } = string.Empty;
+        public Guid? PropertyCategoryId { get; set; }
+        public string PropertyCategoryName { get; set; } = string.Empty;
+    }
+
+    public record SetItemClassificationRequest(
+        Guid? PropertyTypeId,
+        string? PropertyTypeName,
+        Guid? PropertyCategoryId,
+        string? PropertyCategoryName);
+
+    private string GetClassificationsPath()
+    {
+        var baseDir = !string.IsNullOrWhiteSpace(_fileStorage.LocalPath)
+            ? Path.GetFullPath(_fileStorage.LocalPath)
+            : Path.Combine(AppContext.BaseDirectory, "App_Data");
+        Directory.CreateDirectory(baseDir);
+        return Path.Combine(baseDir, "item-classifications.json");
+    }
+
+    private async Task<List<ItemClassificationRecord>> ReadClassificationsAsync(CancellationToken ct)
+    {
+        var path = GetClassificationsPath();
+        if (!System.IO.File.Exists(path))
+            return new List<ItemClassificationRecord>();
+        var json = await System.IO.File.ReadAllTextAsync(path, ct);
+        if (string.IsNullOrWhiteSpace(json))
+            return new List<ItemClassificationRecord>();
+        return JsonSerializer.Deserialize<List<ItemClassificationRecord>>(json, ClassificationJsonOpts)
+               ?? new List<ItemClassificationRecord>();
+    }
+
+    private async Task WriteClassificationsAsync(List<ItemClassificationRecord> list, CancellationToken ct)
+    {
+        var path = GetClassificationsPath();
+        var json = JsonSerializer.Serialize(list, ClassificationJsonOpts);
+        await System.IO.File.WriteAllTextAsync(path, json, ct);
     }
 
     /// <summary>
@@ -154,5 +213,87 @@ public class ItemMastersController : BaseApiController
         var command = new DeleteItemMasterCommand(id);
         var result = await Mediator.Send(command);
         return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Get PropertyType (broad) and PropertyCategory (functional) classifications for all catalog items
+    /// </summary>
+    [HttpGet("classifications")]
+    [SwaggerOperation(Summary = "Get PropertyType & PropertyCategory mappings for items")]
+    public async Task<ActionResult<ApiResponse<List<ItemClassificationRecord>>>> GetClassifications(
+        CancellationToken ct = default)
+    {
+        await ClassificationLock.WaitAsync(ct);
+        try
+        {
+            var items = await ReadClassificationsAsync(ct);
+            return Ok(ApiResponse<List<ItemClassificationRecord>>.SuccessResponse(items));
+        }
+        finally
+        {
+            ClassificationLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Save PropertyType (Required) and PropertyCategory (Optional) classification for a catalog item
+    /// </summary>
+    [HttpPut("{id:guid}/classification")]
+    [SwaggerOperation(Summary = "Set PropertyType & PropertyCategory for an item")]
+    public async Task<ActionResult<ApiResponse<ItemClassificationRecord>>> SetClassification(
+        Guid id,
+        [FromBody] SetItemClassificationRequest request,
+        [FromServices] IApplicationDbContext db,
+        CancellationToken ct = default)
+    {
+        var itemExists = await db.ItemMasters.AnyAsync(i => i.Id == id && !i.IsDeleted, ct);
+        if (!itemExists)
+            return NotFound(ApiResponse<object>.ErrorResponse("Item not found.", 404));
+
+        string typeName = request.PropertyTypeName?.Trim() ?? string.Empty;
+        if (request.PropertyTypeId.HasValue && string.IsNullOrWhiteSpace(typeName))
+        {
+            var pt = await db.PropertyTypes.AsNoTracking().FirstOrDefaultAsync(t => t.Id == request.PropertyTypeId.Value && !t.IsDeleted, ct);
+            typeName = pt?.Name ?? string.Empty;
+        }
+
+        string catName = request.PropertyCategoryName?.Trim() ?? string.Empty;
+        if (request.PropertyCategoryId.HasValue && string.IsNullOrWhiteSpace(catName))
+        {
+            var pCat = await db.PropertyCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.PropertyCategoryId.Value && !c.IsDeleted, ct);
+            if (pCat != null)
+            {
+                catName = pCat.Name;
+            }
+            else
+            {
+                var cat = await db.Categories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.PropertyCategoryId.Value && !c.IsDeleted, ct);
+                catName = cat?.Name ?? string.Empty;
+            }
+        }
+
+        var record = new ItemClassificationRecord
+        {
+            ItemId = id,
+            PropertyTypeId = request.PropertyTypeId,
+            PropertyTypeName = typeName,
+            PropertyCategoryId = request.PropertyCategoryId,
+            PropertyCategoryName = catName
+        };
+
+        await ClassificationLock.WaitAsync(ct);
+        try
+        {
+            var list = await ReadClassificationsAsync(ct);
+            list.RemoveAll(x => x.ItemId == id);
+            list.Add(record);
+            await WriteClassificationsAsync(list, ct);
+        }
+        finally
+        {
+            ClassificationLock.Release();
+        }
+
+        return Ok(ApiResponse<ItemClassificationRecord>.SuccessResponse(record, "Item type and category saved."));
     }
 }

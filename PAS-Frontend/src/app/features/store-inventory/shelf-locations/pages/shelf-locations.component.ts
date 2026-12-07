@@ -79,7 +79,6 @@ export class ShelfLocationsComponent {
   modalMode = signal<ModalMode>(null);
   selectedShelf = signal<ShelfDisplay | null>(null);
   shelfToDelete = signal<ShelfDisplay | null>(null);
-  mockUsed = false;
 
   occupancyOptions = ['All', 'Empty', 'Low', 'Medium', 'Full'];
   warehouseOptions = signal<WarehouseDto[]>([]);
@@ -201,33 +200,6 @@ export class ShelfLocationsComponent {
       });
   }
 
-  private createMockShelves(): ShelfDisplay[] {
-    const now = Date.now();
-    const day = 86400000;
-    return [
-      { id: 'sl-001', shelfCode: 'A-R01-S01', shelfName: 'Aisle A Rack 01 Shelf 01', warehouseId: 'wh-001', warehouseName: 'Main Warehouse', aisle: 'A', section: 'R01', level: 'S01', position: '1', items: 65, value: 97500, capacity: 100, occupancy: 65, isActive: true, description: 'General storage', createdAt: new Date(now - 30 * day).toISOString(), updatedAt: new Date(now - 2 * day).toISOString() },
-      { id: 'sl-002', shelfCode: 'A-R01-S02', shelfName: 'Aisle A Rack 01 Shelf 02', warehouseId: 'wh-001', warehouseName: 'Main Warehouse', aisle: 'A', section: 'R01', level: 'S02', position: '2', items: 45, value: 67500, capacity: 100, occupancy: 45, isActive: true, description: 'General storage', createdAt: new Date(now - 28 * day).toISOString(), updatedAt: new Date(now - 3 * day).toISOString() },
-      { id: 'sl-003', shelfCode: 'B-R02-S01', shelfName: 'Aisle B Rack 02 Shelf 01', warehouseId: 'wh-001', warehouseName: 'Main Warehouse', aisle: 'B', section: 'R02', level: 'S01', position: '1', items: 120, value: 180000, capacity: 150, occupancy: 80, isActive: true, description: 'Heavy duty storage', createdAt: new Date(now - 25 * day).toISOString(), updatedAt: new Date(now - 1 * day).toISOString() },
-      { id: 'sl-004', shelfCode: 'B-R02-S02', shelfName: 'Aisle B Rack 02 Shelf 02', warehouseId: 'wh-001', warehouseName: 'Main Warehouse', aisle: 'B', section: 'R02', level: 'S02', position: '2', items: 140, value: 210000, capacity: 150, occupancy: 93, isActive: true, description: 'Heavy duty storage', createdAt: new Date(now - 22 * day).toISOString(), updatedAt: new Date(now - 4 * day).toISOString() },
-      { id: 'sl-005', shelfCode: 'C-R03-S01', shelfName: 'Aisle C Rack 03 Shelf 01', warehouseId: 'wh-001', warehouseName: 'Main Warehouse', aisle: 'C', section: 'R03', level: 'S01', position: '1', items: 0, value: 0, capacity: 80, occupancy: 0, isActive: true, description: 'Available for allocation', createdAt: new Date(now - 20 * day).toISOString(), updatedAt: new Date(now - 5 * day).toISOString() },
-      { id: 'sl-006', shelfCode: 'C-R03-S02', shelfName: 'Aisle C Rack 03 Shelf 02', warehouseId: 'wh-001', warehouseName: 'Main Warehouse', aisle: 'C', section: 'R03', level: 'S02', position: '2', items: 20, value: 30000, capacity: 80, occupancy: 25, isActive: true, description: 'Light storage', createdAt: new Date(now - 18 * day).toISOString(), updatedAt: new Date(now - 6 * day).toISOString() },
-      { id: 'sl-007', shelfCode: 'A-R01-S01', shelfName: 'Aisle A Rack 01 Shelf 01', warehouseId: 'wh-002', warehouseName: 'Branch Warehouse A', aisle: 'A', section: 'R01', level: 'S01', position: '1', items: 30, value: 45000, capacity: 75, occupancy: 40, isActive: true, description: 'General warehouse A', createdAt: new Date(now - 15 * day).toISOString(), updatedAt: new Date(now - 7 * day).toISOString() },
-      { id: 'sl-008', shelfCode: 'A-R01-S02', shelfName: 'Aisle A Rack 01 Shelf 02', warehouseId: 'wh-002', warehouseName: 'Branch Warehouse A', aisle: 'A', section: 'R01', level: 'S02', position: '2', items: 55, value: 82500, capacity: 75, occupancy: 73, isActive: true, description: 'General warehouse A', createdAt: new Date(now - 12 * day).toISOString(), updatedAt: new Date(now - 8 * day).toISOString() },
-      { id: 'sl-009', shelfCode: 'B-R02-S01', shelfName: 'Aisle B Rack 02 Shelf 01', warehouseId: 'wh-002', warehouseName: 'Branch Warehouse A', aisle: 'B', section: 'R02', level: 'S01', position: '1', items: 10, value: 15000, capacity: 75, occupancy: 13, isActive: true, description: 'Overflow storage', createdAt: new Date(now - 10 * day).toISOString(), updatedAt: new Date(now - 9 * day).toISOString() },
-      { id: 'sl-010', shelfCode: 'A-R01-S01', shelfName: 'Aisle A Rack 01 Shelf 01', warehouseId: 'wh-003', warehouseName: 'Cold Storage Facility', aisle: 'A', section: 'R01', level: 'S01', position: '1', items: 80, value: 240000, capacity: 100, occupancy: 80, isActive: true, description: 'Cold storage zone 1', createdAt: new Date(now - 8 * day).toISOString(), updatedAt: new Date(now - 1 * day).toISOString() },
-      { id: 'sl-011', shelfCode: 'A-R01-S02', shelfName: 'Aisle A Rack 01 Shelf 02', warehouseId: 'wh-003', warehouseName: 'Cold Storage Facility', aisle: 'A', section: 'R01', level: 'S02', position: '2', items: 95, value: 285000, capacity: 100, occupancy: 95, isActive: true, description: 'Cold storage zone 1', createdAt: new Date(now - 6 * day).toISOString(), updatedAt: new Date(now - 2 * day).toISOString() },
-      { id: 'sl-012', shelfCode: 'B-R02-S01', shelfName: 'Aisle B Rack 02 Shelf 01', warehouseId: 'wh-003', warehouseName: 'Cold Storage Facility', aisle: 'B', section: 'R02', level: 'S01', position: '1', items: 60, value: 180000, capacity: 100, occupancy: 60, isActive: true, description: 'Cold storage zone 2', createdAt: new Date(now - 5 * day).toISOString(), updatedAt: new Date(now - 3 * day).toISOString() },
-      { id: 'sl-013', shelfCode: 'A-R01-S01', shelfName: 'Aisle A Rack 01 Shelf 01', warehouseId: 'wh-004', warehouseName: 'Bole Logistics Hub', aisle: 'A', section: 'R01', level: 'S01', position: '1', items: 0, value: 0, capacity: 120, occupancy: 0, isActive: false, description: 'Undergoing maintenance', createdAt: new Date(now - 14 * day).toISOString(), updatedAt: new Date(now - 10 * day).toISOString() },
-      { id: 'sl-014', shelfCode: 'A-R01-S02', shelfName: 'Aisle A Rack 01 Shelf 02', warehouseId: 'wh-004', warehouseName: 'Bole Logistics Hub', aisle: 'A', section: 'R01', level: 'S02', position: '2', items: 88, value: 132000, capacity: 120, occupancy: 73, isActive: true, description: 'Logistics overflow', createdAt: new Date(now - 12 * day).toISOString(), updatedAt: new Date(now - 4 * day).toISOString() },
-      { id: 'sl-015', shelfCode: 'B-R02-S01', shelfName: 'Aisle B Rack 02 Shelf 01', warehouseId: 'wh-004', warehouseName: 'Bole Logistics Hub', aisle: 'B', section: 'R02', level: 'S01', position: '1', items: 40, value: 60000, capacity: 120, occupancy: 33, isActive: true, description: 'Logistics zone B', createdAt: new Date(now - 10 * day).toISOString(), updatedAt: new Date(now - 5 * day).toISOString() },
-      { id: 'sl-016', shelfCode: 'A-R01-S01', shelfName: 'Aisle A Rack 01 Shelf 01', warehouseId: 'wh-005', warehouseName: 'Eastern Distribution Center', aisle: 'A', section: 'R01', level: 'S01', position: '1', items: 35, value: 52500, capacity: 80, occupancy: 44, isActive: true, description: 'Distribution storage', createdAt: new Date(now - 20 * day).toISOString(), updatedAt: new Date(now - 6 * day).toISOString() },
-      { id: 'sl-017', shelfCode: 'A-R01-S02', shelfName: 'Aisle A Rack 01 Shelf 02', warehouseId: 'wh-005', warehouseName: 'Eastern Distribution Center', aisle: 'A', section: 'R01', level: 'S02', position: '2', items: 50, value: 75000, capacity: 80, occupancy: 63, isActive: true, description: 'Distribution storage', createdAt: new Date(now - 18 * day).toISOString(), updatedAt: new Date(now - 7 * day).toISOString() },
-      { id: 'sl-018', shelfCode: 'B-R02-S01', shelfName: 'Aisle B Rack 02 Shelf 01', warehouseId: 'wh-005', warehouseName: 'Eastern Distribution Center', aisle: 'B', section: 'R02', level: 'S01', position: '1', items: 10, value: 15000, capacity: 80, occupancy: 13, isActive: false, description: 'Inactive - under repair', createdAt: new Date(now - 16 * day).toISOString(), updatedAt: new Date(now - 8 * day).toISOString() },
-      { id: 'sl-019', shelfCode: 'A-R01-S01', shelfName: 'Aisle A Rack 01 Shelf 01', warehouseId: 'wh-007', warehouseName: 'Hawassa Textile Storage', aisle: 'A', section: 'R01', level: 'S01', position: '1', items: 72, value: 108000, capacity: 90, occupancy: 80, isActive: true, description: 'Textile fabric storage', createdAt: new Date(now - 25 * day).toISOString(), updatedAt: new Date(now - 3 * day).toISOString() },
-      { id: 'sl-020', shelfCode: 'A-R01-S02', shelfName: 'Aisle A Rack 01 Shelf 02', warehouseId: 'wh-007', warehouseName: 'Hawassa Textile Storage', aisle: 'A', section: 'R01', level: 'S02', position: '2', items: 85, value: 127500, capacity: 90, occupancy: 94, isActive: true, description: 'Textile fabric storage', createdAt: new Date(now - 22 * day).toISOString(), updatedAt: new Date(now - 2 * day).toISOString() },
-    ];
-  }
-
   loadData(): void {
     this.isLoading.set(true);
     this.loadError.set(null);
@@ -249,7 +221,6 @@ export class ShelfLocationsComponent {
       next: (res) => {
         const dtoList = Array.isArray(res.data) ? res.data : [];
         const rows = dtoList.map(d => this.mapDtoToDisplay(d));
-        this.mockUsed = false;
         this.shelves.set(rows);
         if (res.success === false) {
           this.loadError.set(res.message || 'Failed to load shelf locations.');

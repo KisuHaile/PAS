@@ -96,7 +96,6 @@ export class AdminDashboardComponent implements OnInit {
   readonly loadError = signal<string | null>(null);
   readonly lastRefreshed = signal<string | null>(null);
   readonly isAutoRefreshEnabled = signal(false);
-  readonly isMockData = signal(false);
   private autoRefreshInterval: ReturnType<typeof setInterval> | null = null;
 
   readonly requisitionsLoading = signal(false);
@@ -262,7 +261,6 @@ export class AdminDashboardComponent implements OnInit {
           this.applyStatistics(response.data);
           this.lastRefreshed.set(new Date().toLocaleString());
           this.loadError.set(null);
-          this.isMockData.set(false);
         } else if (response && !response.success) {
           this.loadError.set(response.message || 'Dashboard statistics could not be loaded.');
         } else if (response) {

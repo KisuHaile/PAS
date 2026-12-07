@@ -1,21 +1,36 @@
 import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { ServiceRequestService, CreateServiceRequestRequest, CreateServiceRequestItemRequest } from '../../services/service-request.service';
 import { ApiService } from '../../../../../core/services/api.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
+import { SuppliersService, SupplierCategoryMappingDto } from '../../../../../core/services/suppliers.service';
+import { CategoriesService } from '../../../../../core/services/categories.service';
+import { PropertyCategoriesService } from '../../../../../core/services/property-categories.service';
+import { ItemMasterService, ItemClassificationDto } from '../../../../../core/services/item-master.service';
+import { InventoryService } from '../../../../../core/services/inventory.service';
+import { CurrentUserService } from '../../../../../core/services/current-user.service';
+import {
+  ProcurementRequisitionService,
+  ProcurementRequisitionRecord,
+  ProcurementRequisitionItem,
+} from '../../../../../core/services/procurement-requisition.service';
 import { normalizePasListResponse } from '../../../../../core/utils/pas-api-json.util';
 
 interface ServiceRequestItem {
   id: string;
+  srDetailId?: string;
   itemId: string;
   itemName: string;
   sku: string;
   unitOfMeasure: string;
   requestedQty: number;
   availableStock: number;
+  minStock?: number;
   shelfId?: string;
   shelfLocation?: string;
 }
@@ -25,24 +40,6 @@ interface DraftData {
   selectedItems: ServiceRequestItem[];
   currentStep: number;
 }
-
-const MOCK_CATALOG_ITEMS = [
-  { id: 'a1b2c3d4-0001-4000-8000-000000000001', itemName: 'Teff (White)', sku: 'TEFF-WHT-001', unitOfMeasure: 'kg', stockQuantity: 500, description: 'Premium quality white teff grain' },
-  { id: 'a1b2c3d4-0002-4000-8000-000000000002', itemName: 'Coffee Arabica', sku: 'COF-ARB-002', unitOfMeasure: 'kg', stockQuantity: 200, description: 'Ethiopian Arabica coffee beans' },
-  { id: 'a1b2c3d4-0003-4000-8000-000000000003', itemName: 'Maize (Yellow)', sku: 'MAZ-YEL-003', unitOfMeasure: 'kg', stockQuantity: 800, description: 'Yellow maize grain for processing' },
-  { id: 'a1b2c3d4-0004-4000-8000-000000000004', itemName: 'Sesame Seeds', sku: 'SES-SED-004', unitOfMeasure: 'kg', stockQuantity: 350, description: 'Ethiopian white sesame seeds' },
-  { id: 'a1b2c3d4-0005-4000-8000-000000000005', itemName: 'Wheat (Hard Red)', sku: 'WHT-HRD-005', unitOfMeasure: 'kg', stockQuantity: 600, description: 'Hard red winter wheat' },
-  { id: 'a1b2c3d4-0006-4000-8000-000000000006', itemName: 'Barley (Food Grade)', sku: 'BAR-FOD-006', unitOfMeasure: 'kg', stockQuantity: 400, description: 'Food grade barley for human consumption' },
-  { id: 'a1b2c3d4-0007-4000-8000-000000000007', itemName: 'Honey (White)', sku: 'HON-WHT-007', unitOfMeasure: 'kg', stockQuantity: 120, description: 'Pure Ethiopian white honey' },
-  { id: 'a1b2c3d4-0008-4000-8000-000000000008', itemName: 'Cotton (Raw)', sku: 'COT-RAW-008', unitOfMeasure: 'kg', stockQuantity: 900, description: 'Raw cotton fiber for textile industry' },
-  { id: 'a1b2c3d4-0009-4000-8000-000000000009', itemName: 'Sugar Cane', sku: 'SGR-CAN-009', unitOfMeasure: 'ton', stockQuantity: 50, description: 'Fresh sugar cane for processing' },
-  { id: 'a1b2c3d4-0010-4000-8000-000000000010', itemName: 'Haricot Beans', sku: 'HRC-BNS-010', unitOfMeasure: 'kg', stockQuantity: 280, description: 'Dried haricot beans for export' },
-  { id: 'a1b2c3d4-0011-4000-8000-000000000011', itemName: 'Sunflower Oil', sku: 'SUN-OIL-011', unitOfMeasure: 'liter', stockQuantity: 150, description: 'Refined sunflower cooking oil' },
-  { id: 'a1b2c3d4-0012-4000-8000-000000000012', itemName: 'Salt (Iodized)', sku: 'SLT-IOD-012', unitOfMeasure: 'kg', stockQuantity: 1000, description: 'Iodized table salt' },
-  { id: 'a1b2c3d4-0013-4000-8000-000000000013', itemName: 'Black Pepper', sku: 'BLK-PPR-013', unitOfMeasure: 'kg', stockQuantity: 75, description: 'Ground black pepper spice' },
-  { id: 'a1b2c3d4-0014-4000-8000-000000000014', itemName: 'Sorghum (Red)', sku: 'SRG-RED-014', unitOfMeasure: 'kg', stockQuantity: 450, description: 'Red sorghum grain' },
-  { id: 'a1b2c3d4-0015-4000-8000-000000000015', itemName: 'Fertilizer (UREA 46%)', sku: 'FRT-URE-015', unitOfMeasure: 'bag', stockQuantity: 200, description: 'UREA nitrogen fertilizer 46%' },
-];
 
 @Component({
   selector: 'app-service-request-form',
@@ -55,21 +52,55 @@ export class ServiceRequestFormComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly serviceRequestService = inject(ServiceRequestService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly apiService = inject(ApiService);
   private readonly signalRService = inject(SignalRService);
+  private readonly suppliersService = inject(SuppliersService);
+  private readonly categoriesService = inject(CategoriesService);
+  private readonly propertyCategoriesService = inject(PropertyCategoriesService);
+  private readonly itemMasterService = inject(ItemMasterService);
+  private readonly inventoryService = inject(InventoryService);
+  private readonly currentUserService = inject(CurrentUserService);
+  private readonly procurementService = inject(ProcurementRequisitionService);
   private readonly destroyRef = inject(DestroyRef);
+
+  editingRequestId = signal<string | null>(null);
+  isEditMode = computed(() => !!this.editingRequestId());
+  isAdminProcurement = signal(this.router.url.startsWith('/admin'));
+  backRoute = computed(() => (this.isAdminProcurement() ? '/admin/requisitions' : '/storekeeper/requests'));
 
   currentStep = signal(1);
   totalSteps = 3;
   loading = signal(false);
+  emailSending = signal(false);
   error = signal<string | null>(null);
-  isUsingMock = signal(false);
 
   requestForm!: FormGroup;
 
   availableItems = signal<any[]>([]);
   availableItemsCount = signal(0);
   selectedItems = signal<ServiceRequestItem[]>([]);
+  lowStockOnly = signal(true);
+  filterBySupplierCategory = signal(true);
+
+  allCategories = signal<{ id: string; name: string; parentCategoryId: string | null; parentCategoryName: string }[]>([]);
+  suppliersList = signal<{
+    id: string;
+    name: string;
+    email: string;
+    contactPerson: string;
+    propertyTypeId: string;
+    propertyTypeName: string;
+    supplyCategoryId: string;
+    supplyCategoryName: string;
+    derivedCategories: string[];
+  }[]>([]);
+  selectedSupplierId = signal('');
+  emailSubject = signal('');
+  emailBody = signal('');
+  savedProcurement = signal<ProcurementRequisitionRecord | null>(null);
+  emailStatusMessage = signal<string | null>(null);
+  mailtoFallbackUrl = signal<string | null>(null);
 
   notification = signal<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
   showClearConfirm = signal(false);
@@ -97,15 +128,220 @@ export class ServiceRequestFormComponent implements OnInit {
     { value: 'critical', label: 'Critical' },
   ];
 
-  filteredItems = computed(() => {
-    const q = this.itemSearch().toLowerCase();
-    if (!q) return this.availableItems();
-    return this.availableItems().filter((item: any) =>
-      item.itemName.toLowerCase().includes(q) ||
-      item.sku.toLowerCase().includes(q) ||
-      (item.description || '').toLowerCase().includes(q)
+  selectedSupplier = computed(() => {
+    const id = this.selectedSupplierId();
+    const name = String(this.requestForm?.get('companyName')?.value || '').trim().toLowerCase();
+    return (
+      this.suppliersList().find((s) => (id && s.id === id) || (name && s.name.toLowerCase() === name)) || null
     );
   });
+
+  supplierSupplyCategoryIds = computed(() => {
+    const sup = this.selectedSupplier();
+    if (!sup) return new Set<string>();
+    const ids = new Set<string>();
+    const cats = this.allCategories();
+
+    const addDescendants = (parentId: string) => {
+      if (!parentId || ids.has(parentId)) return;
+      ids.add(parentId);
+      for (const child of cats) {
+        if (child.parentCategoryId && child.parentCategoryId.toLowerCase() === parentId.toLowerCase()) {
+          addDescendants(child.id);
+        }
+      }
+    };
+
+    if (sup.supplyCategoryId) {
+      addDescendants(sup.supplyCategoryId);
+    }
+    if (sup.supplyCategoryName) {
+      const matched = cats.find((c) => c.name.toLowerCase() === sup.supplyCategoryName.toLowerCase());
+      if (matched) addDescendants(matched.id);
+    }
+    for (const dName of sup.derivedCategories || []) {
+      const matched = cats.find((c) => c.name.toLowerCase() === dName.toLowerCase());
+      if (matched) addDescendants(matched.id);
+    }
+    return ids;
+  });
+
+  supplierSupplyCategoryNames = computed(() => {
+    const sup = this.selectedSupplier();
+    if (!sup) return new Set<string>();
+    const names = new Set<string>();
+    const idSet = this.supplierSupplyCategoryIds();
+    for (const c of this.allCategories()) {
+      if (idSet.has(c.id)) names.add(c.name.toLowerCase());
+    }
+    if (sup.supplyCategoryName) names.add(sup.supplyCategoryName.toLowerCase());
+    for (const dName of sup.derivedCategories || []) {
+      if (dName) names.add(dName.toLowerCase());
+    }
+    return names;
+  });
+
+  hasSupplierSupplyCategory = computed(() =>
+    this.supplierSupplyCategoryIds().size > 0 || this.supplierSupplyCategoryNames().size > 0
+  );
+
+  hasSupplierClassification = computed(() =>
+    Boolean(this.selectedSupplier()?.propertyTypeId || this.selectedSupplier()?.propertyTypeName || this.hasSupplierSupplyCategory())
+  );
+
+  activeSupplyTypeLabel = computed(() => this.selectedSupplier()?.propertyTypeName || '');
+
+  activeSupplyCategoryLabel = computed(() => {
+    const sup = this.selectedSupplier();
+    if (!sup) return '';
+    if (sup.supplyCategoryName) return sup.supplyCategoryName;
+    if (sup.derivedCategories?.length) return sup.derivedCategories.join(', ');
+    return '';
+  });
+
+  activeSupplierClassificationLabel = computed(() =>
+    [this.activeSupplyTypeLabel(), this.activeSupplyCategoryLabel()].filter(Boolean).join(' / ')
+  );
+
+  private getParentCategoryMatches(supCatId: string, supCatName: string): { id: string; name: string }[] {
+    const cats = this.allCategories();
+    const parents: { id: string; name: string }[] = [];
+    for (const c of cats) {
+      const idMatch = supCatId && c.id.toLowerCase() === supCatId.toLowerCase();
+      const nameMatch = supCatName && c.name.toLowerCase() === supCatName.toLowerCase();
+      if ((idMatch || nameMatch) && (c.parentCategoryId || c.parentCategoryName)) {
+        const pid = (c.parentCategoryId || '').toLowerCase();
+        const pname = (c.parentCategoryName || '').toLowerCase();
+        const parentObj = cats.find(
+          (p) => (pid && p.id.toLowerCase() === pid) || (pname && p.name.toLowerCase() === pname),
+        );
+        if (parentObj) {
+          parents.push({ id: parentObj.id, name: parentObj.name });
+        } else if (c.parentCategoryName) {
+          parents.push({ id: c.parentCategoryId || '', name: c.parentCategoryName });
+        }
+      }
+    }
+    return parents;
+  }
+
+  private itemMatchesDirectCategory(item: any, catIds: Set<string>, catNames: Set<string>): boolean {
+    const itemPropCatId = String(item.propertyCategoryId || '').toLowerCase();
+    const itemPropCatName = String(item.propertyCategoryName || '').toLowerCase();
+    const itemCatId = String(item.categoryId || '').toLowerCase();
+    const itemCatName = String(item.categoryName || '').toLowerCase();
+    const idList = Array.from(catIds).map((id) => id.toLowerCase());
+    const idHit =
+      (itemPropCatId && idList.includes(itemPropCatId)) ||
+      (itemCatId && idList.includes(itemCatId));
+    const nameHit =
+      (itemPropCatName && catNames.has(itemPropCatName)) ||
+      (itemCatName && catNames.has(itemCatName));
+    return Boolean(idHit || nameHit);
+  }
+
+  private itemMatchesSupplier(item: any): boolean {
+    const sup = this.selectedSupplier();
+    if (!sup || !this.hasSupplierClassification()) {
+      return true;
+    }
+    const supTypeId = (sup.propertyTypeId || '').toLowerCase();
+    const supTypeName = (sup.propertyTypeName || '').toLowerCase();
+    const hasCatFilter = this.hasSupplierSupplyCategory();
+    const catIds = this.supplierSupplyCategoryIds();
+    const catNames = this.supplierSupplyCategoryNames();
+
+    const itemTypeId = String(item.propertyTypeId || '').toLowerCase();
+    const itemTypeName = String(item.propertyTypeName || '').toLowerCase();
+    const itemHasType = Boolean(itemTypeId || itemTypeName);
+
+    if ((supTypeId || supTypeName) && itemHasType) {
+      const typeHit =
+        (supTypeId && itemTypeId && itemTypeId === supTypeId) ||
+        (supTypeName && itemTypeName && itemTypeName === supTypeName);
+      if (!typeHit) {
+        return false;
+      }
+    }
+
+    if (hasCatFilter) {
+      if (this.itemMatchesDirectCategory(item, catIds, catNames)) {
+        return true;
+      }
+
+      // If supplier's selected category is a subcategory (e.g. "cable" under "Electronics"),
+      // check items in the parent category matching the subcategory keyword (e.g. "Cat6 Ethernet Cable")
+      // or fall back to the parent category's low-stock items when none match directly.
+      const parents = this.getParentCategoryMatches(sup.supplyCategoryId, sup.supplyCategoryName);
+      if (parents.length > 0) {
+        const parentIds = new Set(parents.map((p) => p.id.toLowerCase()).filter(Boolean));
+        const parentNames = new Set(parents.map((p) => p.name.toLowerCase()).filter(Boolean));
+        if (this.itemMatchesDirectCategory(item, parentIds, parentNames)) {
+          const allItems = this.availableItems();
+          const hasAnyDirectHit = allItems.some((it) => it.isLowStock && this.itemMatchesDirectCategory(it, catIds, catNames));
+          if (!hasAnyDirectHit) {
+            const subTokens = Array.from(catNames).filter((t) => t.length >= 2);
+            const hasKeywordHitInParent = allItems.some((it) => {
+              if (!it.isLowStock || !this.itemMatchesDirectCategory(it, parentIds, parentNames)) return false;
+              const hay = `${it.itemName || ''} ${it.sku || ''} ${it.description || ''}`.toLowerCase();
+              return subTokens.some((tok) => hay.includes(tok));
+            });
+            if (hasKeywordHitInParent) {
+              const itemHay = `${item.itemName || ''} ${item.sku || ''} ${item.description || ''}`.toLowerCase();
+              return subTokens.some((tok) => itemHay.includes(tok));
+            }
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // Supplier only specified a Property Type (no specific Category):
+    if (itemHasType) {
+      return true;
+    }
+    if (supTypeName) {
+      const itemCatName = String(item.categoryName || '').toLowerCase();
+      const itemPropCatName = String(item.propertyCategoryName || '').toLowerCase();
+      const itemHay = `${item.itemName || ''} ${item.description || ''} ${itemCatName}`.toLowerCase();
+      return itemCatName === supTypeName || itemPropCatName === supTypeName || itemHay.includes(supTypeName);
+    }
+    return true;
+  }
+
+  matchingLowStockCount = computed(() =>
+    this.availableItems().filter((item: any) => item.isLowStock && this.itemMatchesSupplier(item)).length
+  );
+
+  filteredItems = computed(() => {
+    const q = this.itemSearch().toLowerCase();
+    const onlyLow = this.isAdminProcurement() && this.lowStockOnly();
+    const applySupFilter =
+      this.isAdminProcurement() &&
+      this.filterBySupplierCategory() &&
+      this.hasSupplierClassification();
+
+    return this.availableItems().filter((item: any) => {
+      if (onlyLow && !item.isLowStock) {
+        return false;
+      }
+      if (applySupFilter && !this.itemMatchesSupplier(item)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.itemName.toLowerCase().includes(q) ||
+        item.sku.toLowerCase().includes(q) ||
+        (item.propertyTypeName || '').toLowerCase().includes(q) ||
+        (item.propertyCategoryName || '').toLowerCase().includes(q) ||
+        (item.categoryName || '').toLowerCase().includes(q) ||
+        (item.description || '').toLowerCase().includes(q)
+      );
+    });
+  });
+
+  lowStockCount = computed(() => this.availableItems().filter((i: any) => i.isLowStock).length);
 
   totalQuantity = computed(() =>
     this.selectedItems().reduce((sum, item) => sum + item.requestedQty, 0)
@@ -113,7 +349,11 @@ export class ServiceRequestFormComponent implements OnInit {
 
   totalItemsCount = computed(() => this.selectedItems().length);
 
-  draftExists = computed(() => localStorage.getItem('serviceRequestDraft') !== null);
+  draftExists = computed(() => localStorage.getItem(this.getDraftKey()) !== null);
+
+  private getDraftKey(): string {
+    return this.isAdminProcurement() ? 'adminProcurementRequisitionDraft' : 'serviceRequestDraft';
+  }
 
   getUrgencyClass(urgency: string): string {
     const map: Record<string, string> = {
@@ -129,25 +369,154 @@ export class ServiceRequestFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.isAdminProcurement.set(this.router.url.startsWith('/admin'));
     this.initializeForms();
     this.loadAvailableItems();
-    this.loadDraft();
+    if (this.isAdminProcurement()) {
+      this.loadSuppliers();
+    }
+    this.route.paramMap
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        const id = params.get('id');
+        this.editingRequestId.set(id);
+        if (id) {
+          this.loadExistingRequest(id);
+        } else {
+          this.loadDraft();
+        }
+      });
     this.signalRService.entityChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((evt) => {
         if (['ItemMaster', 'InventoryStock', 'ReceivingNote'].includes(evt.entityType)) {
           this.loadAvailableItems();
         }
+        if (evt.entityType === 'Supplier' && this.isAdminProcurement()) {
+          this.loadSuppliers();
+        }
       });
   }
 
   private initializeForms(): void {
-    this.requestForm = this.fb.group({
-      department: ['', Validators.required],
-      purpose: ['', Validators.required],
-      urgency: ['normal', Validators.required],
-      notes: [''],
+    if (this.isAdminProcurement()) {
+      this.requestForm = this.fb.group({
+        supplierId: [''],
+        companyName: ['', Validators.required],
+        companyEmail: [''],
+        contactPerson: [''],
+        urgency: ['normal', Validators.required],
+        notes: [''],
+      });
+    } else {
+      this.requestForm = this.fb.group({
+        department: ['', Validators.required],
+        purpose: ['', Validators.required],
+        urgency: ['normal', Validators.required],
+        notes: [''],
+      });
+    }
+  }
+
+  private loadSuppliers(): void {
+    forkJoin({
+      supRes: this.suppliersService.getAll().pipe(catchError(() => of({ data: [] as any[] }))),
+      catRes: this.suppliersService.getSupplyCategories().pipe(catchError(() => of({ data: [] as SupplierCategoryMappingDto[] }))),
+      propCats: this.propertyCategoriesService.getAll().pipe(catchError(() => of({ data: [] as any[] }))),
+      allCats: this.categoriesService.getAllIncludingSubcategories().pipe(catchError(() => of({ data: [] as any[] }))),
+    }).subscribe({
+      next: ({ supRes, catRes, propCats, allCats }: any) => {
+        const propCatsRaw = Array.isArray(propCats?.data) ? propCats.data : (propCats?.data?.items ?? []);
+        const catsRaw = Array.isArray(allCats?.data) ? allCats.data : (allCats?.data?.items ?? []);
+        const mergedCats = new Map<string, { id: string; name: string; parentCategoryId: string | null; parentCategoryName: string }>();
+        for (const pc of propCatsRaw || []) {
+          const id = String(pc.id);
+          mergedCats.set(id.toLowerCase(), {
+            id,
+            name: String(pc.name || ''),
+            parentCategoryId: null,
+            parentCategoryName: '',
+          });
+        }
+        for (const c of catsRaw || []) {
+          const id = String(c.id);
+          if (!mergedCats.has(id.toLowerCase())) {
+            mergedCats.set(id.toLowerCase(), {
+              id,
+              name: String(c.name || c.categoryName || ''),
+              parentCategoryId: c.parentCategoryId ? String(c.parentCategoryId) : null,
+              parentCategoryName: String(c.parentCategoryName || ''),
+            });
+          }
+        }
+        this.allCategories.set(Array.from(mergedCats.values()));
+
+        const supRaw = Array.isArray(supRes?.data) ? supRes.data : (supRes?.data?.items ?? []);
+        const mapBySup = new Map<string, SupplierCategoryMappingDto>();
+        for (const m of (catRes?.data ?? [])) {
+          if (m.supplierId) mapBySup.set(String(m.supplierId).toLowerCase(), m);
+        }
+
+        const suppliers = (supRaw || [])
+          .filter((s: any) => s.isActive !== false)
+          .map((s: any) => {
+            const id = String(s.id);
+            const mapping = mapBySup.get(id.toLowerCase());
+            const catId = mapping?.propertyCategoryId || mapping?.categoryId;
+            const catName = mapping?.propertyCategoryName || mapping?.categoryName || (mapping?.derivedCategories?.[0] ?? '');
+            return {
+              id,
+              name: String(s.supplierName || s.name || '').trim(),
+              email: String(s.email || '').trim(),
+              contactPerson: String(s.contactPerson || '').trim(),
+              propertyTypeId: mapping?.propertyTypeId ? String(mapping.propertyTypeId) : '',
+              propertyTypeName: mapping?.propertyTypeName || '',
+              supplyCategoryId: catId ? String(catId) : '',
+              supplyCategoryName: catName,
+              derivedCategories: mapping?.derivedCategories ?? [],
+            };
+          })
+          .filter((s: any) => !!s.name);
+
+        this.suppliersList.set(suppliers);
+        const curName = String(this.requestForm.get('companyName')?.value || '').trim();
+        if (curName) {
+          const matched = suppliers.find((s: any) => s.name === curName || s.id === this.requestForm.get('supplierId')?.value);
+          if (matched) {
+            this.selectedSupplierId.set(matched.id);
+          }
+        }
+      },
+      error: () => {},
     });
+  }
+
+  onSupplierSelectById(supplierId: string): void {
+    this.selectedSupplierId.set(supplierId);
+    const match = this.suppliersList().find((s) => s.id === supplierId);
+    if (match) {
+      this.requestForm.patchValue({
+        supplierId: match.id,
+        companyName: match.name,
+        companyEmail: match.email || '',
+        contactPerson: match.contactPerson || '',
+      });
+      this.filterBySupplierCategory.set(true);
+    } else {
+      this.requestForm.patchValue({
+        supplierId: '',
+        companyName: '',
+        companyEmail: '',
+        contactPerson: '',
+      });
+    }
+  }
+
+  onSupplierSelect(supplierName: string): void {
+    const match = this.suppliersList().find((s) => s.name === supplierName);
+    if (match) {
+      this.onSupplierSelectById(match.id);
+    }
   }
 
   private isGuid(value: string): boolean {
@@ -158,40 +527,123 @@ export class ServiceRequestFormComponent implements OnInit {
     this.loading.set(true);
     this.error.set(null);
 
-    this.apiService.get<unknown>('ItemMasters', { pageNumber: 1, pageSize: 500 }).subscribe({
-      next: (raw) => {
-        const normalized = normalizePasListResponse<Record<string, unknown>>(raw);
+    forkJoin({
+      itemsRaw: this.apiService.get<unknown>('ItemMasters', { pageNumber: 1, pageSize: 500 }).pipe(catchError(() => of(null))),
+      stockRes: this.inventoryService.getStockOverview({ pageNumber: 1, pageSize: 500 }).pipe(catchError(() => of({ success: false, data: [] as any[] }))),
+      classRes: this.itemMasterService.getClassifications().pipe(catchError(() => of({ success: true, data: [] as ItemClassificationDto[] }))),
+    }).subscribe({
+      next: ({ itemsRaw, stockRes, classRes }) => {
+        if (!itemsRaw) {
+          this.availableItems.set([]);
+          this.availableItemsCount.set(0);
+          this.error.set('Could not load catalog items from server.');
+          this.loading.set(false);
+          return;
+        }
+        const classMap = new Map<string, ItemClassificationDto>();
+        for (const cls of (classRes as any)?.data ?? []) {
+          if (cls.itemId) classMap.set(String(cls.itemId).toLowerCase(), cls);
+        }
+        const stockByItemId = new Map<string, { total: number; min: number }>();
+        const stockRows = Array.isArray((stockRes as any)?.data) ? (stockRes as any).data : [];
+        for (const s of stockRows) {
+          const itemId = String(s.itemId ?? '').trim();
+          if (!itemId) continue;
+          const qty = Number(s.currentQuantity ?? s.currentStock ?? s.availableQuantity ?? s.availableStock ?? 0);
+          const min = Number(s.minStockLevel ?? s.minimumThreshold ?? 0);
+          const prev = stockByItemId.get(itemId) || { total: 0, min: 0 };
+          stockByItemId.set(itemId, { total: prev.total + qty, min: Math.max(prev.min, min) });
+        }
+
+        const normalized = normalizePasListResponse<Record<string, unknown>>(itemsRaw);
         const rows = (normalized.data ?? [])
-          .map((r) => ({
-            id: String(r['id'] ?? '').trim(),
-            itemName: String(r['itemName'] ?? r['name'] ?? r['description'] ?? '').trim() || 'Item',
-            sku: String(r['sku'] ?? '').trim(),
-            description: r['description'] != null ? String(r['description']) : '',
-            unitOfMeasure: String(r['unitOfMeasure'] ?? r['unit'] ?? r['uom'] ?? 'ea').trim(),
-            stockQuantity: Number(r['stockQuantity'] ?? r['stockOnHand'] ?? r['quantityOnHand'] ?? 0),
-            categoryId: r['categoryId'] != null ? String(r['categoryId']) : '',
-            categoryName: r['categoryName'] != null ? String(r['categoryName']) : '',
-          }))
-          .filter((row) => this.isGuid(row.id));
+          .map((r) => {
+            const id = String(r['id'] ?? '').trim();
+            const inv = stockByItemId.get(id);
+            const cls = classMap.get(id.toLowerCase());
+            const stockQuantity = inv ? inv.total : Number(r['stockQuantity'] ?? r['stockOnHand'] ?? r['quantityOnHand'] ?? 0);
+            const rawMin = Number(r['reorderLevel'] ?? r['minStockLevel'] ?? inv?.min ?? 0);
+            const minStock = rawMin > 0 ? rawMin : 10;
+            return {
+              id,
+              itemName: String(r['itemName'] ?? r['name'] ?? r['description'] ?? '').trim() || 'Item',
+              sku: String(r['sku'] ?? '').trim(),
+              description: r['description'] != null ? String(r['description']) : '',
+              unitOfMeasure: String(r['unitOfMeasure'] ?? r['unit'] ?? r['uom'] ?? 'ea').trim(),
+              stockQuantity,
+              minStock,
+              isLowStock: stockQuantity <= minStock,
+              propertyTypeId: cls?.propertyTypeId ? String(cls.propertyTypeId) : '',
+              propertyTypeName: cls?.propertyTypeName || '',
+              propertyCategoryId: cls?.propertyCategoryId ? String(cls.propertyCategoryId) : '',
+              propertyCategoryName: cls?.propertyCategoryName || '',
+              categoryId: r['categoryId'] != null ? String(r['categoryId']) : '',
+              categoryName: r['categoryName'] != null ? String(r['categoryName']) : '',
+            };
+          })
+          .filter((row) => this.isGuid(row.id))
+          .sort((a, b) => Number(b.isLowStock) - Number(a.isLowStock) || a.stockQuantity - b.stockQuantity);
+
         this.availableItems.set(rows);
         this.availableItemsCount.set(rows.length);
-        this.isUsingMock.set(false);
+        if (this.selectedItems().length > 0) {
+          this.selectedItems.update((sel) =>
+            sel.map((s) => {
+              const found = rows.find((r) => r.id === s.itemId);
+              return found
+                ? { ...s, availableStock: found.stockQuantity, minStock: s.minStock ?? found.minStock }
+                : s;
+            }),
+          );
+        }
         this.loading.set(false);
       },
       error: () => {
         this.availableItems.set([]);
         this.availableItemsCount.set(0);
-        this.isUsingMock.set(false);
         this.error.set('Could not load catalog items from server.');
         this.loading.set(false);
       },
     });
   }
 
+  refreshFormalLetter(): void {
+    if (!this.isAdminProcurement()) return;
+    const companyName = String(this.requestForm.get('companyName')?.value || '').trim();
+    const contactPerson = String(this.requestForm.get('contactPerson')?.value || '').trim();
+    const notes = String(this.requestForm.get('notes')?.value || '').trim();
+    const currentUser = this.currentUserService.getCurrentUserValue();
+    const senderName = currentUser?.fullName || currentUser?.username || 'System Administrator';
+    const items: ProcurementRequisitionItem[] = this.selectedItems().map((it) => ({
+      itemId: it.itemId,
+      itemName: it.itemName,
+      sku: it.sku,
+      unitOfMeasure: it.unitOfMeasure,
+      currentStock: it.availableStock,
+      minStock: it.minStock ?? 10,
+      requestedQty: it.requestedQty,
+    }));
+    const refNo = this.savedProcurement()?.requisitionNumber || 'PENDING-REF';
+    this.emailSubject.set(this.procurementService.buildFormalLetterSubject(refNo, companyName));
+    this.emailBody.set(
+      this.procurementService.buildFormalLetterBody({
+        requisitionNumber: refNo,
+        companyName,
+        contactPerson,
+        notes,
+        senderName,
+        items,
+      }),
+    );
+  }
+
   nextStep(): void {
     if (this.currentStep() < this.totalSteps) {
       if (this.validateCurrentStep()) {
         this.currentStep.update(s => s + 1);
+        if (this.currentStep() === 3 && this.isAdminProcurement()) {
+          this.refreshFormalLetter();
+        }
         this.saveDraftData();
       }
     }
@@ -212,6 +664,9 @@ export class ServiceRequestFormComponent implements OnInit {
       if (!this.validateStep(s)) return;
     }
     this.currentStep.set(step);
+    if (step === 3 && this.isAdminProcurement()) {
+      this.refreshFormalLetter();
+    }
     this.saveDraftData();
   }
 
@@ -219,14 +674,19 @@ export class ServiceRequestFormComponent implements OnInit {
     switch (step) {
       case 1:
         if (!this.requestForm.valid) {
-          this.showNotification('error', 'Please fill in all required fields (Department, Purpose)');
+          this.showNotification(
+            'error',
+            this.isAdminProcurement()
+              ? 'Please enter the Company Name'
+              : 'Please fill in all required fields (Department, Purpose)',
+          );
           this.requestForm.markAllAsTouched();
           return false;
         }
         return true;
       case 2:
         if (this.selectedItems().length === 0) {
-          this.showNotification('error', 'Please add at least one item to the request');
+          this.showNotification('error', 'Please add at least one item to the requisition');
           return false;
         }
         return true;
@@ -245,14 +705,18 @@ export class ServiceRequestFormComponent implements OnInit {
       this.showNotification('info', 'Item already added to the request');
       return;
     }
+    const defaultQty = this.isAdminProcurement()
+      ? Math.max(1, (item.minStock ?? 10) - Number(item.stockQuantity ?? 0) || 10)
+      : 1;
     const newItem: ServiceRequestItem = {
       id: 'temp_' + Math.random().toString(36).substr(2, 9),
       itemId: item.id,
       itemName: item.itemName,
       sku: item.sku,
       unitOfMeasure: item.unitOfMeasure,
-      requestedQty: 1,
+      requestedQty: defaultQty,
       availableStock: item.stockQuantity,
+      minStock: item.minStock,
     };
     this.selectedItems.update(items => [...items, newItem]);
     this.showNotification('success', `${item.itemName} added to request`);
@@ -281,14 +745,99 @@ export class ServiceRequestFormComponent implements OnInit {
       selectedItems: this.selectedItems(),
       currentStep: this.currentStep(),
     };
-    localStorage.setItem('serviceRequestDraft', JSON.stringify(draft));
+    localStorage.setItem(this.getDraftKey(), JSON.stringify(draft));
     this.showNotification('success', 'Draft saved successfully!');
   }
 
+  private loadExistingRequest(id: string): void {
+    this.loading.set(true);
+    if (this.isAdminProcurement()) {
+      this.procurementService.getById(id).subscribe({
+        next: (res) => {
+          this.loading.set(false);
+          const pr = res?.data;
+          if (!pr) return;
+          this.savedProcurement.set(pr);
+          const matchedSup = this.suppliersList().find(
+            (s) => s.name.toLowerCase() === (pr.companyName || '').toLowerCase(),
+          );
+          if (matchedSup) {
+            this.selectedSupplierId.set(matchedSup.id);
+          }
+          this.requestForm.patchValue({
+            supplierId: matchedSup?.id || '',
+            companyName: pr.companyName || '',
+            companyEmail: pr.companyEmail || '',
+            contactPerson: pr.contactPerson || '',
+            urgency: (pr.urgency || 'normal').toLowerCase(),
+            notes: pr.notes || '',
+          });
+          this.emailSubject.set(pr.emailSubject || '');
+          this.emailBody.set(pr.emailBody || '');
+          const items = (pr.items || []).map((it) => {
+            const avail = this.availableItems().find((a) => a.id === String(it.itemId));
+            return {
+              id: String(it.itemId),
+              itemId: String(it.itemId),
+              itemName: it.itemName || avail?.itemName || '',
+              sku: it.sku || avail?.sku || '',
+              unitOfMeasure: it.unitOfMeasure || avail?.unitOfMeasure || 'PCS',
+              requestedQty: Number(it.requestedQty || 1),
+              availableStock: avail ? avail.stockQuantity : Number(it.currentStock ?? 0),
+              minStock: Number(it.minStock ?? avail?.minStock ?? 10),
+            } satisfies ServiceRequestItem;
+          });
+          this.selectedItems.set(items);
+        },
+        error: () => {
+          this.loading.set(false);
+          this.showNotification('error', 'Could not load existing requisition.');
+        },
+      });
+      return;
+    }
+
+    this.serviceRequestService.getById(id).subscribe({
+      next: (res) => {
+        this.loading.set(false);
+        const sr: any = res?.data;
+        if (!sr) return;
+        const urgencyVal = String(sr.urgency || sr.priority || 'normal').toLowerCase();
+        this.requestForm.patchValue({
+          department: sr.department || '',
+          purpose: sr.purpose || '',
+          urgency: urgencyVal || 'normal',
+          notes: sr.notes || sr.remarks || '',
+        });
+        const items: ServiceRequestItem[] = (sr.items || []).map((it: any) => {
+          const itemId = String(it.itemId || '');
+          const avail = this.availableItems().find((a) => a.id === itemId);
+          return {
+            id: String(it.id || it.srDetailId || itemId),
+            srDetailId: it.id ? String(it.id) : (it.srDetailId ? String(it.srDetailId) : undefined),
+            itemId,
+            itemName: it.itemName || avail?.itemName || '',
+            sku: it.itemCode || it.sku || avail?.sku || '',
+            unitOfMeasure: it.unitOfMeasure || avail?.unitOfMeasure || 'PCS',
+            requestedQty: Number(it.requestedQty || 1),
+            availableStock: avail ? avail.stockQuantity : Number(it.availableStock ?? 0),
+            minStock: avail?.minStock,
+            shelfId: it.shelfId ? String(it.shelfId) : undefined,
+            shelfLocation: it.shelfLocation || undefined,
+          };
+        });
+        this.selectedItems.set(items);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.showNotification('error', 'Could not load service request for editing.');
+      },
+    });
+  }
+
   loadDraft(): void {
-    const raw = localStorage.getItem('serviceRequestDraft');
+    const raw = localStorage.getItem(this.getDraftKey());
     if (!raw) {
-      this.showNotification('info', 'No draft found');
       return;
     }
     try {
@@ -296,7 +845,9 @@ export class ServiceRequestFormComponent implements OnInit {
       this.requestForm.patchValue(draft.formData);
       this.selectedItems.set(draft.selectedItems || []);
       this.currentStep.set(draft.currentStep || 1);
-      this.showNotification('success', 'Draft loaded successfully!');
+      if (this.currentStep() === 3 && this.isAdminProcurement()) {
+        this.refreshFormalLetter();
+      }
     } catch {
       this.showNotification('error', 'Failed to load draft data');
     }
@@ -308,11 +859,11 @@ export class ServiceRequestFormComponent implements OnInit {
       selectedItems: this.selectedItems(),
       currentStep: this.currentStep(),
     };
-    localStorage.setItem('serviceRequestDraft', JSON.stringify(draft));
+    localStorage.setItem(this.getDraftKey(), JSON.stringify(draft));
   }
 
   clearDraft(): void {
-    localStorage.removeItem('serviceRequestDraft');
+    localStorage.removeItem(this.getDraftKey());
     this.requestForm.reset();
     this.selectedItems.set([]);
     this.currentStep.set(1);
@@ -338,10 +889,48 @@ export class ServiceRequestFormComponent implements OnInit {
       return;
     }
 
+    if (this.isAdminProcurement()) {
+      this.submitProcurementRequisition();
+      return;
+    }
+
     this.loading.set(true);
     this.error.set(null);
 
     const formValue = this.requestForm.value;
+    const editId = this.editingRequestId();
+    if (editId) {
+      this.serviceRequestService.update(editId, {
+        id: editId,
+        remarks: formValue.notes || '',
+        items: this.selectedItems().map((item) => ({
+          itemId: item.itemId,
+          srDetailId: item.srDetailId,
+          requestedQty: item.requestedQty,
+          preferredShelfId: item.shelfId && this.isGuid(item.shelfId) ? item.shelfId : undefined,
+        })),
+      }).subscribe({
+        next: (response) => {
+          this.loading.set(false);
+          if (response.success !== false) {
+            this.signalRService.notifyLocalChange('ServiceRequest', 'updated', editId);
+            this.showSuccessModal.set(true);
+          } else {
+            this.error.set(response.message || 'Failed to update service request');
+            this.showNotification('error', this.error()!);
+          }
+        },
+        error: (err: unknown) => {
+          this.loading.set(false);
+          const httpErr = err as { error?: { message?: string; title?: string } };
+          const msg = httpErr?.error?.message || httpErr?.error?.title || 'Failed to update service request. Please try again.';
+          this.error.set(msg);
+          this.showNotification('error', msg);
+        },
+      });
+      return;
+    }
+
     const createRequest: CreateServiceRequestRequest = {
       department: formValue.department,
       purpose: formValue.purpose,
@@ -364,7 +953,7 @@ export class ServiceRequestFormComponent implements OnInit {
         this.loading.set(false);
         if (response.success) {
           this.signalRService.notifyLocalChange('ServiceRequest', 'created', String(response.data ?? ''));
-          localStorage.removeItem('serviceRequestDraft');
+          localStorage.removeItem(this.getDraftKey());
           this.showSuccessModal.set(true);
         } else {
           this.error.set(response.message || 'Failed to create service request');
@@ -395,9 +984,141 @@ export class ServiceRequestFormComponent implements OnInit {
     });
   }
 
+  private submitProcurementRequisition(): void {
+    this.loading.set(true);
+    this.error.set(null);
+    this.emailStatusMessage.set(null);
+    this.mailtoFallbackUrl.set(null);
+
+    if (!this.emailBody().trim()) {
+      this.refreshFormalLetter();
+    }
+
+    const v = this.requestForm.value;
+    const payload = {
+      companyName: String(v.companyName || '').trim(),
+      companyEmail: String(v.companyEmail || '').trim(),
+      contactPerson: String(v.contactPerson || '').trim(),
+      urgency: String(v.urgency || 'normal'),
+      notes: String(v.notes || '').trim(),
+      emailSubject: this.emailSubject().trim(),
+      emailBody: this.emailBody().trim(),
+      items: this.selectedItems().map((it) => ({
+        itemId: it.itemId,
+        itemName: it.itemName,
+        sku: it.sku,
+        unitOfMeasure: it.unitOfMeasure,
+        currentStock: it.availableStock,
+        minStock: it.minStock ?? 10,
+        requestedQty: it.requestedQty,
+      })),
+    };
+
+    this.procurementService.create(payload).subscribe({
+      next: (res) => {
+        this.loading.set(false);
+        if (res.success && res.data) {
+          this.savedProcurement.set(res.data);
+          this.emailSubject.set(res.data.emailSubject);
+          this.emailBody.set(res.data.emailBody);
+          localStorage.removeItem(this.getDraftKey());
+          this.signalRService.notifyLocalChange('ProcurementRequisition', 'created', res.data.id);
+          this.showSuccessModal.set(true);
+          this.showNotification('success', `Requisition ${res.data.requisitionNumber} created for ${res.data.companyName}`);
+        } else {
+          this.error.set(res.message || 'Failed to save requisition.');
+          this.showNotification('error', this.error()!);
+        }
+      },
+      error: (err: any) => {
+        this.loading.set(false);
+        const msg = err?.error?.message || 'Failed to save company requisition.';
+        this.error.set(msg);
+        this.showNotification('error', msg);
+      },
+    });
+  }
+
+  sendFormalEmail(): void {
+    const saved = this.savedProcurement();
+    const companyEmail = String(this.requestForm.get('companyEmail')?.value || saved?.companyEmail || '').trim();
+    if (!companyEmail) {
+      this.showNotification('error', 'Please enter a recipient Company Email address to send the formal letter.');
+      return;
+    }
+    if (!saved) {
+      this.showNotification('error', 'Submit the requisition first before sending the email.');
+      return;
+    }
+    this.emailSending.set(true);
+    this.emailStatusMessage.set(null);
+    this.procurementService.sendEmail(saved.id, {
+      companyEmail,
+      subject: this.emailSubject(),
+      body: this.emailBody(),
+    }).subscribe({
+      next: (res) => {
+        this.emailSending.set(false);
+        if (res.data?.record) {
+          this.savedProcurement.set(res.data.record);
+        }
+        this.mailtoFallbackUrl.set(res.data?.mailtoUrl || null);
+        if (res.data?.sent) {
+          this.emailStatusMessage.set(`Email delivered to ${companyEmail}`);
+          this.showNotification('success', `Formal requisition email sent to ${companyEmail}`);
+        } else {
+          this.emailStatusMessage.set(res.message || 'SMTP delivery failed. You can open in your mail client or download the PDF.');
+          this.showNotification('info', this.emailStatusMessage()!);
+        }
+      },
+      error: (err: any) => {
+        this.emailSending.set(false);
+        const msg = err?.error?.message || 'Could not send email via server.';
+        this.emailStatusMessage.set(msg);
+        this.showNotification('error', msg);
+      },
+    });
+  }
+
+  copyLetterToClipboard(): void {
+    const text = `Subject: ${this.emailSubject()}\n\n${this.emailBody()}`;
+    navigator.clipboard?.writeText(text).then(() => {
+      this.showNotification('success', 'Formal email letter copied to clipboard.');
+    });
+  }
+
+  async downloadCurrentPdf(): Promise<void> {
+    const saved = this.savedProcurement();
+    const v = this.requestForm.value;
+    await this.procurementService.downloadCompanyPdf({
+      requisitionNumber: saved?.requisitionNumber || 'DRAFT',
+      companyName: saved?.companyName || String(v.companyName || 'Company'),
+      companyEmail: saved?.companyEmail || String(v.companyEmail || ''),
+      contactPerson: saved?.contactPerson || String(v.contactPerson || ''),
+      urgency: saved?.urgency || String(v.urgency || 'normal'),
+      createdAt: saved?.createdAt,
+      createdBy: saved?.createdBy,
+      emailSubject: this.emailSubject(),
+      emailBody: this.emailBody(),
+      items: saved?.items ?? this.selectedItems().map((it) => ({
+        itemId: it.itemId,
+        itemName: it.itemName,
+        sku: it.sku,
+        unitOfMeasure: it.unitOfMeasure,
+        currentStock: it.availableStock,
+        minStock: it.minStock ?? 10,
+        requestedQty: it.requestedQty,
+      })),
+    });
+  }
+
+  private getRequestsBaseRoute(): string {
+    return this.router.url.startsWith('/storekeeper') ? '/storekeeper/requests' : '/admin/requisitions';
+  }
+
   navigateToList(): void {
     this.showSuccessModal.set(false);
-    this.router.navigate(['/admin/requisitions']);
+    this.router.navigate([this.getRequestsBaseRoute()]);
   }
 
   cancel(): void {
@@ -406,7 +1127,7 @@ export class ServiceRequestFormComponent implements OnInit {
 
   confirmCancel(): void {
     this.showCancelConfirm.set(false);
-    this.router.navigate(['/admin/requisitions']);
+    this.router.navigate([this.getRequestsBaseRoute()]);
   }
 
   private showNotification(type: 'success' | 'error' | 'info', message: string): void {

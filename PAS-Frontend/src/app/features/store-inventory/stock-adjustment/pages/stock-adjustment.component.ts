@@ -2,6 +2,8 @@ import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InventoryService, InventoryStockDto, StockMovementDto } from '../../../../core/services/inventory.service';
+import { ApiService } from '../../../../core/services/api.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface PickRow {
   itemId: string;
@@ -76,6 +78,8 @@ type SortField = 'dateTime' | 'item' | 'type' | 'quantity' | 'reason' | 'perform
 })
 export class StockAdjustmentComponent implements OnInit, OnDestroy {
   private readonly inventory = inject(InventoryService);
+  private readonly apiService = inject(ApiService);
+  private readonly signalRService = inject(SignalRService);
 
   searchTerm = signal('');
   selectedRow = signal<PickRow | null>(null);
@@ -466,8 +470,13 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
     const needsApproval = this.requiresApproval();
 
     if (needsApproval) {
+      const msg = `Storekeeper requested stock adjustment for ${row.name} (${row.sku}): ${this.adjustmentType()} ${quantity} units (${r}).`;
+      this.apiService.post<unknown>('Notifications/notify-admins', { message: msg }).subscribe({
+        next: () => this.signalRService.notifyLocalChange('Notification', 'created'),
+        error: () => {},
+      });
       this.showNotification(
-        `Adjustment of ${quantity} units requires approval (>10% variance). Submitted as Pending; stock remains unchanged at ${row.current} units.`,
+        `Adjustment of ${quantity} units requires approval (>10% variance). Request sent to Admin.`,
         'success'
       );
       this.addPendingRecord(row, quantity, r);
@@ -491,6 +500,7 @@ export class StockAdjustmentComponent implements OnInit, OnDestroy {
             return;
           }
           this.showNotification('Minor adjustment applied successfully.', 'success');
+          this.signalRService.notifyLocalChange('InventoryStock', 'updated');
           this.addApprovedRecord(row, quantity, r);
           this.resetForm();
         },

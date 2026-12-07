@@ -1,16 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { NotificationFeatureService } from '../../common/notifications/services/notification-feature.service';
+import {
+  detectRolePrefix,
+  resolveNotificationRoute,
+} from '../../../core/utils/notification-route.util';
 
 type NotificationType = 'Info' | 'Success' | 'Warning' | 'Error';
 
 type NotificationItem = {
-  id: number;
+  id: string;
   title: string;
   message: string;
   type: NotificationType;
   createdAt: string;
   read: boolean;
+  actionUrl?: string;
 };
 
 interface StatCard {
@@ -37,29 +44,25 @@ interface DayActivity {
   color: string;
 }
 
-const BAR_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
 const TYPE_COLORS: Record<NotificationType, string> = { Info: '#3b82f6', Success: '#10b981', Warning: '#f59e0b', Error: '#ef4444' };
 
-const MOCK_NOTIFICATIONS: NotificationItem[] = [
-  { id: 1, title: 'Requisition Approved', message: 'REQ-2026-041 was approved by workflow manager and is now processing.', type: 'Success', createdAt: getISO(-1), read: false },
-  { id: 2, title: 'Low Stock Alert', message: 'Stock for item ECX-BOX-101 is below minimum threshold of 50 units. Current: 12 units.', type: 'Warning', createdAt: getISO(-2), read: false },
-  { id: 3, title: 'System Backup Complete', message: 'Daily synchronization and backup completed successfully. Duration: 4.2 min.', type: 'Info', createdAt: getISO(-3), read: true },
-  { id: 4, title: 'Payment Reconciliation Failed', message: 'Monthly reconciliation for June 2026 failed due to account mismatch in ledger #ACC-045.', type: 'Error', createdAt: getISO(-4), read: false },
-  { id: 5, title: 'New User Registration', message: 'User "Abebe Kebede" registered with role Storekeeper. Pending admin approval.', type: 'Info', createdAt: getISO(-5), read: false },
-  { id: 6, title: 'Asset Transfer Completed', message: 'Asset TAG-010 (Toyota Hilux) transferred from Parking to Field Office. Confirmed by logistics.', type: 'Success', createdAt: getISO(-6), read: true },
-  { id: 7, title: 'Budget Threshold Warning', message: 'IT department budget utilization has reached 87%. Threshold set at 85%.', type: 'Warning', createdAt: getISO(-24), read: false },
-  { id: 8, title: 'Database Connection Error', message: 'Connection to primary database timed out 3 times in the last hour. Failover activated.', type: 'Error', createdAt: getISO(-25), read: false },
-  { id: 9, title: 'Quarterly Report Ready', message: 'Q2 2026 financial report is generated and available for review in Reports section.', type: 'Info', createdAt: getISO(-26), read: true },
-  { id: 10, title: 'Vendor Invoice Approved', message: 'Invoice INV-2026-0789 from Tech Supplies PLC for ETB 12,500 approved for payment.', type: 'Success', createdAt: getISO(-48), read: false },
-  { id: 11, title: 'Server Maintenance Scheduled', message: 'Server maintenance window scheduled for July 15, 2026 02:00-04:00 AM. Expect downtime.', type: 'Info', createdAt: getISO(-72), read: true },
-  { id: 12, title: 'Password Expiry Notice', message: 'Your password will expire in 7 days. Please update to maintain account security.', type: 'Warning', createdAt: getISO(-96), read: true },
-  { id: 13, title: 'Audit Trail Alert', message: 'Unauthorized access attempt detected on module "Asset Disposal" from IP 192.168.1.105.', type: 'Error', createdAt: getISO(-120), read: false },
-  { id: 14, title: 'Procurement PO Issued', message: 'Purchase Order PO-2026-0456 issued to EthioMotors PLC for ETB 350,000.', type: 'Success', createdAt: getISO(-168), read: true },
-  { id: 15, title: 'System Update Available', message: 'Version 3.2.1 is available. Release notes include 12 bug fixes and 4 feature enhancements.', type: 'Info', createdAt: getISO(-336), read: true },
-];
+function inferNotificationType(message: string): NotificationType {
+  const m = message.toLowerCase();
+  if (m.includes('approved') || m.includes('complete') || m.includes('delivered')) return 'Success';
+  if (m.includes('reject') || m.includes('fail') || m.includes('error') || m.includes('overdue')) return 'Error';
+  if (m.includes('low stock') || m.includes('pending') || m.includes('inspect') || m.includes('warning')) return 'Warning';
+  return 'Info';
+}
 
-function getISO(hoursAgo: number): string {
-  return new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString();
+function inferNotificationTitle(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes('service request')) return 'Service Request';
+  if (m.includes('requisition') || m.includes('procurement')) return 'Procurement Requisition';
+  if (m.includes('grn') || m.includes('inspection') || m.includes('receiving')) return 'Receiving / GRN';
+  if (m.includes('low stock')) return 'Low Stock Alert';
+  if (m.includes('transfer')) return 'Property Transfer';
+  if (m.includes('return')) return 'Property Return';
+  return 'Notification';
 }
 
 function formatTime(timestamp: string): string {
@@ -114,10 +117,39 @@ function isThisWeek(date: Date): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class NotificationsPage {
+  private readonly router = inject(Router);
+  private readonly notificationService = inject(NotificationFeatureService);
+
   readonly Math = Math;
   readonly TYPE_COLORS = TYPE_COLORS;
 
-  readonly allNotifications = signal<NotificationItem[]>(MOCK_NOTIFICATIONS);
+  readonly allNotifications = signal<NotificationItem[]>([]);
+
+  constructor() {
+    this.loadNotifications();
+  }
+
+  loadNotifications(): void {
+    this.notificationService
+      .getNotifications({ showOnlyUnread: false, pageNumber: 1, pageSize: 100 })
+      .subscribe({
+        next: (response) => {
+          const rows = response.success && response.data ? response.data.notifications : [];
+          this.allNotifications.set(
+            rows.map((n) => ({
+              id: n.id,
+              title: inferNotificationTitle(n.message),
+              message: n.message,
+              type: inferNotificationType(n.message),
+              createdAt: n.sentDate,
+              read: n.isRead,
+              actionUrl: (n as { actionUrl?: string }).actionUrl,
+            })),
+          );
+        },
+        error: () => this.allNotifications.set([]),
+      });
+  }
 
   searchTerm = signal('');
   typeFilter = signal<NotificationType | 'All'>('All');
@@ -282,7 +314,20 @@ export class NotificationsPage {
   markAsRead(item: NotificationItem): void {
     if (item.read) return;
     this.allNotifications.update(list => list.map(n => n.id === item.id ? { ...n, read: true } : n));
+    this.notificationService.markAsRead(item.id).subscribe({
+      error: () => this.showToast('Failed to mark notification as read', 'error'),
+    });
     this.showToast('Notification marked as read', 'success');
+  }
+
+  openNotification(item: NotificationItem): void {
+    if (!item.read) {
+      this.allNotifications.update(list => list.map(n => n.id === item.id ? { ...n, read: true } : n));
+      this.notificationService.markAsRead(item.id).subscribe();
+    }
+    const rolePrefix = detectRolePrefix(this.router.url);
+    const targetUrl = resolveNotificationRoute(item.message, rolePrefix, item.actionUrl);
+    void this.router.navigateByUrl(targetUrl);
   }
 
   markAllAsRead(): void {
@@ -292,6 +337,9 @@ export class NotificationsPage {
       return;
     }
     this.allNotifications.update(list => list.map(n => ({ ...n, read: true })));
+    this.notificationService.markAllAsRead().subscribe({
+      error: () => this.showToast('Failed to mark all notifications as read', 'error'),
+    });
     this.showToast('All notifications marked as read', 'success');
   }
 
@@ -309,6 +357,7 @@ export class NotificationsPage {
     const item = this.notificationToDelete();
     if (item) {
       this.allNotifications.update(list => list.filter(n => n.id !== item.id));
+      this.notificationService.deleteNotification(item.id).subscribe();
       this.showToast(`Notification "${item.title}" dismissed`, 'success');
     }
     this.cancelDelete();

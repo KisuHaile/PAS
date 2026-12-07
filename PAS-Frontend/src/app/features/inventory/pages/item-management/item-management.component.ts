@@ -3,6 +3,9 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { InventoryService } from '../../../../core/services/inventory.service';
+import { WarehousesService } from '../../../../core/services/warehouses.service';
+import { ShelvesService } from '../../../../core/services/shelves.service';
+import { ItemMasterService } from '../../../../core/services/item-master.service';
 
 @Component({
   selector: 'app-item-management',
@@ -13,6 +16,9 @@ import { InventoryService } from '../../../../core/services/inventory.service';
 })
 export class ItemManagementComponent implements OnInit {
   private readonly inventoryService = inject(InventoryService);
+  private readonly warehousesService = inject(WarehousesService);
+  private readonly shelvesService = inject(ShelvesService);
+  private readonly itemMasterService = inject(ItemMasterService);
   private readonly router = inject(Router);
 
   isNew = signal(true);
@@ -42,22 +48,37 @@ export class ItemManagementComponent implements OnInit {
   }
 
   loadWarehouses(): void {
-    // This should call the warehouses service
-    // For now, using mock data
-    this.warehouses.set([
-      { id: 'wh-001', warehouseName: 'Main Warehouse' },
-      { id: 'wh-002', warehouseName: 'Branch Warehouse A' }
-    ]);
+    this.warehousesService.getAll({ pageSize: 100 }).subscribe({
+      next: (res) => {
+        this.warehouses.set(Array.isArray(res.data) ? res.data : []);
+      },
+      error: () => {
+        this.warehouses.set([]);
+        this.error.set('Could not load warehouses from server.');
+      }
+    });
   }
 
   onWarehouseChange(): void {
-    // Load shelves for selected warehouse
-    if (this.warehouseId) {
-      this.shelves.set([
-        { id: 'shelf-001', shelfName: 'Shelf A1' },
-        { id: 'shelf-002', shelfName: 'Shelf A2' }
-      ]);
+    if (!this.warehouseId) {
+      this.shelves.set([]);
+      return;
     }
+    this.shelvesService.getAll({ warehouseId: this.warehouseId, pageSize: 100 }).subscribe({
+      next: (res) => {
+        const list = Array.isArray(res.data) ? res.data : [];
+        this.shelves.set(
+          list.map((s) => ({
+            id: s.id,
+            shelfName: s.shelfName || s.shelfCode || s.fullAddress || s.id,
+          }))
+        );
+      },
+      error: () => {
+        this.shelves.set([]);
+        this.error.set('Could not load shelves for selected warehouse.');
+      }
+    });
   }
 
   saveItem(): void {
@@ -69,34 +90,46 @@ export class ItemManagementComponent implements OnInit {
     this.loading.set(true);
     this.error.set(null);
 
-    const itemData = {
-      itemId: this.itemId || undefined,
-      itemName: this.itemName,
-      sku: this.sku,
-      description: this.description,
+    const payload = {
+      itemName: this.itemName.trim(),
+      sku: this.sku.trim(),
+      description: this.description.trim(),
       unitOfMeasure: this.unitOfMeasure,
-      warehouseId: this.warehouseId,
-      shelfId: this.shelfId,
-      minimumThreshold: this.minimumThreshold,
-      maximumThreshold: this.maximumThreshold,
-      reorderQuantity: this.reorderQuantity
-    };
+      minStockLevel: this.minimumThreshold,
+      maxStockLevel: this.maximumThreshold,
+      reorderLevel: this.reorderQuantity,
+    } as Record<string, unknown>;
 
-    // TODO: Implement item create/update API call
-    // this.inventoryService.createItem(itemData).subscribe({
-    //   next: () => {
-    //     this.success.set(true);
-    //     setTimeout(() => this.router.navigate(['/admin/inventory']), 2000);
-    //   },
-    //   error: (err) => {
-    //     this.error.set(err.error?.message || 'Failed to save item');
-    //     this.loading.set(false);
-    //   }
-    // });
-
-    // Mock success for now
-    this.success.set(true);
-    this.loading.set(false);
+    this.itemMasterService.createItemMaster(payload).subscribe({
+      next: (res) => {
+        const createdId = (res?.data as { id?: string } | string | undefined);
+        const itemId = typeof createdId === 'string' ? createdId : createdId?.id;
+        if (itemId && this.shelfId) {
+          this.inventoryService
+            .assignStockToShelf({ itemId: String(itemId), shelfId: this.shelfId, quantity: 0 })
+            .subscribe({
+              next: () => {
+                this.success.set(true);
+                this.loading.set(false);
+                setTimeout(() => this.router.navigate(['/admin/inventory']), 1500);
+              },
+              error: () => {
+                this.success.set(true);
+                this.loading.set(false);
+                setTimeout(() => this.router.navigate(['/admin/inventory']), 1500);
+              },
+            });
+          return;
+        }
+        this.success.set(true);
+        this.loading.set(false);
+        setTimeout(() => this.router.navigate(['/admin/inventory']), 1500);
+      },
+      error: (err) => {
+        this.error.set(err?.error?.message || 'Failed to save item');
+        this.loading.set(false);
+      }
+    });
   }
 
   cancel(): void {

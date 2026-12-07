@@ -65,6 +65,17 @@ export interface UpdateSupplierCommand {
   isActive: boolean;
 }
 
+export interface SupplierCategoryMappingDto {
+  supplierId: string;
+  propertyTypeId?: string | null;
+  propertyTypeName: string;
+  propertyCategoryId?: string | null;
+  propertyCategoryName: string;
+  categoryId?: string | null;
+  categoryName: string;
+  derivedCategories: string[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class SuppliersService {
   constructor(private apiService: ApiService) {}
@@ -87,5 +98,23 @@ export class SuppliersService {
 
   delete(id: string): Observable<ApiResponseModel<any>> {
     return this.apiService.delete<any>(`Suppliers/${id}`);
+  }
+
+  getSupplyCategories(): Observable<ApiResponseModel<SupplierCategoryMappingDto[]>> {
+    return this.apiService.get<SupplierCategoryMappingDto[]>('Suppliers/supply-categories');
+  }
+
+  setSupplyCategory(
+    id: string,
+    payload: {
+      propertyTypeId?: string | null;
+      propertyTypeName?: string;
+      propertyCategoryId?: string | null;
+      propertyCategoryName?: string;
+      categoryId?: string | null;
+      categoryName?: string;
+    },
+  ): Observable<ApiResponseModel<SupplierCategoryMappingDto>> {
+    return this.apiService.put<SupplierCategoryMappingDto>(`Suppliers/${encodeURIComponent(id)}/supply-category`, payload);
   }
 }

@@ -136,10 +136,10 @@
   &:hover { background: #b91c1c; }
 }
 
-// Stats grid - 6 columns desktop
+// Stats grid - 5 columns desktop
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 1rem;
 }
 

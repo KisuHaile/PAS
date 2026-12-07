@@ -20,7 +20,7 @@ interface Document {
   status: 'Verified' | 'Pending Review' | 'Archived';
   storageLocation: string;
   description: string;
-  mockContent: string[];
+  summaryLines: string[];
 }
 
 @Component({
@@ -59,7 +59,7 @@ export class DocumentsComponent implements OnInit {
       status: this.isVerified(request.status) ? 'Verified' : 'Pending Review',
       storageLocation: '',
       description: request.reason || `Backend service request record ${requestNumber}`,
-      mockContent: [
+      summaryLines: [
         '--- SERVICE REQUEST RECORD ---',
         `Reference Number: ${requestNumber}`,
         `Requester Name: ${request.requesterName || request.requesterId}`,
@@ -220,7 +220,7 @@ export class DocumentsComponent implements OnInit {
     pdf.setFontSize(9);
     pdf.setTextColor(51, 65, 85);
     
-    docItem.mockContent.forEach(line => {
+    docItem.summaryLines.forEach(line => {
       if (cursorY + 8 > pdf.internal.pageSize.getHeight() - 18) {
         pdf.rect(leftMargin - 2, boxStartY, contentWidth + 4, cursorY - boxStartY, 'S');
         pdf.addPage();

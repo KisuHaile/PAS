@@ -57,6 +57,7 @@ public class PropertyCategoriesController : BaseApiController
     /// Create a new property category
     /// </summary>
     [HttpPost]
+    [Authorize(Roles = "Admin,Manager")]
     [SwaggerOperation(Summary = "Create a new property category")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
@@ -71,6 +72,7 @@ public class PropertyCategoriesController : BaseApiController
     /// Update an existing property category
     /// </summary>
     [HttpPut("{id}")]
+    [Authorize(Roles = "Admin,Manager")]
     [SwaggerOperation(Summary = "Update an existing property category")]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
@@ -91,6 +93,7 @@ public class PropertyCategoriesController : BaseApiController
     /// Delete a property category
     /// </summary>
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin,Manager")]
     [SwaggerOperation(Summary = "Delete a property category")]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]

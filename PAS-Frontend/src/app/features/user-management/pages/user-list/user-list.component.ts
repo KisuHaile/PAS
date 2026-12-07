@@ -25,24 +25,6 @@ interface User {
   avatar: string;
 }
 
-const MOCK_USERS: User[] = [
-  { id: '1', username: 'jdoe', name: 'John Doe', employeeCode: 'EMP-001', email: 'john.doe@company.com', phone: '+1 555-0101', roleId: '1', role: 'Admin', department: 'IT', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 15), created: new Date('2024-01-15'), avatar: 'JD' },
-  { id: '2', username: 'ssmith', name: 'Sarah Smith', employeeCode: 'EMP-002', email: 'sarah.smith@company.com', phone: '+1 555-0102', roleId: '2', role: 'Manager', department: 'Operations', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 120), created: new Date('2024-02-20'), avatar: 'SS' },
-  { id: '3', username: 'mwilson', name: 'Mike Wilson', employeeCode: 'EMP-003', email: 'mike.wilson@company.com', phone: '+1 555-0103', roleId: '3', role: 'Store Officer', department: 'Warehouse', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 60 * 5), created: new Date('2024-03-10'), avatar: 'MW' },
-  { id: '4', username: 'pchen', name: 'Peter Chen', employeeCode: 'EMP-004', email: 'peter.chen@company.com', phone: '+1 555-0104', roleId: '4', role: 'Staff', department: 'HR', status: 'Inactive', lastLogin: new Date('2026-05-20'), created: new Date('2024-04-05'), avatar: 'PC' },
-  { id: '5', username: 'lwong', name: 'Lisa Wong', employeeCode: 'EMP-005', email: 'lisa.wong@company.com', phone: '+1 555-0105', roleId: '2', role: 'Manager', department: 'Finance', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 30), created: new Date('2024-01-28'), avatar: 'LW' },
-  { id: '6', username: 'rbrown', name: 'Robert Brown', employeeCode: 'EMP-006', email: 'robert.brown@company.com', phone: '+1 555-0106', roleId: '5', role: 'Auditor', department: 'Compliance', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 60 * 2), created: new Date('2024-05-12'), avatar: 'RB' },
-  { id: '7', username: 'ajohnson', name: 'Alice Johnson', employeeCode: 'EMP-007', email: 'alice.johnson@company.com', phone: '+1 555-0107', roleId: '6', role: 'Property Officer', department: 'Property', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 45), created: new Date('2024-06-01'), avatar: 'AJ' },
-  { id: '8', username: 'dlee', name: 'David Lee', employeeCode: 'EMP-008', email: 'david.lee@company.com', phone: '+1 555-0108', roleId: '3', role: 'Store Officer', department: 'Warehouse', status: 'Inactive', lastLogin: new Date('2026-05-15'), created: new Date('2024-03-22'), avatar: 'DL' },
-  { id: '9', username: 'egarcia', name: 'Elena Garcia', employeeCode: 'EMP-009', email: 'elena.garcia@company.com', phone: '+1 555-0109', roleId: '4', role: 'Staff', department: 'Sales', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 10), created: new Date('2024-07-08'), avatar: 'EG' },
-  { id: '10', username: 'kmartin', name: 'Kevin Martin', employeeCode: 'EMP-010', email: 'kevin.martin@company.com', phone: '+1 555-0110', roleId: '2', role: 'Manager', department: 'IT', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 90), created: new Date('2024-02-14'), avatar: 'KM' },
-  { id: '11', username: 'npatel', name: 'Neha Patel', employeeCode: 'EMP-011', email: 'neha.patel@company.com', phone: '+1 555-0111', roleId: '1', role: 'Admin', department: 'IT', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 5), created: new Date('2024-01-10'), avatar: 'NP' },
-  { id: '12', username: 'tclark', name: 'Tom Clark', employeeCode: 'EMP-012', email: 'tom.clark@company.com', phone: '+1 555-0112', roleId: '7', role: 'Department Head', department: 'Operations', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 60 * 8), created: new Date('2024-04-18'), avatar: 'TC' },
-  { id: '13', username: 'jrodriguez', name: 'Julia Rodriguez', employeeCode: 'EMP-013', email: 'julia.rodriguez@company.com', phone: '+1 555-0113', roleId: '4', role: 'Staff', department: 'HR', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 20), created: new Date('2024-08-25'), avatar: 'JR' },
-  { id: '14', username: 'hkim', name: 'Henry Kim', employeeCode: 'EMP-014', email: 'henry.kim@company.com', phone: '+1 555-0114', roleId: '3', role: 'Store Officer', department: 'Warehouse', status: 'Inactive', lastLogin: new Date('2026-04-30'), created: new Date('2024-05-30'), avatar: 'HK' },
-  { id: '15', username: 'mwhite', name: 'Megan White', employeeCode: 'EMP-015', email: 'megan.white@company.com', phone: '+1 555-0115', roleId: '5', role: 'Auditor', department: 'Compliance', status: 'Active', lastLogin: new Date(Date.now() - 1000 * 60 * 60), created: new Date('2024-06-20'), avatar: 'MW' },
-];
-
 @Component({
   selector: 'app-user-list',
   standalone: true,
@@ -80,8 +62,6 @@ export class UserListComponent implements OnInit {
   resetTargetUser = signal<User | null>(null);
 
   notification = signal<{ type: 'success' | 'error'; message: string } | null>(null);
-
-  useMockData = signal(false);
 
   filteredUsers = computed(() => {
     let result = [...this.users()];
@@ -140,9 +120,7 @@ export class UserListComponent implements OnInit {
     effect(() => {
       this.searchQuery(); this.roleFilter(); this.statusFilter(); this.departmentFilter();
       this.currentPage();
-      if (!this.useMockData()) {
-        this.loadUsers();
-      }
+      this.loadUsers();
     });
   }
 
@@ -167,16 +145,17 @@ export class UserListComponent implements OnInit {
         if (response?.success !== false) {
           const items = response?.data?.items ?? (Array.isArray(response?.data) ? response.data : []);
           const mapped = items.map((user: UserDto) => ({
-            id: user.id, username: user.username, name: user.employeeName || user.username,
+            id: user.id, username: user.username, name: user.employeeName || user.fullName || user.username,
             employeeCode: user.employeeCode || 'N/A', email: user.email,
+            phone: user.phoneNumber || '',
             roleId: user.roleId, role: user.roleName,
+            department: (user as any).department || '',
             status: user.isActive ? 'Active' as const : 'Inactive' as const,
-            avatar: this.getInitials(user.employeeName || user.username)
+            avatar: this.getInitials(user.employeeName || user.fullName || user.username)
           }));
           this.users.set(mapped);
           this.totalUsers.set(Number(response?.data?.totalCount ?? mapped.length));
           this.totalPages.set(Math.max(1, Number(response?.data?.totalPages ?? 1)));
-          this.useMockData.set(false);
         } else {
           this.users.set([]);
           this.totalUsers.set(0);
@@ -189,7 +168,6 @@ export class UserListComponent implements OnInit {
         this.users.set([]);
         this.totalUsers.set(0);
         this.totalPages.set(1);
-        this.useMockData.set(false);
         this.error.set('Could not load users from server.');
         this.loading.set(false);
       }
@@ -254,7 +232,11 @@ export class UserListComponent implements OnInit {
 
   openEditModal(user: User): void {
     this.selectedUser.set(user);
-    this.editForm.set({ ...user, phone: ensureCountryCode(user.phone) });
+    const resolvedRoleId =
+      user.roleId ||
+      this.roles().find((r: any) => (r.name || '').toLowerCase() === (user.role || '').toLowerCase())?.id ||
+      '';
+    this.editForm.set({ ...user, roleId: resolvedRoleId, phone: ensureCountryCode(user.phone) });
     this.showEditModal.set(true);
   }
 
@@ -305,6 +287,11 @@ export class UserListComponent implements OnInit {
   updateEditEmail(e: Event): void { this.editForm.update(f => ({ ...f, email: (e.target as HTMLInputElement).value })); }
   updateEditPhone(e: Event): void { this.editForm.update(f => ({ ...f, phone: (e.target as HTMLInputElement).value })); }
   updateEditDepartment(e: Event): void { this.editForm.update(f => ({ ...f, department: (e.target as HTMLInputElement).value })); }
+  updateEditRole(e: Event): void {
+    const roleId = (e.target as HTMLSelectElement).value;
+    const matched = this.roles().find((r: any) => String(r.id) === roleId);
+    this.editForm.update(f => ({ ...f, roleId, role: matched?.name || f.role }));
+  }
   updateEditStatus(e: Event): void { this.editForm.update(f => ({ ...f, status: (e.target as HTMLSelectElement).value as 'Active' | 'Inactive' })); }
 
   toggleStatus(user: User): void {

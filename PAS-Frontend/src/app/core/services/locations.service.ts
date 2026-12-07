@@ -25,6 +25,24 @@ export interface UpdateLocationCommand {
   isActive?: boolean;
 }
 
+export interface LocationDetailMetadataDto {
+  locationId: string;
+  parentId?: string | null;
+  description?: string;
+  contactPerson?: string;
+  phone?: string;
+  email?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  zipCode?: string;
+  latitude?: string;
+  longitude?: string;
+  maxCapacity?: number;
+  allowStorage?: boolean;
+  generateQR?: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class LocationsService {
   constructor(private apiService: ApiService) {}
@@ -47,5 +65,13 @@ export class LocationsService {
 
   delete(id: string): Observable<ApiResponseModel<any>> {
     return this.apiService.delete<any>(`Locations/${id}`);
+  }
+
+  getAllDetails(): Observable<ApiResponseModel<LocationDetailMetadataDto[]>> {
+    return this.apiService.get<LocationDetailMetadataDto[]>('Locations/details');
+  }
+
+  saveDetails(id: string, payload: LocationDetailMetadataDto): Observable<ApiResponseModel<LocationDetailMetadataDto>> {
+    return this.apiService.put<LocationDetailMetadataDto>(`Locations/${encodeURIComponent(id)}/details`, payload);
   }
 }

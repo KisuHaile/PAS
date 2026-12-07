@@ -5,6 +5,25 @@ import { ApiService } from '../../../../core/services/api.service';
 import { ApiResponseModel } from '../../../../core/models/api-response.model';
 import { normalizeApiResponseModel, normalizePasListResponse } from '../../../../core/utils/pas-api-json.util';
 
+export interface AssignableInspectorDto {
+  userId: string;
+  username: string;
+  fullName: string;
+  email: string;
+  role: string;
+}
+
+export interface GrnInspectorAssignmentDto {
+  receivingNoteId: string;
+  grnNumber: string;
+  assigneeUserId: string;
+  assigneeName: string;
+  assigneeRole: string;
+  assignedByName: string;
+  notes: string;
+  assignedAt: string;
+}
+
 export interface ReceivingNoteDto {
   id: string;
   noteNumber?: string;
@@ -179,6 +198,33 @@ export class ReceivingNoteService {
   returnToSupplier(id: string): Observable<ApiResponseModel<unknown>> {
     return this.apiService.put<unknown>(`ReceivingNotes/${id}`, { status: 'ReturnedToSupplier' }).pipe(
       map((raw) => normalizeApiResponseModel<unknown>(raw)),
+    );
+  }
+
+  getAssignableInspectors(): Observable<ApiResponseModel<AssignableInspectorDto[]>> {
+    return this.apiService.get<unknown>('ReceivingNotes/assignable-inspectors').pipe(
+      map((raw) => {
+        const n = normalizePasListResponse<AssignableInspectorDto>(raw);
+        return { success: n.success, message: n.message, data: n.data, statusCode: n.statusCode };
+      }),
+    );
+  }
+
+  getAssignments(): Observable<ApiResponseModel<GrnInspectorAssignmentDto[]>> {
+    return this.apiService.get<unknown>('ReceivingNotes/assignments').pipe(
+      map((raw) => {
+        const n = normalizePasListResponse<GrnInspectorAssignmentDto>(raw);
+        return { success: n.success, message: n.message, data: n.data, statusCode: n.statusCode };
+      }),
+    );
+  }
+
+  assignInspector(
+    id: string,
+    payload: { assigneeUserId: string; assigneeName?: string; assigneeRole?: string; notes?: string },
+  ): Observable<ApiResponseModel<GrnInspectorAssignmentDto>> {
+    return this.apiService.post<unknown>(`ReceivingNotes/${encodeURIComponent(id)}/assign-inspector`, payload).pipe(
+      map((raw) => normalizeApiResponseModel<GrnInspectorAssignmentDto>(raw)),
     );
   }
 }

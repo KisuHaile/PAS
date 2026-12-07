@@ -37,6 +37,18 @@ public class DeletePropertyCategoryCommandHandler : IRequestHandler<DeleteProper
 
         category.SoftDelete();
 
+        // Remove synced Storekeeper Catalog root Category if unused
+        var syncedCat = await _context.Categories
+            .Include(c => c.SubCategories)
+            .Include(c => c.Items)
+            .FirstOrDefaultAsync(c => c.ParentCategoryId == null && c.Name == category.Name && !c.IsDeleted, cancellationToken);
+        if (syncedCat != null &&
+            !(syncedCat.SubCategories?.Any(s => !s.IsDeleted) ?? false) &&
+            !(syncedCat.Items?.Any(i => !i.IsDeleted) ?? false))
+        {
+            syncedCat.SoftDelete();
+        }
+
         var auditTrail = new AuditTrail(
             _currentUser.UserGuid ?? Guid.Empty,
             "DELETE",

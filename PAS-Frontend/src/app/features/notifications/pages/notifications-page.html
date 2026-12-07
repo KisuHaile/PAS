@@ -137,7 +137,7 @@
             <span class="timeline-count">{{ group.items.length }}</span>
           </div>
           @for (item of group.items; track item.id) {
-            <article class="notif-card" [class.is-read]="item.read" [class.is-unread]="!item.read" (click)="markAsRead(item)">
+            <article class="notif-card" [class.is-read]="item.read" [class.is-unread]="!item.read" (click)="openNotification(item)" style="cursor: pointer">
               <div class="notif-card__indicator" [style.background]="getTypeColor(item.type)" aria-hidden="true"></div>
               <div class="notif-icon" [style.background]="getTypeColor(item.type) + '18'" [style.color]="getTypeColor(item.type)">
                 <i class="bi {{ getTypeIcon(item.type) }}" aria-hidden="true"></i>

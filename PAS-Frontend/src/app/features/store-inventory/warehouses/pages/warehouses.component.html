@@ -22,9 +22,11 @@
       <button type="button" class="action-btn secondary" (click)="exportCSV()">
         <i class="bi bi-download"></i> Export CSV
       </button>
-      <button type="button" class="action-btn primary" (click)="openAddModal()">
-        <i class="bi bi-plus-lg"></i> Add Warehouse
-      </button>
+      @if (!isStorekeeperMode()) {
+        <button type="button" class="action-btn primary" (click)="openAddModal()">
+          <i class="bi bi-plus-lg"></i> Add Warehouse
+        </button>
+      }
     </div>
   </header>
 
@@ -267,7 +269,7 @@
                   <p class="empty-desc">{{ searchTerm() || statusFilter() !== 'All' ? 'Try adjusting your search or filters' : 'Get started by adding your first warehouse' }}</p>
                   @if (searchTerm() || statusFilter() !== 'All') {
                     <button class="action-btn secondary" (click)="clearFilters()">Clear Filters</button>
-                  } @else {
+                  } @else if (!isStorekeeperMode()) {
                     <button class="action-btn primary" (click)="openAddModal()"><i class="bi bi-plus-lg"></i> Add Warehouse</button>
                   }
                 </td>
@@ -336,11 +338,26 @@
             <span class="form-error">{{ fieldError('warehouseCode') }}</span>
             }
           </div>
-          <div class="form-group">
-            <label>Location <span class="required">*</span></label>
+          <div class="form-group" style="grid-column: 1 / -1;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <label style="margin:0;">Location <span class="required">*</span></label>
+              <button type="button" class="action-btn secondary sm" (click)="showMapPicker.set(!showMapPicker())">
+                <i class="bi bi-geo-alt-fill"></i> {{ showMapPicker() ? 'Hide Map' : 'Select Using Map' }}
+              </button>
+            </div>
             <input type="text" [(ngModel)]="modalForm.location" placeholder="Addis Ababa, Main District">
             @if (fieldError('location')) {
             <span class="form-error">{{ fieldError('location') }}</span>
+            }
+            @if (showMapPicker()) {
+              <div style="margin-top:8px;">
+                <app-location-map-picker
+                  [latitude]="mapLat()"
+                  [longitude]="mapLng()"
+                  [heightPx]="220"
+                  (locationPicked)="onMapLocationPicked($event)">
+                </app-location-map-picker>
+              </div>
             }
           </div>
           <div class="form-group">
@@ -351,12 +368,21 @@
             }
           </div>
           <div class="form-group">
-            <label>Manager Name</label>
-            <input type="text" [(ngModel)]="modalForm.managerName" placeholder="John Doe">
+            <label>Storekeeper Name</label>
+            <input type="text" [(ngModel)]="modalForm.managerName" list="storekeeper-names-list" placeholder="Enter storekeeper name">
+            <datalist id="storekeeper-names-list">
+              @for (sk of storekeeperNames(); track sk) {
+                <option [value]="sk"></option>
+              }
+            </datalist>
           </div>
           <div class="form-group">
             <label>Contact Number</label>
             <input type="text" [(ngModel)]="modalForm.contactNumber" placeholder="+251 911 000 000">
+          </div>
+          <div class="form-group" style="grid-column: 1 / -1;">
+            <label>Description</label>
+            <input type="text" [(ngModel)]="modalForm.description" placeholder="Optional notes or warehouse description">
           </div>
           <div class="form-group toggle-group">
             <label>Status</label>
@@ -428,7 +454,7 @@
             <span class="detail-value">{{ formatValue(wh.value) }}</span>
           </div>
           <div class="detail-field">
-            <span class="detail-label">Manager</span>
+            <span class="detail-label">Storekeeper</span>
             <span class="detail-value">{{ wh.managerName || '—' }}</span>
           </div>
           <div class="detail-field">

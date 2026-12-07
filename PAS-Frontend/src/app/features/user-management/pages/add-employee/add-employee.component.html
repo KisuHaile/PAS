@@ -55,8 +55,23 @@
             </select>
           </div>
           <div class="form-field full-width">
-            <label>Address</label>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <label style="margin:0;">Address</label>
+              <button type="button" class="btn-secondary" style="padding:4px 10px; font-size:0.8rem;" (click)="showMapPicker.set(!showMapPicker())">
+                <i class="bi bi-geo-alt-fill"></i> {{ showMapPicker() ? 'Hide Map' : 'Select Using Map' }}
+              </button>
+            </div>
             <input type="text" placeholder="Enter address" [(ngModel)]="formData.address">
+            @if (showMapPicker()) {
+              <div style="margin-top:8px;">
+                <app-location-map-picker
+                  [latitude]="mapLat()"
+                  [longitude]="mapLng()"
+                  [heightPx]="220"
+                  (locationPicked)="onMapLocationPicked($event)">
+                </app-location-map-picker>
+              </div>
+            }
           </div>
         </div>
       </div>

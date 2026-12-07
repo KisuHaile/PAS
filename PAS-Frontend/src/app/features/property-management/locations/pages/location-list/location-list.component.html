@@ -1,4 +1,4 @@
-﻿<section class="locations-page">
+<section class="locations-page">
 
   @if (notification(); as note) {
     <div class="notification-banner" [class]="note.type" (click)="notification.set(null)">
@@ -17,11 +17,6 @@
         <h1>Location Management</h1>
         <p>{{ locationStats().total }} location{{ locationStats().total !== 1 ? 's' : '' }} across the organization</p>
       </div>
-      @if (isMockBadge()) {
-        <div class="mock-badge">
-          <i class="bi bi-database-fill"></i> Sample Data
-        </div>
-      }
     </div>
     <div class="header-actions">
       <button type="button" class="action-btn secondary" (click)="exportCSV()">
@@ -484,7 +479,13 @@
           </div>
 
           <div class="form-section">
-            <h4><i class="bi bi-geo"></i> Physical Address</h4>
+            <h4><i class="bi bi-geo"></i> Locate on Map &amp; Physical Address</h4>
+            <app-location-map-picker
+              [latitude]="modalForm.latitude"
+              [longitude]="modalForm.longitude"
+              [heightPx]="260"
+              (locationPicked)="onMapLocationPicked($event)">
+            </app-location-map-picker>
             <div class="form-grid">
               <div class="form-group full-width">
                 <label>Address Line 1</label>
@@ -624,6 +625,16 @@
                   }
                 </span>
               </div>
+              @if (loc.latitude && loc.longitude) {
+                <div class="detail-field full-width">
+                  <app-location-map-picker
+                    [latitude]="loc.latitude"
+                    [longitude]="loc.longitude"
+                    [readonly]="true"
+                    [heightPx]="200">
+                  </app-location-map-picker>
+                </div>
+              }
               <div class="detail-field">
                 <span class="detail-label">Allow Storage</span>
                 <span class="detail-value">

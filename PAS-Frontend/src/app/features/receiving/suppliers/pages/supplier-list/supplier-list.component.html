@@ -93,6 +93,8 @@
             <thead>
               <tr>
                 <th>Supplier</th>
+                <th>Property Type</th>
+                <th>Property Category</th>
                 <th>Contact Person</th>
                 <th>Email</th>
                 <th>Phone</th>
@@ -113,6 +115,8 @@
                       </div>
                     </div>
                   </td>
+                  <td><span class="tin-badge">{{ supplier.propertyTypeName || 'Not Set' }}</span></td>
+                  <td><span class="tin-badge">{{ supplier.supplyCategoryName || 'General' }}</span></td>
                   <td>{{ supplier.contactPerson || '—' }}</td>
                   <td>
                     <div class="contact-cell">
@@ -139,7 +143,7 @@
                   </td>
                 </tr>
               } @empty {
-                <tr><td colspan="7" class="empty-state"><i class="bi bi-search"></i> No suppliers found matching your filters</td></tr>
+                <tr><td colspan="9" class="empty-state"><i class="bi bi-search"></i> No suppliers found matching your filters</td></tr>
               }
             </tbody>
           </table>
@@ -225,6 +229,8 @@
           <h4>General Information</h4>
           <div class="detail-grid">
             <div class="detail-item"><span class="label">Status</span><span class="value"><span class="status-badge" [class.active]="supplier.isActive" [class.inactive]="!supplier.isActive"><span class="status-dot"></span> {{ supplier.isActive ? 'Active' : 'Inactive' }}</span></span></div>
+            <div class="detail-item"><span class="label">Property Type</span><span class="value">{{ supplier.propertyTypeName || 'Not Set' }}</span></div>
+            <div class="detail-item"><span class="label">Property Category</span><span class="value">{{ supplier.supplyCategoryName || 'General / All' }}</span></div>
             <div class="detail-item"><span class="label">Supplier ID</span><span class="value">{{ supplier.id }}</span></div>
           </div>
         </div>
@@ -282,8 +288,41 @@
             <input class="form-input" placeholder="Tax identification number" [value]="formData().tin || ''" (input)="updateFormTin($event)" />
           </div>
           <div class="form-group form-group-full">
-            <label>Address</label>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <label style="margin:0;">Address</label>
+              <button type="button" class="action-btn secondary sm" (click)="showMapPicker.set(!showMapPicker())">
+                <i class="bi bi-geo-alt-fill"></i> {{ showMapPicker() ? 'Hide Map' : 'Select Using Map' }}
+              </button>
+            </div>
             <textarea class="form-input form-textarea" placeholder="Street, city, sub-city, landmark..." [value]="formData().address || ''" (input)="updateFormAddress($event)"></textarea>
+            @if (showMapPicker()) {
+              <div style="margin-top:8px;">
+                <app-location-map-picker
+                  [latitude]="mapLat()"
+                  [longitude]="mapLng()"
+                  [heightPx]="220"
+                  (locationPicked)="onMapLocationPicked($event)">
+                </app-location-map-picker>
+              </div>
+            }
+          </div>
+          <div class="form-group">
+            <label>Property Type *</label>
+            <select class="form-input" [value]="formData().propertyTypeId || ''" (change)="updateFormPropertyType($event)">
+              <option value="">Select Property Type (Required)</option>
+              @for (pt of propertyTypesList(); track pt.id) {
+                <option [value]="pt.id">{{ pt.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Property Category (Optional)</label>
+            <select class="form-input" [value]="formData().supplyCategoryId || ''" (change)="updateFormSupplyCategory($event)">
+              <option value="">All / General Supplies (Optional)</option>
+              @for (cat of categoriesList(); track cat.id) {
+                <option [value]="cat.id">{{ cat.label }}</option>
+              }
+            </select>
           </div>
           <div class="form-group">
             <label>Status</label>

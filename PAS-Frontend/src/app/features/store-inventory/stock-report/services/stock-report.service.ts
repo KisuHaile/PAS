@@ -26,17 +26,6 @@ export interface StockReportSummary {
 export class StockReportService {
   constructor(private apiService: ApiService) {}
 
-  private createMockStockItems(): StockReportItem[] {
-    return [
-      { sku: 'LAP-001', name: 'Dell XPS Laptop', category: 'Electronics', warehouse: 'WH A', quantity: 45, unitPrice: 2499, total: 112455, status: 'In Stock' },
-      { sku: 'MON-002', name: 'HP Monitor', category: 'Electronics', warehouse: 'WH A', quantity: 67, unitPrice: 350, total: 23450, status: 'In Stock' },
-      { sku: 'CHR-003', name: 'Office Chair', category: 'Furniture', warehouse: 'WH B', quantity: 23, unitPrice: 450, total: 10350, status: 'Low Stock' },
-      { sku: 'CAB-004', name: 'USB Cables', category: 'Accessories', warehouse: 'WH A', quantity: 5, unitPrice: 5, total: 25, status: 'Out of Stock' },
-      { sku: 'PAP-005', name: 'A4 Paper', category: 'Stationery', warehouse: 'WH B', quantity: 120, unitPrice: 25, total: 3000, status: 'In Stock' },
-      { sku: 'TON-006', name: 'Toner Cartridge', category: 'Supplies', warehouse: 'WH A', quantity: 8, unitPrice: 75, total: 600, status: 'Low Stock' }
-    ];
-  }
-
   getStockReport(filters?: {
     warehouseId?: string;
     categoryId?: string;
@@ -63,10 +52,10 @@ export class StockReportService {
       }),
       catchError(() => {
         return of({
-          success: true,
-          message: 'Using mock stock report data',
-          data: this.createMockStockItems(),
-          statusCode: 200
+          success: false,
+          message: 'Failed to load stock report data from server.',
+          data: [],
+          statusCode: 500
         } as ApiResponse<StockReportItem[]>);
       })
     );

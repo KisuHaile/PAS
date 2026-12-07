@@ -1,13 +1,6 @@
 <section class="admin-dashboard">
 
-  @if (isMockData()) {
-    <div class="mock-notice">
-      <i class="bi bi-database-fill"></i>
-      <span>Showing sample data. Connect to the API for live metrics.</span>
-    </div>
-  }
-
-  @if (loadError() && !isMockData()) {
+  @if (loadError()) {
     <div class="dashboard-alert" role="alert">
       <i class="bi bi-exclamation-triangle-fill"></i>
       <div class="dashboard-alert__body">

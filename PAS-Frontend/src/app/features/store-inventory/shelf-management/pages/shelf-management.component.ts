@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
 import { BarChart, PieChart, LineChart, GaugeChart } from 'echarts/charts';
@@ -9,6 +10,9 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { ShelvesService, ShelfLocationDto, CreateShelfLocationRequest } from '../../../../core/services/shelves.service';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
 import { InventoryService } from '../../../../core/services/inventory.service';
+import { AuthService } from '../../../../core/services/auth.service';
+import { QrCodeService, DecodedQrPayload } from '../../../../core/services/qr-code.service';
+import { QrScannerModalComponent } from '../../../../shared/components/qr-scanner-modal/qr-scanner-modal.component';
 
 echarts.use([PieChart, BarChart, LineChart, GaugeChart, TooltipComponent, GridComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
@@ -27,16 +31,30 @@ export interface ShelfRow {
 @Component({
   selector: 'app-shelf-management',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgxEchartsDirective],
+  imports: [CommonModule, FormsModule, NgxEchartsDirective, QrScannerModalComponent],
   providers: [provideEchartsCore({ echarts })],
   templateUrl: './shelf-management.component.html',
   styleUrls: ['./shelf-management.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ShelfManagementComponent implements OnInit {
+  private readonly router = inject(Router);
+  private readonly authService = inject(AuthService);
+  private readonly qrCodeService = inject(QrCodeService);
   private readonly shelvesService = inject(ShelvesService);
   private readonly warehousesService = inject(WarehousesService);
   private readonly inventoryService = inject(InventoryService);
+
+  readonly isStorekeeperMode = computed(() => {
+    if (this.router.url.startsWith('/storekeeper')) return true;
+    const roles = (this.authService.getCurrentUser()?.roles ?? []).map((r) =>
+      r.toLowerCase().replace(/[^a-z]/g, ''),
+    );
+    return roles.includes('storekeeper') && !roles.includes('admin') && !roles.includes('manager');
+  });
+
+  showQrScanner = signal(false);
+  qrModalInfo = signal<{ title: string; subtitle: string; payload: string; dataUrl: string; decoded: DecodedQrPayload } | null>(null);
 
   warehouses = signal<WarehouseDto[]>([]);
   selectedWarehouseId = signal<string>('');
@@ -473,6 +491,10 @@ export class ShelfManagementComponent implements OnInit {
   }
 
   openAddShelfModal(): void {
+    if (this.isStorekeeperMode()) {
+      this.error.set('Adding shelves is forbidden in the Storekeeper workspace.');
+      return;
+    }
     if (!this.selectedWarehouseId()) {
       this.error.set('Select a warehouse first (load warehouses from the server).');
       return;
@@ -499,6 +521,11 @@ export class ShelfManagementComponent implements OnInit {
   }
 
   createShelf(): void {
+    const editId = this.editingShelfId();
+    if (!editId && this.isStorekeeperMode()) {
+      this.error.set('Adding shelves is forbidden in the Storekeeper workspace.');
+      return;
+    }
     const wid = this.selectedWarehouseId();
     const code = this.addForm.shelfCode.trim();
     if (!wid) {
@@ -515,7 +542,6 @@ export class ShelfManagementComponent implements OnInit {
     const rack = (this.addForm.section.trim() || parts[1] || 'R1');
     const shelfNumber = (this.addForm.level.trim() || parts[2] || parts[parts.length - 1] || '01');
 
-    const editId = this.editingShelfId();
     const capacity = Number(this.addForm.capacity) > 0 ? Number(this.addForm.capacity) : 100;
     const zone = this.addForm.position.trim() || 'General';
     const binType = this.addForm.shelfName.trim() || 'Standard';
@@ -799,7 +825,56 @@ export class ShelfManagementComponent implements OnInit {
     });
   }
 
-  printQRCodes(): void {
+  async viewShelfQr(shelf: ShelfRow): Promise<void> {
+    const raw = shelf.raw as any;
+    const payload = String(raw?.qrCodeValue || `QR-${shelf.code || shelf.id}`);
+    const decoded = this.qrCodeService.decodePayload(payload);
+    const dataUrl = await this.qrCodeService.toDataUrl(payload, 200);
+    this.qrModalInfo.set({
+      title: `Shelf ${shelf.code}`,
+      subtitle: shelf.location,
+      payload,
+      dataUrl,
+      decoded,
+    });
+  }
+
+  async downloadShelfQr(): Promise<void> {
+    const info = this.qrModalInfo();
+    if (!info) return;
+    await this.qrCodeService.download(info.payload, info.title.replace(/\s+/g, '_'));
+  }
+
+  async onShelfQrScanned(code: string): Promise<void> {
+    this.showQrScanner.set(false);
+    const cleaned = (code || '').trim();
+    if (!cleaned) return;
+    const needle = cleaned.toLowerCase();
+    const matched = this.shelfRows().find((r) => {
+      const qr = String((r.raw as any)?.qrCodeValue || '').toLowerCase();
+      return (
+        (qr && qr === needle) ||
+        r.code.toLowerCase() === needle ||
+        r.id.toLowerCase() === needle ||
+        r.location.toLowerCase().includes(needle)
+      );
+    });
+    if (matched) {
+      this.openShelfDetailsModal(matched);
+      return;
+    }
+    const decoded = this.qrCodeService.decodePayload(cleaned);
+    const dataUrl = await this.qrCodeService.toDataUrl(cleaned, 200);
+    this.qrModalInfo.set({
+      title: 'Decoded QR / Barcode',
+      subtitle: 'No shelf in the current warehouse matched this code:',
+      payload: cleaned,
+      dataUrl,
+      decoded,
+    });
+  }
+
+  async printQRCodes(): Promise<void> {
     const rows = this.filteredRows();
     if (!rows.length) {
       this.error.set('No shelves available to print QR codes.');
@@ -813,20 +888,24 @@ export class ShelfManagementComponent implements OnInit {
     }
 
     const warehouseTitle = this.escapeHtml(this.selectedWarehouseLabel());
-    const cardsHtml = rows
-      .map((shelf) => {
+    const rendered = await Promise.all(
+      rows.map(async (shelf) => {
         const raw = shelf.raw as any;
         const qrData = String(raw?.qrCodeValue || shelf.code || shelf.id);
-        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(qrData)}`;
-        return `
+        const qrUrl = await this.qrCodeService.toDataUrl(qrData, 160);
+        return { shelf, raw, qrUrl };
+      }),
+    );
+
+    const cardsHtml = rendered
+      .map(({ shelf, raw, qrUrl }) => `
           <div class="qr-card">
             <img src="${qrUrl}" alt="QR ${this.escapeHtml(shelf.code)}" width="140" height="140" />
             <div class="qr-code">${this.escapeHtml(shelf.code)}</div>
             <div class="qr-loc">${this.escapeHtml(shelf.location)}</div>
             <div class="qr-meta">${this.escapeHtml(shelf.isActive ? 'Active' : 'Inactive')} • Cap: ${raw?.capacity ?? '—'}</div>
           </div>
-        `;
-      })
+        `)
       .join('');
 
     win.document.open();

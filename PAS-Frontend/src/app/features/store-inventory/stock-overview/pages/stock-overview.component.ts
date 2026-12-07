@@ -107,7 +107,6 @@ export class StockOverviewComponent implements OnInit {
 
   private allItems = signal<InventoryStockDto[]>([]);
   private movements = signal<StockMovementDto[]>([]);
-  private usedMock = signal(false);
 
   selectedHistory = signal<StockHistoryEntry[]>([]);
 
@@ -227,8 +226,6 @@ export class StockOverviewComponent implements OnInit {
     return { start, end: Math.min(this.currentPage() * this.rowsPerPage(), count), total: count };
   });
 
-  isUsingMock = computed(() => this.usedMock());
-
   private readonly stockSyncEntities = new Set([
     'InventoryStock',
     'ItemMaster',
@@ -267,7 +264,6 @@ export class StockOverviewComponent implements OnInit {
     }).subscribe({
       next: ({ overview, movements, catalog }) => {
         this.loading.set(false);
-        this.usedMock.set(false);
 
         if (overview === null && catalog === null) {
           this.allItems.set([]);
@@ -355,7 +351,6 @@ export class StockOverviewComponent implements OnInit {
         this.loading.set(false);
         this.allItems.set([]);
         this.movements.set([]);
-        this.usedMock.set(false);
         this.loadError.set('Unable to load stock data from server.');
         this.notification.set({ type: 'error', message: 'Failed to load stock overview' });
         this.autoDismiss();

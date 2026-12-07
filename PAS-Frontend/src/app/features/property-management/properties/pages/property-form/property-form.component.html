@@ -209,13 +209,36 @@
             </select>
           </div>
           <div class="form-field full-width">
-            <label>Location <span class="required">*</span></label>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <label style="margin:0;">Location <span class="required">*</span></label>
+              <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:0.82rem;" (click)="showMapPicker.set(!showMapPicker())">
+                <i class="bi bi-geo-alt-fill"></i> {{ showMapPicker() ? 'Hide Map' : 'Select Using Map' }}
+              </button>
+            </div>
             <select [ngModel]="formData().location" (ngModelChange)="onLocationChange($event)">
               <option value="">Select Location</option>
               @for (loc of filteredLocations(); track loc.value) {
                 <option [value]="loc.value">{{ loc.label }} ({{ loc.locationType }})</option>
               }
             </select>
+            @if (showMapPicker()) {
+              <div style="margin-top:8px;">
+                <app-location-map-picker
+                  [latitude]="mapLat()"
+                  [longitude]="mapLng()"
+                  [heightPx]="230"
+                  (locationPicked)="onMapLocationPicked($event)">
+                </app-location-map-picker>
+                @if (lastPinnedMapLocation(); as pin) {
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
+                    <small style="color:#475569;">Pinned: {{ pin.addressLine1 || pin.city || pin.displayName || (pin.latitude + ', ' + pin.longitude) }}</small>
+                    <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:0.8rem;" (click)="createAndSelectPinnedLocation()" [disabled]="creatingPinnedLocation()">
+                      <i class="bi bi-plus-circle"></i> {{ creatingPinnedLocation() ? 'Saving...' : 'Use Pinned Location' }}
+                    </button>
+                  </div>
+                }
+              </div>
+            }
           </div>
           <div class="form-field full-width">
             <label>Safety Box</label>

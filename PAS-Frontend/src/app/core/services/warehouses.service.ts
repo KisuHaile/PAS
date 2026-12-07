@@ -48,50 +48,6 @@ export interface UpdateWarehouseRequest {
 export class WarehousesService {
   constructor(private apiService: ApiService) {}
 
-  private createMockWarehouses(): WarehouseDto[] {
-    return [
-      {
-        id: 'wh-001',
-        warehouseName: 'Main Warehouse',
-        warehouseCode: 'MW-001',
-        location: 'Addis Ababa, Main District',
-        description: 'Primary storage facility',
-        isActive: true,
-        capacity: 5000,
-        currentUtilization: 65,
-        managerName: 'Ahmed Hassan',
-        contactNumber: '+251 911 000 001',
-        createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'wh-002',
-        warehouseName: 'Branch Warehouse A',
-        warehouseCode: 'BW-A-001',
-        location: 'Addis Ababa, Branch Zone',
-        description: 'Secondary storage facility',
-        isActive: true,
-        capacity: 3000,
-        currentUtilization: 45,
-        managerName: 'Fatima Ali',
-        contactNumber: '+251 911 000 002',
-        createdAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'wh-003',
-        warehouseName: 'Cold Storage Facility',
-        warehouseCode: 'CS-001',
-        location: 'Addis Ababa, Industrial Area',
-        description: 'Temperature controlled storage',
-        isActive: true,
-        capacity: 1500,
-        currentUtilization: 80,
-        managerName: 'Mohammed Seid',
-        contactNumber: '+251 911 000 003',
-        createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-    ];
-  }
-
   getAll(params?: {
     searchTerm?: string;
     isActive?: boolean;

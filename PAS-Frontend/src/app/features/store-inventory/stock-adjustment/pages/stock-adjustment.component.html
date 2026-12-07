@@ -522,17 +522,7 @@
         </div>
         }
       </div>
-      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-        <div>
-          @if (sel.status === 'Pending') {
-          <button type="button" class="action-btn danger" style="margin-right: 0.5rem;" (click)="rejectPendingAdjustment(sel)">
-            <i class="bi bi-x-circle"></i> Reject Adjustment
-          </button>
-          <button type="button" class="action-btn primary" (click)="approvePendingAdjustment(sel)">
-            <i class="bi bi-check-circle"></i> Approve & Apply Stock Change
-          </button>
-          }
-        </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end; align-items: center; width: 100%;">
         <button type="button" class="action-btn secondary" (click)="closeDetail()">Close</button>
       </div>
     </div>

@@ -1,4 +1,4 @@
-﻿<div class="categories-container">
+<div class="categories-container">
   <div class="page-header gradient-header">
     <div class="header-icon">
       <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -228,19 +228,8 @@
               <input type="text" [(ngModel)]="modalFormData().name" placeholder="Enter category name">
             </div>
             <div class="form-field full-width">
-              <label>Parent Category</label>
-              <select [(ngModel)]="modalFormData().parentId">
-                <option [value]="null">None (Root Category)</option>
-                @for (cat of getFlatCategories(); track cat.id) {
-                  @if (cat.parentId === null) {
-                    <option [value]="cat.id">{{ cat.icon }} {{ cat.name }}</option>
-                  }
-                }
-              </select>
-            </div>
-            <div class="form-field full-width">
               <label>Description</label>
-              <textarea [(ngModel)]="modalFormData().description" rows="2" placeholder="Enter description"></textarea>
+              <textarea [(ngModel)]="modalFormData().description" rows="2" placeholder="Enter description (Storekeeper can create subcategories under this category)"></textarea>
             </div>
           </div>
         </div>

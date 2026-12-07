@@ -6,11 +6,12 @@ import { EmployeesService } from '../../../../core/services/employees.service';
 import { RolesService } from '../../../../core/services/roles.service';
 import { SignalRService } from '../../../../core/services/signalr.service';
 import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../core/utils/phone-number.util';
+import { LocationMapPickerComponent, MapPickedLocation } from '../../../../shared/components/location-map-picker/location-map-picker.component';
 
 @Component({
   selector: 'app-add-employee',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, LocationMapPickerComponent],
   templateUrl: './add-employee.component.html',
   styleUrls: ['./add-employee.component.scss']
 })
@@ -24,6 +25,18 @@ export class AddEmployeeComponent implements OnInit {
   loading = signal(false);
   error = signal<string | null>(null);
   roles = signal<any[]>([]);
+  showMapPicker = signal(false);
+  mapLat = signal('');
+  mapLng = signal('');
+
+  onMapLocationPicked(picked: MapPickedLocation): void {
+    this.mapLat.set(picked.latitude);
+    this.mapLng.set(picked.longitude);
+    const label = picked.displayName || picked.addressLine1 || picked.city;
+    this.formData.address = label
+      ? `${label} (${picked.latitude}, ${picked.longitude})`
+      : `${picked.latitude}, ${picked.longitude}`;
+  }
 
   departments = [
     'Information Technology (IT)',

@@ -1,3 +1,4 @@
+using Application.Common.Interfaces;
 using Application.Features.Common.Notifications.Commands.CreateNotification;
 using Application.Features.Common.Notifications.Commands.DeleteNotification;
 using Application.Features.Common.Notifications.Commands.MarkAllAsRead;
@@ -5,9 +6,14 @@ using Application.Features.Common.Notifications.Commands.MarkAsRead;
 using Application.Features.Common.Notifications.Dtos;
 using Application.Features.Common.Notifications.Queries.GetNotifications;
 using Application.Features.Common.Notifications.Queries.GetUnreadCount;
+using Domain.Common;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using PAS.API.Hubs;
 using PAS.API.Models.Responses;
+using Persistence.Identity;
 using Swashbuckle.AspNetCore.Annotations;
 
 namespace PAS.API.Controllers;
@@ -114,5 +120,62 @@ public class NotificationsController : BaseApiController
         var command = new DeleteNotificationCommand(id);
         var result = await Mediator.Send(command);
         return HandleResult(result);
+    }
+
+    public record NotifyAdminsRequest(string Message);
+
+    /// <summary>
+    /// Send a notification from Storekeeper/operational workflow to all active Admins.
+    /// </summary>
+    [HttpPost("notify-admins")]
+    [SwaggerOperation(Summary = "Notify all active admins")]
+    [ProducesResponseType(typeof(ApiResponse<int>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> NotifyAdmins(
+        [FromBody] NotifyAdminsRequest request,
+        [FromServices] UserManager<ApplicationUser> userManager,
+        [FromServices] IApplicationDbContext context,
+        [FromServices] IHubContext<NotificationHub> hubContext,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request?.Message))
+        {
+            return BadRequest(ApiResponse<object>.ErrorResponse("Message is required.", 400));
+        }
+
+        var admins = await userManager.GetUsersInRoleAsync("Admin");
+        var count = 0;
+        Guid? firstId = null;
+
+        foreach (var admin in admins)
+        {
+            if (admin.IsActive && Guid.TryParse(admin.Id, out var adminGuid))
+            {
+                var notif = new Notification(adminGuid, request.Message.Trim());
+                context.Notifications.Add(notif);
+                firstId ??= notif.Id;
+                count++;
+            }
+        }
+
+        if (count > 0)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            await hubContext.Clients.All.SendAsync("ReceiveNotification", new
+            {
+                Id = firstId ?? Guid.NewGuid(),
+                Message = request.Message.Trim(),
+                Type = "info",
+                SentDate = DateTime.UtcNow
+            }, cancellationToken);
+            await hubContext.Clients.All.SendAsync("EntityChanged", new
+            {
+                EntityType = "Notification",
+                Action = "created",
+                EntityId = firstId ?? Guid.Empty,
+                Timestamp = DateTime.UtcNow
+            }, cancellationToken);
+        }
+
+        return Ok(ApiResponse<int>.SuccessResponse(count, "Admin notifications sent."));
     }
 }

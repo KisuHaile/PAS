@@ -24,7 +24,7 @@
         <span style="color: #10b981"> - Ready to create return requests!</span>
       }
       @if (items().length === 0 || shelves().length === 0) {
-        <span style="color: #ef4444"> - Some data is missing. Using sample data.</span>
+        <span style="color: #ef4444"> - Some data is unavailable from the server.</span>
       }
     </div>
 
@@ -32,16 +32,6 @@
       <div class="form-section">
         <div class="section-header">
           <h3>Return Details</h3>
-          <div class="header-actions">
-            <button
-              type="button"
-              class="btn-sample"
-              (click)="addSampleData()"
-              style="background: #6366f1; color: white"
-            >
-              <i class="bi bi-shuffle"></i> Fill Sample Data
-            </button>
-          </div>
         </div>
 
         <div class="form-grid">

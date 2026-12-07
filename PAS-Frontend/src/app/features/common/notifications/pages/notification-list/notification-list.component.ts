@@ -20,6 +20,7 @@ import {
 import { NotificationService as ToastService } from '../../../../../core/services/notification.service';
 import { SignalRService } from '../../../../../core/services/signalr.service';
 import { pasApiUrlHint } from '../../../../../core/config/api-base';
+import { detectRolePrefix, resolveNotificationRoute } from '../../../../../core/utils/notification-route.util';
 
 @Component({
   selector: 'app-notification-list',
@@ -128,7 +129,7 @@ export class NotificationListComponent {
     this.loading.set(true);
     this.loadError.set(null);
     this.notificationsApi
-      .getNotifications()
+      .getNotifications({ showOnlyUnread: false, pageNumber: 1, pageSize: 100 })
       .pipe(finalize(() => this.loading.set(false)))
       .subscribe({
         next: (response) => {
@@ -160,6 +161,15 @@ export class NotificationListComponent {
 
   onSearchInput(value: string): void {
     this.searchQuery.set(value);
+  }
+
+  openNotificationTarget(notification: Notification, event?: Event): void {
+    event?.stopPropagation();
+    if (!notification.isRead) {
+      this.markAsRead(notification.id);
+    }
+    const target = resolveNotificationRoute(notification.message, detectRolePrefix(this.router.url));
+    void this.router.navigateByUrl(target);
   }
 
   markAsRead(id: string, event?: Event): void {

@@ -9,6 +9,7 @@ import { SignalRService } from '../../../../../core/services/signalr.service';
 interface PropertyType {
   id: string;
   name: string;
+  description?: string;
   icon: string;
   propertiesCount: number;
   customFields: number;
@@ -46,16 +47,6 @@ interface BarItem {
 }
 
 const BAR_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6'];
-
-const MOCK_TYPES: PropertyType[] = [
-  { id: '1', name: 'Computer', icon: '💻', propertiesCount: 234, customFields: 5, status: 'Active' },
-  { id: '2', name: 'Printer', icon: '🖨️', propertiesCount: 56, customFields: 3, status: 'Active' },
-  { id: '3', name: 'Furniture', icon: '🪑', propertiesCount: 189, customFields: 4, status: 'Active' },
-  { id: '4', name: 'Vehicle', icon: '🚗', propertiesCount: 23, customFields: 6, status: 'Active' },
-  { id: '5', name: 'Machinery', icon: '⚙️', propertiesCount: 67, customFields: 7, status: 'Inactive' },
-  { id: '6', name: 'Office Equipment', icon: '📠', propertiesCount: 145, customFields: 2, status: 'Active' },
-  { id: '7', name: 'Software License', icon: '💿', propertiesCount: 89, customFields: 4, status: 'Active' }
-];
 
 @Component({
   selector: 'app-property-type-list',
@@ -98,6 +89,7 @@ export class PropertyTypeListComponent implements OnInit {
         const mapped: PropertyType[] = list.map((t: any) => ({
           id: String(t.id),
           name: t.name || 'Unnamed Type',
+          description: t.description || '',
           icon: '💻',
           propertiesCount: Number(t.propertiesCount || 0),
           customFields: 0,
@@ -227,7 +219,7 @@ export class PropertyTypeListComponent implements OnInit {
     this.modalFormData.set({
       name: type.name,
       icon: type.icon,
-      description: '',
+      description: type.description || '',
       warrantyPeriod: '12 months',
       depreciationRate: '20% per year',
       locationCategory: 'IT Equipment',

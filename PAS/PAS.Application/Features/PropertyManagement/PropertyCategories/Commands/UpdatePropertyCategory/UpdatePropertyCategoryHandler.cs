@@ -44,6 +44,29 @@ public class UpdatePropertyCategoryCommandHandler : IRequestHandler<UpdateProper
 
         category.MarkUpdated();
 
+        // Keep Storekeeper Catalog root Category synced
+        var syncedCat = await _context.Categories
+            .FirstOrDefaultAsync(c => c.ParentCategoryId == null && c.Name == oldCategory.Name && !c.IsDeleted, cancellationToken);
+        if (syncedCat != null)
+        {
+            var conflict = await _context.Categories
+                .AnyAsync(c => c.Id != syncedCat.Id && c.Name == request.Name && !c.IsDeleted, cancellationToken);
+            if (!conflict)
+            {
+                typeof(Domain.Catalog.Category).GetProperty(nameof(Domain.Catalog.Category.Name))?.SetValue(syncedCat, request.Name);
+                typeof(Domain.Catalog.Category).GetProperty(nameof(Domain.Catalog.Category.Description))?.SetValue(syncedCat, request.Description);
+                syncedCat.MarkUpdated();
+            }
+        }
+        else
+        {
+            var existsNew = await _context.Categories.AnyAsync(c => c.Name == request.Name && !c.IsDeleted, cancellationToken);
+            if (!existsNew)
+            {
+                _context.Categories.Add(new Domain.Catalog.Category(request.Name, request.Description, null));
+            }
+        }
+
         var auditTrail = new AuditTrail(
             _currentUser.UserGuid ?? Guid.Empty,
             "UPDATE",

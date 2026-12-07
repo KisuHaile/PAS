@@ -98,9 +98,14 @@
 
       <!-- Address -->
       <div class="form-section">
-        <div class="section-title">
-          <i class="bi bi-geo-alt"></i>
-          <span>Address</span>
+        <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="display:flex; align-items:center; gap:8px;">
+            <i class="bi bi-geo-alt"></i>
+            <span>Address</span>
+          </span>
+          <button type="button" class="btn-secondary" style="padding:6px 12px; font-size:0.85rem; border-radius:8px;" (click)="showMapPicker = !showMapPicker">
+            <i class="bi bi-map"></i> {{ showMapPicker ? 'Hide Map' : 'Select Using Map' }}
+          </button>
         </div>
 
         <div class="form-field full-width">
@@ -113,6 +118,14 @@
               rows="3"
               placeholder="Enter supplier address"
             ></textarea>
+          </div>
+          <div *ngIf="showMapPicker" style="margin-top:10px;">
+            <app-location-map-picker
+              [latitude]="mapLat"
+              [longitude]="mapLng"
+              [heightPx]="240"
+              (locationPicked)="onMapLocationPicked($event)">
+            </app-location-map-picker>
           </div>
         </div>
       </div>
@@ -139,6 +152,40 @@
             </div>
             <div class="error-text" *ngIf="f['tin'].invalid && f['tin'].touched">
               If provided, Tax ID must be at least 3 characters
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label for="propertyTypeId">Property Type <span class="required">*</span></label>
+            <div class="input-wrapper">
+              <i class="bi bi-layers input-icon"></i>
+              <select
+                id="propertyTypeId"
+                formControlName="propertyTypeId"
+                class="form-input"
+                [class.error]="f['propertyTypeId'].invalid && f['propertyTypeId'].touched"
+              >
+                <option value="">Select Property Type (Required)</option>
+                @for (pt of propertyTypesList; track pt.id) {
+                  <option [value]="pt.id">{{ pt.name }}</option>
+                }
+              </select>
+            </div>
+            @if (f['propertyTypeId'].invalid && f['propertyTypeId'].touched) {
+              <div class="error-message">Property Type is required</div>
+            }
+          </div>
+
+          <div class="form-field">
+            <label for="supplyCategoryId">Property Category (Optional)</label>
+            <div class="input-wrapper">
+              <i class="bi bi-tags input-icon"></i>
+              <select id="supplyCategoryId" formControlName="supplyCategoryId" class="form-input">
+                <option value="">All / General Supplies (Optional)</option>
+                @for (cat of categoriesList; track cat.id) {
+                  <option [value]="cat.id">{{ cat.label }}</option>
+                }
+              </select>
             </div>
           </div>
 

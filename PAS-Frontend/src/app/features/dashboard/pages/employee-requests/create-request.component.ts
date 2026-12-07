@@ -10,7 +10,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { forkJoin, Observable, of } from 'rxjs';
-import { catchError, finalize, map, switchMap } from 'rxjs/operators';
+import { catchError, map } from 'rxjs/operators';
 import { PasApiService } from '../../../../shared/services/pas-api.service';
 import { ApiService } from '../../../../core/services/api.service';
 import { InventoryService } from '../../../../core/services/inventory.service';
@@ -35,111 +35,6 @@ interface NewRequestForm {
   justification: string;
   priority: string;
 }
-
-const FALLBACK_CATALOG_ITEMS: ItemMasterListDto[] = [
-  {
-    id: 1,
-    sku: 'IT-LAP-001',
-    itemName: 'Dell Latitude 5540 Laptop 15.6"',
-    categoryId: 'c1000000-0000-0000-0000-000000000001',
-    categoryName: 'Electronics and IT',
-    unitOfMeasure: 'PCS',
-    currentStock: 15,
-    availableStock: 12,
-    reservedStock: 3,
-    isLowStock: false,
-    isActive: true,
-    description: 'Intel Core i7, 16GB RAM, 512GB SSD',
-    minStockLevel: 5,
-    requiresInspection: false,
-    stockQuantity: 15,
-  },
-  {
-    id: 2,
-    sku: 'IT-MON-002',
-    itemName: 'HP 27" Full HD IPS Monitor',
-    categoryId: 'c1000000-0000-0000-0000-000000000001',
-    categoryName: 'Electronics and IT',
-    unitOfMeasure: 'PCS',
-    currentStock: 25,
-    availableStock: 20,
-    reservedStock: 5,
-    isLowStock: false,
-    isActive: true,
-    description: '1080p HDMI/DisplayPort Ultra-slim bezel',
-    minStockLevel: 5,
-    requiresInspection: false,
-    stockQuantity: 25,
-  },
-  {
-    id: 3,
-    sku: 'FUR-CHR-003',
-    itemName: 'Ergonomic High-Back Office Chair',
-    categoryId: 'c1000000-0000-0000-0000-000000000002',
-    categoryName: 'Furniture',
-    unitOfMeasure: 'PCS',
-    currentStock: 10,
-    availableStock: 8,
-    reservedStock: 2,
-    isLowStock: false,
-    isActive: true,
-    description: 'Breathable mesh with adjustable lumbar support',
-    minStockLevel: 3,
-    requiresInspection: false,
-    stockQuantity: 10,
-  },
-  {
-    id: 4,
-    sku: 'STN-NOT-004',
-    itemName: 'Hardcover Executive Notebook (A5)',
-    categoryId: 'c1000000-0000-0000-0000-000000000003',
-    categoryName: 'Stationery',
-    unitOfMeasure: 'PCS',
-    currentStock: 100,
-    availableStock: 95,
-    reservedStock: 5,
-    isLowStock: false,
-    isActive: true,
-    description: 'AFRICOM branded lined 192-page notebook',
-    minStockLevel: 20,
-    requiresInspection: false,
-    stockQuantity: 100,
-  },
-  {
-    id: 5,
-    sku: 'IT-ACC-005',
-    itemName: 'Logitech Wireless Keyboard & Mouse Combo',
-    categoryId: 'c1000000-0000-0000-0000-000000000001',
-    categoryName: 'Electronics and IT',
-    unitOfMeasure: 'SET',
-    currentStock: 30,
-    availableStock: 28,
-    reservedStock: 2,
-    isLowStock: false,
-    isActive: true,
-    description: 'Quiet-click wireless keyboard and optical mouse',
-    minStockLevel: 10,
-    requiresInspection: false,
-    stockQuantity: 30,
-  },
-  {
-    id: 6,
-    sku: 'IT-CAB-006',
-    itemName: 'Cat6 Gigabit Ethernet Cable (3M)',
-    categoryId: 'c1000000-0000-0000-0000-000000000001',
-    categoryName: 'Electronics and IT',
-    unitOfMeasure: 'PCS',
-    currentStock: 50,
-    availableStock: 45,
-    reservedStock: 5,
-    isLowStock: false,
-    isActive: true,
-    description: 'High speed RJ-45 network patch cable',
-    minStockLevel: 10,
-    requiresInspection: false,
-    stockQuantity: 50,
-  },
-];
 
 interface SelectedItem {
   itemId: string;
@@ -177,7 +72,6 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
 
   currentStep: WizardStep = 1;
   readonly isDev = !environment.production;
-  isSeedingShelfLocation = false;
 
   form: NewRequestForm = {
     srNumber: '',
@@ -338,21 +232,15 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
       ),
     }).subscribe({
       next: ({ items, shelves }) => {
-        // Filter out inactive items
         this.availableItems = items.filter((item) => item.isActive !== false && item.id);
         this.fallbackShelves = shelves;
         this.isLoadingItems = false;
-
-        if (this.availableItems.length === 0) {
-          this.availableItems = [...FALLBACK_CATALOG_ITEMS];
-          this.itemLoadError = '';
-        }
         this.cdr.markForCheck();
       },
       error: () => {
         this.isLoadingItems = false;
-        this.availableItems = [...FALLBACK_CATALOG_ITEMS];
-        this.itemLoadError = '';
+        this.availableItems = [];
+        this.itemLoadError = 'Could not load catalog items from server.';
         this.cdr.markForCheck();
       },
     });
@@ -364,24 +252,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
     selected.loadingShelves = true;
     this.cdr.markForCheck();
 
-    const sampleShelves: ShelfOption[] = [
-      { shelfId: 'sh-01', label: 'Main Warehouse › Aisle A-01 (12 available)', available: 12 },
-      { shelfId: 'sh-02', label: 'Central Storeroom › Shelf B-02 (5 available)', available: 5 },
-    ];
-
     const numericId = Number(selected.itemId);
-    const isFallbackItem = Number.isInteger(numericId) && numericId >= 1 && numericId <= 10;
-
-    if (isFallbackItem) {
-      selected.shelfOptions = sampleShelves;
-      selected.preferredShelfId = sampleShelves[0].shelfId;
-      selected.preferredShelfLabel = sampleShelves[0].label;
-      selected.available = sampleShelves[0].available;
-      selected.loadingShelves = false;
-      this.cdr.markForCheck();
-      return;
-    }
-
     const request$: Observable<any> =
       typeof this.itemMasterService.getItemMaster === 'function' && !Number.isNaN(numericId)
         ? this.itemMasterService.getItemMaster(numericId).pipe(
@@ -420,7 +291,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
           }
         } else {
           selected.shelfOptions =
-            this.fallbackShelves.length > 0 ? this.buildFallbackOptions() : sampleShelves;
+            this.fallbackShelves.length > 0 ? this.buildFallbackOptions() : [];
         }
 
         const best = [...selected.shelfOptions].sort((a, b) => b.available - a.available)[0];
@@ -438,7 +309,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
       },
       error: () => {
         selected.shelfOptions =
-          this.fallbackShelves.length > 0 ? this.buildFallbackOptions() : sampleShelves;
+          this.fallbackShelves.length > 0 ? this.buildFallbackOptions() : [];
         const first = selected.shelfOptions[0];
         if (first) {
           selected.preferredShelfId = first.shelfId;
@@ -477,71 +348,6 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
     if (shelf.level) parts.push(`Level ${shelf.level}`);
     if (shelf.position) parts.push(`Pos ${shelf.position}`);
     return parts.length > 0 ? parts.join(' / ') : `Shelf ${shelf.id.slice(0, 8)}`;
-  }
-
-  seedSampleShelfLocation(item: SelectedItem): void {
-    if (!this.isDev) return;
-    if (this.isSeedingShelfLocation) return;
-
-    this.isSeedingShelfLocation = true;
-    this.submitError = '';
-    this.cdr.markForCheck();
-
-    const ensureShelfExists$ = this.inventoryService.getAllShelves().pipe(
-      map((res) => res.data ?? []),
-      catchError(() => of([] as ShelfLocationDto[])),
-      switchMap((shelves) => {
-        if (shelves.length > 0) return of(shelves);
-        return ((this.inventoryService as any).getAllWarehouses() as Observable<any[]>).pipe(
-          map((res: any) => res.data ?? []),
-          catchError(() => of([])),
-          switchMap((warehouses: any[]) => {
-            const first = warehouses.find((w) => w?.isActive !== false) ?? warehouses[0];
-            if (first?.id) return of(String(first.id));
-            return ((this.inventoryService as any).createWarehouse({ name: 'Main Warehouse', location: 'HQ', isActive: true }) as Observable<any>).pipe(
-              map((res: any) => String(res.data ?? '')));
-          }),
-          switchMap((warehouseId) => {
-            if (!warehouseId) return of(null);
-            return ((this.inventoryService as any).createShelf({
-              warehouseId,
-              aisle: 'A-01',
-              rack: 'R-01',
-              shelfNumber: 'S-01',
-              zone: 'Z-01',
-              binType: 'Standard',
-              length: 0,
-              width: 0,
-              height: 0,
-              maxWeight: 0,
-              capacity: 0,
-            }) as Observable<any>);
-          }),
-          switchMap(() =>
-            this.inventoryService.getAllShelves().pipe(
-              map((res) => res.data ?? []),
-              catchError(() => of([] as ShelfLocationDto[])),
-            ),
-          ),
-        );
-      }),
-      finalize(() => {
-        this.isSeedingShelfLocation = false;
-        this.cdr.markForCheck();
-      }),
-    );
-
-    ensureShelfExists$.subscribe({
-      next: (shelves) => {
-        this.fallbackShelves = shelves;
-        this.loadShelvesForItem(item);
-      },
-      error: (err: { error?: { message?: string; detail?: string } }) => {
-        this.submitError =
-          err.error?.message ?? err.error?.detail ?? 'Failed to add sample shelf location.';
-        this.cdr.markForCheck();
-      },
-    });
   }
 
   // ── Item selection ────────────────────────────────────────────────────────

@@ -6,7 +6,8 @@ import { AuthService } from '../../core/services/auth.service';
 import { CurrentUserService } from '../../core/services/current-user.service';
 import { ProfileService } from '../../core/services/profile.service';
 import { SignalRService } from '../../core/services/signalr.service';
-import { filter, map, skip } from 'rxjs';
+import { filter, map, skip, catchError } from 'rxjs';
+import { forkJoin, of } from 'rxjs';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   NotificationFeatureService,
@@ -22,6 +23,10 @@ import {
 } from '../../core/services/workflow.service';
 import { ComplianceDataService } from '../../core/services/compliance-data.service';
 import { ManagerDataService } from '../../core/services/manager-data.service';
+import { ServiceRequestService } from '../../features/requisition/service-requests/services/service-request.service';
+import { ProcurementRequisitionService } from '../../core/services/procurement-requisition.service';
+import { ReceivingNoteService } from '../../features/receiving/receiving-notes/services/receiving-note.service';
+import { detectRolePrefix, resolveNotificationRoute } from '../../core/utils/notification-route.util';
 
 interface ThemeOption {
   id: string;
@@ -35,6 +40,8 @@ interface PopoverNotificationItem {
   title: string;
   message: string;
   time: string;
+  isRead: boolean;
+  actionUrl?: string;
 }
 
 @Component({
@@ -60,10 +67,16 @@ export class MainLayoutComponent implements OnInit {
   private readonly workflowService = inject(WorkflowService);
   private readonly complianceData = inject(ComplianceDataService);
   private readonly managerData = inject(ManagerDataService);
+  private readonly serviceRequestService = inject(ServiceRequestService);
+  private readonly procurementRequisitionService = inject(ProcurementRequisitionService);
+  private readonly receivingNoteService = inject(ReceivingNoteService);
 
   protected menuItems: MenuItem[] = [];
   private readonly workflowNotificationTick = signal(0);
   private readonly dbNotifications = signal<FeatureNotification[]>([]);
+  private readonly pendingServiceRequestsCount = signal(0);
+  private readonly pendingSupplierRequisitionsCount = signal(0);
+  private readonly pendingInspectionsCount = signal(0);
   private readonly currentRoute = signal('');
   protected user: User | null = null;
   protected readonly defaultAvatar = DEFAULT_AVATAR_PATH;
@@ -103,15 +116,14 @@ export class MainLayoutComponent implements OnInit {
   protected readonly notifications = toSignal(
     this.signalRService.notifications$.pipe(
       map((items) =>
-        items
-          .filter((item) => !item.isRead)
-          .map<PopoverNotificationItem>((item) => ({
-            id: item.id || Math.random().toString(36).substr(2, 9),
-            type: item.type || 'info',
-            title: item.type === 'error' ? 'Error' : item.type === 'success' ? 'Success' : 'Info',
-            message: item.message,
-            time: this.formatNotificationTime(item.sentDate),
-          })),
+        items.map<PopoverNotificationItem>((item) => ({
+          id: item.id || Math.random().toString(36).substr(2, 9),
+          type: item.type || 'info',
+          title: item.type === 'error' ? 'Error' : item.type === 'success' ? 'Success' : 'Info',
+          message: item.message,
+          time: this.formatNotificationTime(item.sentDate),
+          isRead: Boolean(item.isRead),
+        })),
       ),
     ),
     { initialValue: [] as PopoverNotificationItem[] },
@@ -120,21 +132,20 @@ export class MainLayoutComponent implements OnInit {
   protected readonly quickNotifications = computed<PopoverNotificationItem[]>(() => {
     const workflowItems = this.getWorkflowPopoverItems();
     const liveItems = this.notifications();
-    const persistedUnread: PopoverNotificationItem[] = this.dbNotifications()
-      .filter((item) => !item.isRead)
-      .map((item) => ({
-        id: item.id,
-        type: item.type || 'info',
-        title: item.type === 'error' ? 'Error' : item.type === 'success' ? 'Success' : 'System Notification',
-        message: item.message,
-        time: this.formatNotificationTime(
-          typeof item.sentDate === 'string' ? new Date(item.sentDate) : item.sentDate,
-        ),
-      }));
+    const persisted: PopoverNotificationItem[] = this.dbNotifications().map((item) => ({
+      id: item.id,
+      type: item.type || 'info',
+      title: item.type === 'error' ? 'Error' : item.type === 'success' ? 'Success' : 'System Notification',
+      message: item.message,
+      time: this.formatNotificationTime(
+        typeof item.sentDate === 'string' ? new Date(item.sentDate) : item.sentDate,
+      ),
+      isRead: Boolean(item.isRead),
+    }));
 
     const seen = new Set<string>();
     const combined: PopoverNotificationItem[] = [];
-    for (const item of [...workflowItems, ...liveItems, ...persistedUnread]) {
+    for (const item of [...workflowItems, ...liveItems, ...persisted]) {
       const key = item.id || `${item.title}:${item.message}`;
       if (!seen.has(key)) {
         seen.add(key);
@@ -143,6 +154,10 @@ export class MainLayoutComponent implements OnInit {
     }
     return combined;
   });
+
+  protected readonly unreadQuickCount = computed(() =>
+    this.quickNotifications().filter((item) => !item.isRead).length,
+  );
 
   protected readonly primaryOptions: ThemeOption[] = [
     { id: 'emerald', label: 'Emerald', value: '#10b981' },
@@ -170,24 +185,29 @@ export class MainLayoutComponent implements OnInit {
     this.updateMenuItems();
     this.signalRService.startConnection();
     this.loadDbNotifications();
+    this.loadSidebarApprovalCounts();
     this.signalRService.entityChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         this.loadDbNotifications();
+        this.loadSidebarApprovalCounts();
       });
     this.signalRService.notifications$
       .pipe(skip(1), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         this.loadDbNotifications();
+        this.loadSidebarApprovalCounts();
       });
     this.restoreTheme();
     this.applyTheme();
 
     this.workflowService.getNotificationUpdates().subscribe(() => {
       this.workflowNotificationTick.update((v) => v + 1);
+      this.updateMenuItems();
     });
     this.workflowService.getRequestUpdates().subscribe(() => {
       this.workflowNotificationTick.update((v) => v + 1);
+      this.loadSidebarApprovalCounts();
     });
 
     // Subscribe to badge counts ONCE and store them
@@ -264,22 +284,64 @@ export class MainLayoutComponent implements OnInit {
   }
 
   private loadDbNotifications(): void {
-    this.notificationsApi.getNotifications({ showOnlyUnread: true, pageNumber: 1, pageSize: 50 }).subscribe({
+    this.notificationsApi.getNotifications({ showOnlyUnread: false, pageNumber: 1, pageSize: 50 }).subscribe({
       next: (res) => {
         if (res.success !== false && res.data?.notifications) {
           this.dbNotifications.set(res.data.notifications);
+          this.updateMenuItems();
         }
       },
       error: () => {},
     });
   }
 
+  private loadSidebarApprovalCounts(): void {
+    forkJoin({
+      srRes: this.serviceRequestService.getAll().pipe(catchError(() => of(null))),
+      procRes: this.procurementRequisitionService.getAll({ sentOnly: true }).pipe(catchError(() => of(null))),
+      grnRes: this.receivingNoteService.getAll({ status: 'PendingInspection', pageNumber: 1, pageSize: 200 }).pipe(catchError(() => of(null))),
+    }).subscribe(({ srRes, procRes, grnRes }: any) => {
+      const srList = Array.isArray(srRes?.data) ? srRes.data : [];
+      this.pendingServiceRequestsCount.set(
+        srList.filter((r: any) => String(r.status || '').toLowerCase() === 'pending').length,
+      );
+
+      const procList = Array.isArray(procRes?.data) ? procRes.data : [];
+      this.pendingSupplierRequisitionsCount.set(
+        procList.filter((p: any) => {
+          const st = String(p.status || p.aiReplyStatus || 'Pending').toLowerCase();
+          return st === 'pending' || st === 'emailsent';
+        }).length,
+      );
+
+      const grnList = Array.isArray(grnRes?.data) ? grnRes.data : [];
+      this.pendingInspectionsCount.set(grnList.length);
+      this.updateMenuItems();
+    });
+  }
+
+  protected onPopoverNotificationClick(item: PopoverNotificationItem): void {
+    if (!item.isRead && item.id) {
+      this.markWorkflowNotificationAsRead(item.id);
+    }
+    this.notificationsOpen = false;
+    const target = resolveNotificationRoute(
+      item.message,
+      detectRolePrefix(this.router.url),
+      item.actionUrl,
+    );
+    void this.router.navigateByUrl(target);
+  }
+
   protected markWorkflowNotificationAsRead(id: string): void {
     if (!id) return;
     this.workflowService.markNotificationAsRead(id);
     this.signalRService.markNotificationAsRead(id);
-    this.dbNotifications.update((list) => list.filter((n) => n.id !== id));
+    this.dbNotifications.update((list) =>
+      list.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+    );
     this.workflowNotificationTick.update((v) => v + 1);
+    this.updateMenuItems();
     if (this.isGuid(id)) {
       this.notificationsApi.markAsRead(id).subscribe({
         next: () => this.signalRService.notifyLocalChange('Notification', 'updated', id),
@@ -294,6 +356,7 @@ export class MainLayoutComponent implements OnInit {
     this.signalRService.dismissNotification(id);
     this.dbNotifications.update((list) => list.filter((n) => n.id !== id));
     this.workflowNotificationTick.update((v) => v + 1);
+    this.updateMenuItems();
     if (this.isGuid(id)) {
       this.notificationsApi.deleteNotification(id).subscribe({
         next: () => this.signalRService.notifyLocalChange('Notification', 'deleted', id),
@@ -310,7 +373,8 @@ export class MainLayoutComponent implements OnInit {
       this.workflowNotificationTick.update((v) => v + 1);
     }
     this.signalRService.markAllNotificationsAsRead();
-    this.dbNotifications.set([]);
+    this.dbNotifications.update((list) => list.map((n) => ({ ...n, isRead: true })));
+    this.updateMenuItems();
     this.notificationsApi.markAllAsRead().subscribe({
       next: () => this.signalRService.notifyLocalChange('Notification', 'updated'),
       error: () => {},
@@ -473,11 +537,13 @@ export class MainLayoutComponent implements OnInit {
   private updateMenuItems(): void {
     if (this.router.url.startsWith('/admin')) {
       this.menuItems = getMenuConfigForRole('admin');
+      this.applyAdminBadges();
       return;
     }
 
     if (this.router.url.startsWith('/storekeeper')) {
       this.menuItems = getMenuConfigForRole('storekeeper');
+      this.applyStorekeeperBadges();
       return;
     }
 
@@ -501,6 +567,68 @@ export class MainLayoutComponent implements OnInit {
 
     const role = this.authService.mapUserToDashboardRole(this.user);
     this.menuItems = getMenuConfigForRole(role);
+  }
+
+  private applyAdminBadges(): void {
+    const unreadNotifs = this.unreadQuickCount();
+    const pendingReqs = this.pendingServiceRequestsCount() + this.pendingSupplierRequisitionsCount();
+    const pendingInspections = this.pendingInspectionsCount();
+
+    this.menuItems = this.menuItems.map((item) => {
+      if (item.label === 'Notifications') {
+        return { ...item, badge: unreadNotifs || undefined };
+      }
+      if (item.label === 'Requisitions') {
+        return {
+          ...item,
+          badge: pendingReqs || undefined,
+          children: item.children?.map((c) =>
+            c.route === '/admin/requisitions' ? { ...c, badge: pendingReqs || undefined } : c,
+          ),
+        };
+      }
+      if (item.label === 'Receiving') {
+        return {
+          ...item,
+          badge: pendingInspections || undefined,
+          children: item.children?.map((c) =>
+            c.route === '/admin/receiving/inspection' ? { ...c, badge: pendingInspections || undefined } : c,
+          ),
+        };
+      }
+      return item;
+    });
+  }
+
+  private applyStorekeeperBadges(): void {
+    const unreadNotifs = this.unreadQuickCount();
+    const pendingReqs = this.pendingServiceRequestsCount();
+    const pendingGrns = this.pendingInspectionsCount();
+
+    this.menuItems = this.menuItems.map((item) => {
+      if (item.label === 'Notifications') {
+        return { ...item, badge: unreadNotifs || undefined };
+      }
+      if (item.label === 'Requests') {
+        return {
+          ...item,
+          badge: pendingReqs || undefined,
+          children: item.children?.map((c) =>
+            c.route === '/storekeeper/requests' ? { ...c, badge: pendingReqs || undefined } : c,
+          ),
+        };
+      }
+      if (item.label === 'Receiving') {
+        return {
+          ...item,
+          badge: pendingGrns || undefined,
+          children: item.children?.map((c) =>
+            c.route === '/storekeeper/receiving/grn' ? { ...c, badge: pendingGrns || undefined } : c,
+          ),
+        };
+      }
+      return item;
+    });
   }
 
   private applyTheme(): void {
@@ -596,8 +724,7 @@ export class MainLayoutComponent implements OnInit {
 
     return this.workflowService
       .getNotificationsForUser(user.id, role)
-      .filter((n) => !n.isRead)
-      .slice(-8)
+      .slice(-12)
       .reverse()
       .map((n) => ({
         id: n.id,
@@ -605,6 +732,8 @@ export class MainLayoutComponent implements OnInit {
         title: n.title,
         message: n.message,
         time: this.formatNotificationTime(n.createdDate),
+        isRead: Boolean(n.isRead),
+        actionUrl: n.actionUrl,
       }));
   }
 
@@ -703,6 +832,10 @@ export class MainLayoutComponent implements OnInit {
         };
       }
 
+      if (item.label === 'Notifications') {
+        return { ...item, badge: this.unreadQuickCount() || undefined };
+      }
+
       return item;
     });
   }
@@ -710,21 +843,23 @@ export class MainLayoutComponent implements OnInit {
   private applyEmployeeBadges(): void {
     const user = this.currentUserService.getCurrentUserValue();
     const employeeId = this.currentUserService.getUserId();
-    if (!employeeId) return;
-
-    const requests = this.workflowService.getRequestsForEmployee(employeeId, {
-      email: user?.email,
-    });
+    const unreadNotifs = this.unreadQuickCount();
+    const requests = employeeId
+      ? this.workflowService.getRequestsForEmployee(employeeId, { email: user?.email })
+      : [];
     const pending = requests.filter((r) => WORKFLOW_PENDING_STATUSES.includes(r.status)).length;
     const completed = requests.filter((r) => r.status === 'Completed').length;
 
     const currentUrl = this.currentRoute();
     this.menuItems = this.menuItems.map((item) => {
+      if (item.label === 'Notifications') {
+        return { ...item, badge: unreadNotifs || undefined };
+      }
       if (item.label !== 'My Requests') return item;
 
       return {
         ...item,
-        badge: undefined,
+        badge: pending || undefined,
         children: item.children?.map((child) => {
           if (child.route === '/employee/requests/pending') {
             const isActive = currentUrl.includes('/employee/requests/pending');

@@ -1,11 +1,20 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ReceivingNoteService, ReceivingNoteDto } from '../../receiving-notes/services/receiving-note.service';
+import {
+  ReceivingNoteService,
+  ReceivingNoteDto,
+  AssignableInspectorDto,
+  GrnInspectorAssignmentDto,
+} from '../../receiving-notes/services/receiving-note.service';
+import { InspectionsService } from '../../../../core/services/inspections.service';
 import { SuppliersService } from '../../../../core/services/suppliers.service';
 import { ApiService } from '../../../../core/services/api.service';
 import { SignalRService } from '../../../../core/services/signalr.service';
+import { CurrentUserService } from '../../../../core/services/current-user.service';
 import { normalizePasListResponse } from '../../../../core/utils/pas-api-json.util';
 
 interface GrnItem {
@@ -31,6 +40,8 @@ interface GrnRecord {
   totalValue: number;
   notes: string;
   createdAt: string;
+  assignedInspector?: string;
+  assignedRole?: string;
 }
 
 interface CreateForm {
@@ -45,24 +56,6 @@ interface CreateForm {
   notes: string;
 }
 
-const MOCK_GRNS: GrnRecord[] = [
-  { id: 'GRN-001', grnNumber: 'GRN-2026-0001', grnDate: new Date('2026-05-28').toISOString(), supplierName: 'TechWorld Supplies', supplierId: 'SUP-001', poNumber: 'PO-2026-1201', deliveryNoteNumber: 'DN-8876', receivedBy: 'John Doe', items: [{ itemName: 'Dell XPS Laptop', quantity: 10, unit: 'pcs', received: 10 }, { itemName: 'HP Monitor 24"', quantity: 15, unit: 'pcs', received: 15 }], status: 'Passed', totalValue: 45250, notes: 'All items in good condition', createdAt: new Date('2026-05-28').toISOString() },
-  { id: 'GRN-002', grnNumber: 'GRN-2026-0002', grnDate: new Date('2026-05-28').toISOString(), supplierName: 'Global Logistics Co', supplierId: 'SUP-002', poNumber: 'PO-2026-1202', deliveryNoteNumber: 'DN-8877', receivedBy: 'Sarah Smith', items: [{ itemName: 'Office Chairs', quantity: 25, unit: 'pcs', received: 20 }, { itemName: 'Standing Desks', quantity: 10, unit: 'pcs', received: 10 }], status: 'Partially Received', totalValue: 18750, notes: '5 chairs damaged, awaiting replacement', createdAt: new Date('2026-05-28').toISOString() },
-  { id: 'GRN-003', grnNumber: 'GRN-2026-0003', grnDate: new Date('2026-05-27').toISOString(), supplierName: 'OfficeMart Inc', supplierId: 'SUP-003', poNumber: 'PO-2026-1199', deliveryNoteNumber: 'DN-8865', receivedBy: 'Mike Wilson', items: [{ itemName: 'A4 Paper Box', quantity: 50, unit: 'boxes', received: 50 }, { itemName: 'Stapler', quantity: 30, unit: 'pcs', received: 0 }], status: 'Pending Inspection', totalValue: 3200, notes: 'Pending quality inspection', createdAt: new Date('2026-05-27').toISOString() },
-  { id: 'GRN-004', grnNumber: 'GRN-2026-0004', grnDate: new Date('2026-05-27').toISOString(), supplierName: 'TechWorld Supplies', supplierId: 'SUP-001', poNumber: 'PO-2026-1198', deliveryNoteNumber: 'DN-8864', receivedBy: 'John Doe', items: [{ itemName: 'Network Switch 48-port', quantity: 5, unit: 'pcs', received: 5 }], status: 'Passed', totalValue: 12500, notes: '', createdAt: new Date('2026-05-27').toISOString() },
-  { id: 'GRN-005', grnNumber: 'GRN-2026-0005', grnDate: new Date('2026-05-26').toISOString(), supplierName: 'Fresh Foods Ltd', supplierId: 'SUP-004', poNumber: 'PO-2026-1195', deliveryNoteNumber: 'DN-8859', receivedBy: 'Lisa Wong', items: [{ itemName: 'Catering Supplies Pack', quantity: 20, unit: 'pcs', received: 18 }], status: 'Failed', totalValue: 4800, notes: 'Items expired, returned to supplier', createdAt: new Date('2026-05-26').toISOString() },
-  { id: 'GRN-006', grnNumber: 'GRN-2026-0006', grnDate: new Date('2026-05-26').toISOString(), supplierName: 'BuildRight Materials', supplierId: 'SUP-005', poNumber: 'PO-2026-1194', deliveryNoteNumber: 'DN-8858', receivedBy: 'Robert Brown', items: [{ itemName: 'Cement 50kg Bags', quantity: 100, unit: 'bags', received: 100 }, { itemName: 'Steel Rebars 12mm', quantity: 50, unit: 'pcs', received: 45 }], status: 'Partially Received', totalValue: 28500, notes: '5 rebars missing', createdAt: new Date('2026-05-26').toISOString() },
-  { id: 'GRN-007', grnNumber: 'GRN-2026-0007', grnDate: new Date('2026-05-25').toISOString(), supplierName: 'Global Logistics Co', supplierId: 'SUP-002', poNumber: 'PO-2026-1192', deliveryNoteNumber: 'DN-8855', receivedBy: 'Alice Johnson', items: [{ itemName: 'Industrial Shelving', quantity: 8, unit: 'pcs', received: 8 }], status: 'Passed', totalValue: 9600, notes: '', createdAt: new Date('2026-05-25').toISOString() },
-  { id: 'GRN-008', grnNumber: 'GRN-2026-0008', grnDate: new Date('2026-05-25').toISOString(), supplierName: 'OfficeMart Inc', supplierId: 'SUP-003', poNumber: 'PO-2026-1190', deliveryNoteNumber: 'DN-8852', receivedBy: 'Mike Wilson', items: [{ itemName: 'Whiteboard Markers', quantity: 60, unit: 'boxes', received: 60 }, { itemName: 'Printer Toner', quantity: 12, unit: 'pcs', received: 12 }], status: 'Pending Inspection', totalValue: 2400, notes: 'Awaiting QA sign-off', createdAt: new Date('2026-05-25').toISOString() },
-  { id: 'GRN-009', grnNumber: 'GRN-2026-0009', grnDate: new Date('2026-05-24').toISOString(), supplierName: 'TechWorld Supplies', supplierId: 'SUP-001', poNumber: 'PO-2026-1188', deliveryNoteNumber: 'DN-8849', receivedBy: 'John Doe', items: [{ itemName: 'Server Rack 42U', quantity: 2, unit: 'pcs', received: 2 }, { itemName: 'UPS Battery Backup', quantity: 4, unit: 'pcs', received: 4 }], status: 'Passed', totalValue: 15800, notes: '', createdAt: new Date('2026-05-24').toISOString() },
-  { id: 'GRN-010', grnNumber: 'GRN-2026-0010', grnDate: new Date('2026-05-24').toISOString(), supplierName: 'Fresh Foods Ltd', supplierId: 'SUP-004', poNumber: 'PO-2026-1186', deliveryNoteNumber: 'DN-8847', receivedBy: 'Elena Garcia', items: [{ itemName: 'Coffee Beans 5kg', quantity: 8, unit: 'bags', received: 0 }], status: 'Failed', totalValue: 1600, notes: 'Moisture damage, rejected', createdAt: new Date('2026-05-24').toISOString() },
-  { id: 'GRN-011', grnNumber: 'GRN-2026-0011', grnDate: new Date('2026-05-23').toISOString(), supplierName: 'BuildRight Materials', supplierId: 'SUP-005', poNumber: 'PO-2026-1184', deliveryNoteNumber: 'DN-8844', receivedBy: 'Kevin Martin', items: [{ itemName: 'Paint Bucket 20L', quantity: 15, unit: 'pcs', received: 15 }, { itemName: 'Paint Brushes', quantity: 30, unit: 'pcs', received: 30 }], status: 'Passed', totalValue: 6750, notes: 'Quality check passed', createdAt: new Date('2026-05-23').toISOString() },
-  { id: 'GRN-012', grnNumber: 'GRN-2026-0012', grnDate: new Date('2026-05-23').toISOString(), supplierName: 'OfficeMart Inc', supplierId: 'SUP-003', poNumber: 'PO-2026-1182', deliveryNoteNumber: 'DN-8841', receivedBy: 'Neha Patel', items: [{ itemName: 'Filing Cabinets', quantity: 6, unit: 'pcs', received: 4 }], status: 'Partially Received', totalValue: 4200, notes: '2 cabinets backordered', createdAt: new Date('2026-05-23').toISOString() },
-  { id: 'GRN-013', grnNumber: 'GRN-2026-0013', grnDate: new Date('2026-05-22').toISOString(), supplierName: 'Global Logistics Co', supplierId: 'SUP-002', poNumber: 'PO-2026-1180', deliveryNoteNumber: 'DN-8839', receivedBy: 'Tom Clark', items: [{ itemName: 'Safety Helmets', quantity: 40, unit: 'pcs', received: 40 }, { itemName: 'Safety Vest', quantity: 40, unit: 'pcs', received: 35 }], status: 'Pending Inspection', totalValue: 5600, notes: '', createdAt: new Date('2026-05-22').toISOString() },
-  { id: 'GRN-014', grnNumber: 'GRN-2026-0014', grnDate: new Date('2026-05-22').toISOString(), supplierName: 'TechWorld Supplies', supplierId: 'SUP-001', poNumber: 'PO-2026-1178', deliveryNoteNumber: 'DN-8836', receivedBy: 'Julia Rodriguez', items: [{ itemName: 'Keyboard Wireless', quantity: 25, unit: 'pcs', received: 25 }, { itemName: 'Mouse Optical', quantity: 30, unit: 'pcs', received: 30 }], status: 'Passed', totalValue: 3850, notes: 'Bulk order, all OK', createdAt: new Date('2026-05-22').toISOString() },
-  { id: 'GRN-015', grnNumber: 'GRN-2026-0015', grnDate: new Date('2026-05-21').toISOString(), supplierName: 'Fresh Foods Ltd', supplierId: 'SUP-004', poNumber: 'PO-2026-1176', deliveryNoteNumber: 'DN-8833', receivedBy: 'Henry Kim', items: [{ itemName: 'Bottled Water 500ml', quantity: 200, unit: 'bottles', received: 200 }], status: 'Passed', totalValue: 2400, notes: 'Delivered on time', createdAt: new Date('2026-05-21').toISOString() },
-];
-
 @Component({
   selector: 'app-grn',
   standalone: true,
@@ -72,13 +65,17 @@ const MOCK_GRNS: GrnRecord[] = [
 })
 export class GrnComponent implements OnInit {
   private readonly receivingNotes = inject(ReceivingNoteService);
+  private readonly inspectionsService = inject(InspectionsService);
   private readonly suppliersService = inject(SuppliersService);
   private readonly apiService = inject(ApiService);
   private readonly signalRService = inject(SignalRService);
+  private readonly currentUserService = inject(CurrentUserService);
   private readonly destroyRef = inject(DestroyRef);
 
   suppliersList = signal<{ id: string; name: string }[]>([]);
   catalogItems = signal<{ id: string; name: string; unit: string; unitPrice: number }[]>([]);
+  assignableInspectors = signal<AssignableInspectorDto[]>([]);
+  assignmentsMap = signal<Map<string, GrnInspectorAssignmentDto>>(new Map());
 
   searchTerm = signal('');
   statusFilter = signal('All');
@@ -87,7 +84,6 @@ export class GrnComponent implements OnInit {
   rowsPerPage = signal(10);
   loading = signal(false);
   error = signal<string | null>(null);
-  useMockData = signal(false);
 
   allNotes = signal<GrnRecord[]>([]);
 
@@ -170,21 +166,56 @@ export class GrnComponent implements OnInit {
   showDeleteConfirm = signal(false);
   deleteTargetGrn = signal<GrnRecord | null>(null);
 
+  // Assign Manager / StoreKeeper Modal
+  showAssignModal = signal(false);
+  assignTargetGrn = signal<GrnRecord | null>(null);
+  assignRoleFilter = signal<'All' | 'Manager' | 'StoreKeeper'>('All');
+  selectedAssigneeUserId = signal('');
+  assignNotes = signal('');
+  assigning = signal(false);
+
+  filteredAssignableInspectors = computed(() => {
+    const roleFilter = this.assignRoleFilter();
+    return this.assignableInspectors().filter(
+      (u) => roleFilter === 'All' || u.role.toLowerCase() === roleFilter.toLowerCase(),
+    );
+  });
+
+  // Direct Admin Inspection Modal
+  showInspectModal = signal(false);
+  inspectTargetGrn = signal<GrnRecord | null>(null);
+  inspectItemsForm = signal<{ itemId?: string; itemName: string; received: number; accepted: number; rejected: number; remarks: string }[]>([]);
+  inspectDeviationNotes = signal('');
+  inspectSaving = signal(false);
+
   notification = signal<{ type: 'success' | 'error'; message: string } | null>(null);
 
   ngOnInit(): void {
     this.loadGrns();
     this.loadSuppliersAndItems();
+    this.loadAssignableInspectors();
     this.signalRService.entityChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((evt) => {
-        if (['ReceivingNote', 'Inspection', 'InventoryStock', 'Supplier', 'ItemMaster'].includes(evt.entityType)) {
+        if (['ReceivingNote', 'Inspection', 'InventoryStock', 'Supplier', 'ItemMaster', 'User'].includes(evt.entityType)) {
           this.loadGrns();
           if (evt.entityType === 'Supplier' || evt.entityType === 'ItemMaster') {
             this.loadSuppliersAndItems();
           }
+          if (evt.entityType === 'User') {
+            this.loadAssignableInspectors();
+          }
         }
       });
+  }
+
+  private loadAssignableInspectors(): void {
+    this.receivingNotes.getAssignableInspectors().subscribe({
+      next: (res) => {
+        this.assignableInspectors.set(Array.isArray(res?.data) ? res.data : []);
+      },
+      error: () => this.assignableInspectors.set([]),
+    });
   }
 
   private loadSuppliersAndItems(): void {
@@ -212,50 +243,63 @@ export class GrnComponent implements OnInit {
   loadGrns(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.receivingNotes.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
-      next: (res) => {
-        if (res.success !== false) {
-          const rows = Array.isArray(res.data) ? res.data : [];
-          this.allNotes.set(this.mapDtoToRecords(rows));
-          this.useMockData.set(false);
+    forkJoin({
+      notesRes: this.receivingNotes.getAll({ pageNumber: 1, pageSize: 200 }),
+      assignRes: this.receivingNotes.getAssignments().pipe(catchError(() => of({ success: true, data: [] as GrnInspectorAssignmentDto[] }))),
+    }).subscribe({
+      next: ({ notesRes, assignRes }) => {
+        const assignMap = new Map<string, GrnInspectorAssignmentDto>();
+        for (const a of (assignRes?.data ?? [])) {
+          if (a.receivingNoteId) {
+            assignMap.set(String(a.receivingNoteId).toLowerCase(), a);
+          }
+        }
+        this.assignmentsMap.set(assignMap);
+
+        if (notesRes.success !== false) {
+          const rows = Array.isArray(notesRes.data) ? notesRes.data : [];
+          this.allNotes.set(this.mapDtoToRecords(rows, assignMap));
         } else {
           this.allNotes.set([]);
-          this.useMockData.set(false);
-          this.error.set(res.message || 'Failed to load GRNs.');
+          this.error.set(notesRes.message || 'Failed to load GRNs.');
         }
         this.loading.set(false);
       },
       error: () => {
         this.allNotes.set([]);
-        this.useMockData.set(false);
         this.error.set('Could not load receiving notes from server.');
         this.loading.set(false);
       },
     });
   }
 
-  private mapDtoToRecords(dtos: ReceivingNoteDto[]): GrnRecord[] {
-    return dtos.map((d: any) => ({
-      id: d.id,
-      grnNumber: d.grnNumber || d.noteNumber || `GRN-${String(d.id).slice(0, 8)}`,
-      grnDate: d.receivedDate || d.receivingDate || new Date().toISOString(),
-      supplierName: d.supplierName || 'Unknown',
-      supplierId: d.supplierId || '',
-      poNumber: d.poNumber || '',
-      deliveryNoteNumber: d.deliveryNoteNumber || '',
-      receivedBy: d.receivedBy || d.receivedByName || '—',
-      items: Array.isArray(d.items) && d.items.length > 0 ? d.items.map((it: any) => ({
-        itemId: it.itemId,
-        itemName: it.itemName || it.name || 'Item',
-        quantity: it.receivedQuantity ?? it.quantity ?? 1,
-        unit: it.unitOfMeasure || it.unit || 'pcs',
-        received: it.receivedQuantity ?? it.received ?? 0,
-      })) : [{ itemName: `${d.itemCount ?? d.totalItems ?? 0} item(s)`, quantity: d.totalQuantity || 0, unit: 'pcs', received: d.totalQuantity || 0 }],
-      status: this.mapStatus(d.status),
-      totalValue: 0,
-      notes: d.remarks || '',
-      createdAt: d.receivedDate || d.receivingDate || new Date().toISOString(),
-    }));
+  private mapDtoToRecords(dtos: ReceivingNoteDto[], assignMap: Map<string, GrnInspectorAssignmentDto>): GrnRecord[] {
+    return dtos.map((d: any) => {
+      const assign = assignMap.get(String(d.id).toLowerCase());
+      return {
+        id: d.id,
+        grnNumber: d.grnNumber || d.noteNumber || `GRN-${String(d.id).slice(0, 8)}`,
+        grnDate: d.receivedDate || d.receivingDate || new Date().toISOString(),
+        supplierName: d.supplierName || 'Unknown',
+        supplierId: d.supplierId || '',
+        poNumber: d.poNumber || '',
+        deliveryNoteNumber: d.deliveryNoteNumber || '',
+        receivedBy: d.receivedBy || d.receivedByName || '—',
+        items: Array.isArray(d.items) && d.items.length > 0 ? d.items.map((it: any) => ({
+          itemId: it.itemId,
+          itemName: it.itemName || it.name || 'Item',
+          quantity: it.receivedQuantity ?? it.quantity ?? 1,
+          unit: it.unitOfMeasure || it.unit || 'pcs',
+          received: it.receivedQuantity ?? it.received ?? 0,
+        })) : [{ itemName: `${d.itemCount ?? d.totalItems ?? 0} item(s)`, quantity: d.totalQuantity || 0, unit: 'pcs', received: d.totalQuantity || 0 }],
+        status: this.mapStatus(d.status),
+        totalValue: Number(d.totalValue ?? 0),
+        notes: d.remarks || '',
+        createdAt: d.receivedDate || d.receivingDate || new Date().toISOString(),
+        assignedInspector: assign?.assigneeName,
+        assignedRole: assign?.assigneeRole,
+      };
+    });
   }
 
   private mapStatus(api: string | undefined): GrnRecord['status'] {
@@ -290,7 +334,179 @@ export class GrnComponent implements OnInit {
     this.selectedGrn.set(null);
   }
 
+  openAssignModal(grn: GrnRecord): void {
+    this.assignTargetGrn.set(grn);
+    this.assignRoleFilter.set('All');
+    const existing = this.assignmentsMap().get(String(grn.id).toLowerCase());
+    const first = this.assignableInspectors()[0];
+    this.selectedAssigneeUserId.set(existing?.assigneeUserId || first?.userId || '');
+    this.assignNotes.set(existing?.notes || '');
+    this.showAssignModal.set(true);
+  }
+
+  closeAssignModal(): void {
+    this.showAssignModal.set(false);
+    this.assignTargetGrn.set(null);
+  }
+
+  onAssignRoleFilterChange(role: 'All' | 'Manager' | 'StoreKeeper'): void {
+    this.assignRoleFilter.set(role);
+    const list = this.filteredAssignableInspectors();
+    if (list.length > 0 && !list.some((u) => u.userId === this.selectedAssigneeUserId())) {
+      this.selectedAssigneeUserId.set(list[0].userId);
+    }
+  }
+
+  confirmAssignInspector(): void {
+    const grn = this.assignTargetGrn();
+    const userId = this.selectedAssigneeUserId();
+    if (!grn || !userId) {
+      this.notification.set({ type: 'error', message: 'Please select a Manager or StoreKeeper to inspect this GRN.' });
+      this.autoDismissNotification();
+      return;
+    }
+    const user = this.assignableInspectors().find((u) => u.userId === userId);
+    this.assigning.set(true);
+    this.receivingNotes.assignInspector(grn.id, {
+      assigneeUserId: userId,
+      assigneeName: user?.fullName || user?.username || 'Inspector',
+      assigneeRole: user?.role || 'Inspector',
+      notes: this.assignNotes(),
+    }).subscribe({
+      next: (res) => {
+        this.assigning.set(false);
+        this.closeAssignModal();
+        this.signalRService.notifyLocalChange('ReceivingNote', 'updated', grn.id);
+        this.notification.set({
+          type: 'success',
+          message: res.message || `Assigned ${user?.fullName || 'inspector'} (${user?.role}) to inspect ${grn.grnNumber}.`,
+        });
+        this.autoDismissNotification();
+        this.loadGrns();
+      },
+      error: (err: any) => {
+        this.assigning.set(false);
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to assign inspector.' });
+        this.autoDismissNotification();
+      },
+    });
+  }
+
+  openInspectModal(grn: GrnRecord): void {
+    this.inspectTargetGrn.set(grn);
+    this.inspectDeviationNotes.set('');
+    const setItems = (items: { itemId?: string; itemName: string; received: number }[]) => {
+      this.inspectItemsForm.set(items.map((it) => ({
+        itemId: it.itemId,
+        itemName: it.itemName,
+        received: Math.max(1, Number(it.received || 1)),
+        accepted: Math.max(1, Number(it.received || 1)),
+        rejected: 0,
+        remarks: 'Passed inspection',
+      })));
+      this.showInspectModal.set(true);
+    };
+
+    if (grn.items.length > 0 && grn.items.every((i) => i.itemId)) {
+      setItems(grn.items.map((i) => ({ itemId: i.itemId, itemName: i.itemName, received: i.received || i.quantity })));
+      return;
+    }
+
+    this.receivingNotes.getById(grn.id).subscribe({
+      next: (res: any) => {
+        const rawItems = Array.isArray(res?.data?.items) ? res.data.items : [];
+        if (rawItems.length > 0) {
+          setItems(rawItems.map((it: any) => ({
+            itemId: it.itemId,
+            itemName: it.itemName || 'Item',
+            received: Number(it.receivedQuantity ?? it.quantity ?? 1),
+          })));
+        } else {
+          setItems(grn.items.map((i) => ({ itemId: i.itemId, itemName: i.itemName, received: i.received || i.quantity })));
+        }
+      },
+      error: () => setItems(grn.items.map((i) => ({ itemId: i.itemId, itemName: i.itemName, received: i.received || i.quantity }))),
+    });
+  }
+
+  closeInspectModal(): void {
+    this.showInspectModal.set(false);
+    this.inspectTargetGrn.set(null);
+    this.inspectItemsForm.set([]);
+  }
+
+  updateInspectAccepted(idx: number, acceptedRaw: number): void {
+    this.inspectItemsForm.update((items) => {
+      const next = [...items];
+      const row = next[idx];
+      if (!row) return items;
+      const accepted = Math.max(0, Math.min(row.received, Math.floor(Number(acceptedRaw) || 0)));
+      next[idx] = { ...row, accepted, rejected: row.received - accepted };
+      return next;
+    });
+  }
+
+  submitDirectInspection(): void {
+    const grn = this.inspectTargetGrn();
+    if (!grn) return;
+    const validItems = this.inspectItemsForm().filter((i) => i.itemId);
+    this.inspectSaving.set(true);
+    if (validItems.length > 0) {
+      this.inspectionsService.create({
+        receivingNoteId: grn.id,
+        deviationNotes: this.inspectDeviationNotes() || 'Inspected directly by Admin',
+        items: validItems.map((i) => ({
+          itemId: i.itemId!,
+          receivedQuantity: i.received,
+          acceptedQuantity: i.accepted,
+          rejectedQuantity: i.rejected,
+          remarks: i.remarks || '',
+        })),
+      }).subscribe({
+        next: (res) => {
+          this.inspectSaving.set(false);
+          if (res.success !== false) {
+            this.signalRService.notifyLocalChange('Inspection', 'created', String(res.data ?? ''));
+            this.signalRService.notifyLocalChange('ReceivingNote', 'updated', grn.id);
+            this.signalRService.notifyLocalChange('InventoryStock', 'updated');
+            this.closeInspectModal();
+            this.notification.set({ type: 'success', message: `Inspection completed for ${grn.grnNumber}.` });
+            this.autoDismissNotification();
+            this.loadGrns();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Inspection failed.' });
+            this.autoDismissNotification();
+          }
+        },
+        error: (err: any) => {
+          this.inspectSaving.set(false);
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to save inspection.' });
+          this.autoDismissNotification();
+        },
+      });
+    } else {
+      this.receivingNotes.approve(grn.id).subscribe({
+        next: () => {
+          this.inspectSaving.set(false);
+          this.signalRService.notifyLocalChange('ReceivingNote', 'updated', grn.id);
+          this.signalRService.notifyLocalChange('InventoryStock', 'updated');
+          this.closeInspectModal();
+          this.notification.set({ type: 'success', message: `${grn.grnNumber} inspected and approved.` });
+          this.autoDismissNotification();
+          this.loadGrns();
+        },
+        error: (err: any) => {
+          this.inspectSaving.set(false);
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to approve GRN.' });
+          this.autoDismissNotification();
+        },
+      });
+    }
+  }
+
   openCreateModal(): void {
+    const cu = this.currentUserService.getCurrentUserValue();
+    const defaultReceiver = cu?.fullName?.trim() || cu?.username?.trim() || '';
     this.createForm.set({
       grnNumber: `GRN-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
       grnDate: new Date().toISOString().split('T')[0],
@@ -298,7 +514,7 @@ export class GrnComponent implements OnInit {
       supplierId: '',
       poNumber: '',
       deliveryNoteNumber: '',
-      receivedBy: '',
+      receivedBy: defaultReceiver,
       items: [{ itemName: '', quantity: 1, unit: 'pcs', received: 1 }],
       notes: '',
     });

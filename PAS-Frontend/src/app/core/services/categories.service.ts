@@ -40,8 +40,22 @@ export class CategoriesService {
 
   constructor(private http: HttpClient) {}
 
-  getCategories(pageNumber: number = 1, pageSize: number = 10): Observable<ApiResponse<PaginatedResponse<Category>>> {
-    return this.http.get<ApiResponse<PaginatedResponse<Category>>>(`${this.baseUrl}?pageNumber=${pageNumber}&pageSize=${pageSize}`);
+  getCategories(pageNumber: number = 1, pageSize: number = 10, parentCategoryId?: string | number): Observable<ApiResponse<PaginatedResponse<Category>>> {
+    let url = `${this.baseUrl}?pageNumber=${pageNumber}&pageSize=${pageSize}`;
+    if (parentCategoryId !== undefined && parentCategoryId !== null && String(parentCategoryId).trim() !== '') {
+      url += `&parentCategoryId=${encodeURIComponent(String(parentCategoryId))}`;
+    }
+    return this.http.get<ApiResponse<PaginatedResponse<Category>>>(url);
+  }
+
+  getSubCategories(parentCategoryId: string | number): Observable<ApiResponse<Category[] | PaginatedResponse<Category>>> {
+    return this.http.get<ApiResponse<Category[] | PaginatedResponse<Category>>>(
+      `${this.baseUrl}?parentCategoryId=${encodeURIComponent(String(parentCategoryId))}&pageSize=200`
+    );
+  }
+
+  getHierarchy(): Observable<ApiResponse<any[]>> {
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/hierarchy`);
   }
 
   getCategory(id: string | number): Observable<ApiResponse<Category>> {
@@ -50,6 +64,12 @@ export class CategoriesService {
 
   getAll(pageNumber?: number, pageSize?: number): Observable<ApiResponse<PaginatedResponse<Category>>> {
     return this.getCategories(pageNumber, pageSize);
+  }
+
+  getAllIncludingSubcategories(): Observable<ApiResponse<Category[] | PaginatedResponse<Category>>> {
+    return this.http.get<ApiResponse<Category[] | PaginatedResponse<Category>>>(
+      `${this.baseUrl}?includeAll=true&pageSize=500`
+    );
   }
 
   createCategory(category: Partial<Category>): Observable<ApiResponse<Category>> {

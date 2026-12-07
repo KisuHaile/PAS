@@ -54,6 +54,7 @@ public class WarehousesController : BaseApiController
     /// Create a new warehouse
     /// </summary>
     [HttpPost]
+    [Authorize(Roles = "Admin,Manager")]
     [SwaggerOperation(Summary = "Create a new warehouse")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]

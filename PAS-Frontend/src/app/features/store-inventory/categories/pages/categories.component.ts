@@ -12,6 +12,8 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers';
 
 import { CategoriesService } from '../../../../core/services/categories.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
+import { AuthService } from '../../../../core/services/auth.service';
 
 echarts.use([
   BarChart, PieChart,
@@ -22,7 +24,9 @@ echarts.use([
 interface Category {
   id: string;
   name: string;
+  description?: string;
   parentCategory: string;
+  parentCategoryId: string | null;
   itemsCount: number;
   subcategories: number;
   status: 'Active' | 'Inactive';
@@ -51,21 +55,28 @@ interface CategoryTreeNode extends Category {
 export class CategoriesComponent implements OnInit{
   private readonly formBuilder = inject(FormBuilder);
   private readonly categoriesService = inject(CategoriesService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+
+  isStorekeeperMode = signal(this.router.url.startsWith('/storekeeper') || !this.authService.hasAnyRole(['admin', 'manager']));
 
   viewItem(item: any): void {
     this.closeCategoryItemsModal();
-    this.router.navigate(['/catalog'], { queryParams: { search: item.sku } });
+    const target = this.router.url.startsWith('/storekeeper') ? '/storekeeper/catalog' : '/catalog';
+    this.router.navigate([target], { queryParams: { search: item.sku } });
   }
 
   editItem(item: any): void {
     this.closeCategoryItemsModal();
-    this.router.navigate(['/catalog'], { queryParams: { search: item.sku } });
+    const target = this.router.url.startsWith('/storekeeper') ? '/storekeeper/catalog' : '/catalog';
+    this.router.navigate([target], { queryParams: { search: item.sku } });
   }
 
   adjustItemStock(item: any): void {
     this.closeCategoryItemsModal();
-    this.router.navigate(['/catalog'], { queryParams: { search: item.sku } });
+    const target = this.router.url.startsWith('/storekeeper') ? '/storekeeper/catalog' : '/catalog';
+    this.router.navigate([target], { queryParams: { search: item.sku } });
   }
 
   searchTerm = signal('');
@@ -73,48 +84,41 @@ export class CategoriesComponent implements OnInit{
   loading = signal(false);
 
   ngOnInit(): void {
+    this.isStorekeeperMode.set(this.router.url.startsWith('/storekeeper') || !this.authService.hasAnyRole(['admin', 'manager']));
+    if (this.isStorekeeperMode()) {
+      this.categoryForm.controls.parentCategoryId.setValidators([Validators.required]);
+      this.categoryForm.controls.parentCategoryId.updateValueAndValidity();
+    }
     this.loadCategories();
+    this.signalRService.entityChanged$.subscribe((evt) => {
+      if (evt.entityType === 'Category' || evt.entityType === 'PropertyCategory') {
+        this.loadCategories();
+      }
+    });
   }
 
   loadCategories(): void {
     this.loading.set(true);
-    this.categoriesService.getAll().pipe(finalize(() => this.loading.set(false))).subscribe({
+    this.categoriesService.getAllIncludingSubcategories().pipe(finalize(() => this.loading.set(false))).subscribe({
       next: (res: any) => {
-        const rawList = Array.isArray(res.data) ? res.data : (res.data?.items || []);
-        if (rawList && rawList.length) {
-          const mapped: Category[] = rawList.map((c: any) => ({
-            id: String(c.id),
-            name: c.name || c.categoryName,
-            parentCategory: c.parentCategoryName || '-',
-            itemsCount: c.itemsCount ?? 0,
-            subcategories: c.subCategoriesCount ?? 0,
-            status: c.isActive !== false ? 'Active' : 'Inactive'
-          }));
-          this.categories.set(mapped);
-        }
+        const rawList = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        const mapped: Category[] = (rawList || []).map((c: any) => ({
+          id: String(c.id),
+          name: c.name || c.categoryName,
+          description: c.description || '',
+          parentCategory: c.parentCategoryName || '-',
+          parentCategoryId: c.parentCategoryId ? String(c.parentCategoryId) : null,
+          itemsCount: c.itemsCount ?? 0,
+          subcategories: c.subCategoriesCount ?? 0,
+          status: c.isActive !== false ? 'Active' : 'Inactive'
+        }));
+        this.categories.set(mapped);
       },
       error: (err) => console.error('Failed to load categories', err)
     });
   }
 
-  categories = signal<Category[]>([
-    { id: '1', name: 'Electronics', parentCategory: '-', itemsCount: 234, subcategories: 8, status: 'Active' },
-    { id: '2', name: 'Computers', parentCategory: 'Electronics', itemsCount: 89, subcategories: 3, status: 'Active' },
-    { id: '3', name: 'Laptops', parentCategory: 'Computers', itemsCount: 45, subcategories: 0, status: 'Active' },
-    { id: '4', name: 'Printers', parentCategory: 'Electronics', itemsCount: 56, subcategories: 2, status: 'Active' },
-    { id: '5', name: 'Furniture', parentCategory: '-', itemsCount: 189, subcategories: 3, status: 'Active' },
-    { id: '6', name: 'Chairs', parentCategory: 'Furniture', itemsCount: 89, subcategories: 0, status: 'Active' },
-    { id: '7', name: 'Stationery', parentCategory: '-', itemsCount: 234, subcategories: 0, status: 'Active' },
-    { id: '8', name: 'Desks', parentCategory: 'Furniture', itemsCount: 67, subcategories: 0, status: 'Active' },
-    { id: '9', name: 'Cabinets', parentCategory: 'Furniture', itemsCount: 33, subcategories: 0, status: 'Active' },
-    { id: '10', name: 'Laser Printers', parentCategory: 'Printers', itemsCount: 34, subcategories: 0, status: 'Active' },
-    { id: '11', name: 'Inkjet Printers', parentCategory: 'Printers', itemsCount: 22, subcategories: 0, status: 'Active' },
-    { id: '12', name: 'Supplies', parentCategory: '-', itemsCount: 156, subcategories: 0, status: 'Active' },
-    { id: '13', name: 'IT Equipment', parentCategory: '-', itemsCount: 89, subcategories: 0, status: 'Active' },
-    { id: '14', name: 'Networking', parentCategory: 'Electronics', itemsCount: 78, subcategories: 0, status: 'Active' },
-    { id: '15', name: 'Audio/Visual', parentCategory: 'Electronics', itemsCount: 11, subcategories: 0, status: 'Active' },
-    { id: '16', name: 'Office Equipment', parentCategory: '-', itemsCount: 67, subcategories: 0, status: 'Active' }
-  ]);
+  categories = signal<Category[]>([]);
 
   showAddModal = signal(false);
   isEditingCategory = signal(false);
@@ -216,10 +220,11 @@ export class CategoriesComponent implements OnInit{
     this.viewMode.set(mode);
   }
 
-  openAddModal(): void {
+  openAddModal(parentId?: string): void {
     this.isEditingCategory.set(false);
     this.editingCategoryId.set(null);
-    this.categoryForm.reset({ name: '', description: '', parentCategoryId: '' });
+    const defaultParent = parentId || (this.isStorekeeperMode() ? (this.getRootCategories()[0]?.id ?? '') : '');
+    this.categoryForm.reset({ name: '', description: '', parentCategoryId: defaultParent });
     this.showAddModal.set(true);
   }
 
@@ -236,8 +241,13 @@ export class CategoriesComponent implements OnInit{
       return;
     }
 
-    this.loading.set(true);
     const formValue = this.categoryForm.getRawValue();
+    if (this.isStorekeeperMode() && !formValue.parentCategoryId) {
+      alert('Storekeepers can only create subcategories under a parent category created by Admin.');
+      return;
+    }
+
+    this.loading.set(true);
 
     const payload: any = {
       id: this.editingCategoryId() ?? undefined,
@@ -255,6 +265,7 @@ export class CategoriesComponent implements OnInit{
       .subscribe({
         next: (response: any) => {
           if (response.success !== false) {
+            this.signalRService.notifyLocalChange('Category', this.isEditingCategory() ? 'updated' : 'created', String(response?.data ?? ''));
             this.closeAddModal();
             this.loadCategories();
           } else {
@@ -314,6 +325,10 @@ export class CategoriesComponent implements OnInit{
   }
 
   editCategory(category: Category): void {
+    if (this.isStorekeeperMode() && category.parentCategory === '-') {
+      alert('Root categories are managed by Admin. Storekeepers can only edit subcategories.');
+      return;
+    }
     this.isEditingCategory.set(true);
     this.editingCategoryId.set(category.id);
 
@@ -322,14 +337,18 @@ export class CategoriesComponent implements OnInit{
 
     this.categoryForm.patchValue({
       name: category.name,
-      description: '',
-      parentCategoryId: parent ? parent.id : ''
+      description: category.description || '',
+      parentCategoryId: category.parentCategoryId || (parent ? parent.id : '')
     });
 
     this.showAddModal.set(true);
   }
 
   deleteCategory(category: Category): void {
+    if (this.isStorekeeperMode() && category.parentCategory === '-') {
+      alert('Root categories are managed by Admin. Storekeepers can only delete subcategories.');
+      return;
+    }
     if (confirm(`Are you sure you want to delete category "${category.name}"?`)) {
       this.loading.set(true);
       this.categoriesService.deleteCategory(category.id)
