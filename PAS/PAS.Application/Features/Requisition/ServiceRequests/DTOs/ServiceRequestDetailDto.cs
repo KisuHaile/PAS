@@ -63,5 +63,6 @@ public class ServiceRequestListDto
     public int ItemCount { get; set; }
     public int TotalQuantity { get; set; }
     public int IssuedQuantity { get; set; }
+    public decimal TotalValue { get; set; }
     public bool HasSIV { get; set; }
 }

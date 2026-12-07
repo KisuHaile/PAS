@@ -52,6 +52,7 @@ namespace Domain.Storage
             : this(warehouseId, aisle, rack, shelf, qrCode)
         {
             Id = id;
+            QRCodeValue = qrCode ?? $"QR-{aisle}-{rack}-{shelf}";
         }
 
         public void SetCapacity(int capacity)

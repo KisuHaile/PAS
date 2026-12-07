@@ -25,12 +25,12 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
 
         // Get all inventory stocks with related data
         var query = _context.InventoryStocks
-           .Include(i => i.Item)
-               .ThenInclude(i => i.Category)
-           .Include(i => i.ShelfLocation)
-               .ThenInclude(s => s.Warehouse)
-           .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
-           .AsNoTracking();
+            .Include(i => i.Item)
+                .ThenInclude(i => i.Category)
+            .Include(i => i.ShelfLocation)
+                .ThenInclude(s => s.Warehouse)
+            .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
+            .AsNoTracking();
 
         // Apply filters
         if (request.CategoryId.HasValue)

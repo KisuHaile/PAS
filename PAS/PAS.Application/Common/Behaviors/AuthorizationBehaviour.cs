@@ -71,6 +71,9 @@ namespace Application.Common.Behaviours
                         }
                     }
                 }
+
+                // Permission-based authorization (enforced list only)
+                CheckPermissions(authorizeAttributes);
             }
 
             return await next();
@@ -80,6 +83,35 @@ namespace Application.Common.Behaviours
         {
             // Implement policy authorization logic
             return Task.FromResult(true);
+        }
+
+        // Permissions that are actively enforced. All others pass through unchanged.
+        private static readonly HashSet<string> EnforcedPermissions = new(StringComparer.Ordinal)
+        {
+            "Requisition.Approve",
+            "Requisition.Reject",
+            "Workflow.Create",
+            "Workflow.Edit",
+            "Workflow.Delete",
+            "Workflow.Approvers.Manage",
+            "Reports.View",
+        };
+
+        private void CheckPermissions(IEnumerable<AuthorizeAttribute> authorizeAttributes)
+        {
+            foreach (var attr in authorizeAttributes)
+            {
+                if (string.IsNullOrWhiteSpace(attr.Permissions)) continue;
+
+                foreach (var perm in attr.Permissions.Split(',').Select(p => p.Trim()))
+                {
+                    if (!EnforcedPermissions.Contains(perm)) continue;
+
+                    if (!_currentUserService.HasPermission(perm))
+                        throw new ForbiddenAccessException(
+                            $"User does not have the required permission: {perm}");
+                }
+            }
         }
     }
 }

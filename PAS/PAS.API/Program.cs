@@ -2,6 +2,7 @@ using System.Text;
 using Application.Common.Json;
 using Application.Common.Interfaces;
 using Application.Common.Models;
+using Application;
 using MediatR;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -57,8 +58,7 @@ builder.Services.Configure<ImageAnalysisSettings>(builder.Configuration.GetSecti
 
 PAS.API.Extensions.ServiceCollectionExtensions.AddCorsPolicy(builder.Services, builder.Configuration);
 
-builder.Services.AddMediatR(cfg =>
-    cfg.RegisterServicesFromAssemblies(typeof(Result).Assembly));
+builder.Services.AddApplication();
 
 builder.Services.AddAutoMapper(_ => { }, typeof(Result).Assembly, typeof(Program).Assembly);
 

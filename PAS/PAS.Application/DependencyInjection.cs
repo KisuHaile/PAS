@@ -19,6 +19,7 @@ public static class DependencyInjection
 
         // Pipeline
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehaviour<,>));
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(AuthorizationBehaviour<,>));
 
         return services;
     }

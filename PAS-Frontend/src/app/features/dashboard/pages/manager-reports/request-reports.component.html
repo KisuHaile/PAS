@@ -4,6 +4,22 @@
     <p class="subtitle">View service request reports</p>
   </div>
 
+  <div class="report-controls">
+    <div class="period-toggle" aria-label="Group requests by period">
+      <button type="button" [class.active]="periodMode === 'week'" (click)="setPeriodMode('week')">Week</button>
+      <button type="button" [class.active]="periodMode === 'month'" (click)="setPeriodMode('month')">Month</button>
+    </div>
+    <div class="department-filter">
+      <label for="department-filter">Department</label>
+      <select id="department-filter" [(ngModel)]="selectedDepartment" (ngModelChange)="setDepartment($event)">
+        <option value="All">All departments</option>
+        @for (department of departments(); track department) {
+          <option [value]="department">{{ department }}</option>
+        }
+      </select>
+    </div>
+  </div>
+
   <div class="reports-list">
     @for (report of reports(); track report.id) {
       <div class="report-card">
