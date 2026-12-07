@@ -1,8 +1,11 @@
-﻿import { Component, signal, computed, inject, effect } from '@angular/core';
-import { CommonModule } from '@angular/common';
+﻿import { Component, DestroyRef, PLATFORM_ID, signal, computed, inject, effect } from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { LocationService, LocationDto } from '../../services/location.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { LocationsService, LocationDto } from '../../../../../core/services/locations.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../../core/utils/phone-number.util';
 
 interface Location {
   id: string;
@@ -42,7 +45,10 @@ type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
   styleUrls: ['./location-list.component.scss']
 })
 export class LocationListComponent {
-  private readonly locationService = inject(LocationService);
+  private readonly locationsApi = inject(LocationsService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   searchTerm = signal('');
   typeFilter = signal('All Types');
@@ -182,7 +188,16 @@ export class LocationListComponent {
         setTimeout(() => this.notification.set(null), 4000);
       }
     });
-    this.loadLocations();
+    if (this.isBrowser) {
+      this.loadLocations();
+      this.signalRService.entityChanged$
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((evt) => {
+          if (evt.entityType === 'Location' || evt.entityType === 'Property' || evt.entityType === 'SafetyBox') {
+            this.loadLocations();
+          }
+        });
+    }
   }
 
   private createMockLocations(): Location[] {
@@ -217,39 +232,34 @@ export class LocationListComponent {
   loadLocations(): void {
     this.isLoading.set(true);
     this.loadError.set(null);
-    this.locationService.getAll().subscribe({
+    this.locationsApi.getAll().subscribe({
       next: (response) => {
-        if (response.success && response.data && response.data.length > 0) {
-          const locations: Location[] = (response.data as LocationDto[]).map((loc, i) => {
-            const names = ['HQ Bole', 'Adama Office', 'Bahir Dar Campus', 'Dire Dawa Branch', 'Central WH'];
-            const types = ['Building', 'Building', 'Building', 'Building', 'Warehouse'];
-            return {
-              id: loc.id,
-              name: loc.name || names[i] || 'Location ' + (i + 1),
-              type: this.inferLocationType(loc.name || ''),
-              parentId: null,
-              propertiesCount: Math.floor(Math.random() * 50),
-              status: loc.isActive ? 'Active' : 'Inactive',
-              description: '',
-              contactPerson: '',
-              phone: '',
-              email: '',
-              addressLine1: loc.address || '',
-              addressLine2: '',
-              city: loc.city || '',
-              zipCode: '',
-              latitude: '',
-              longitude: '',
-              maxCapacity: 0,
-              allowStorage: true,
-              generateQR: false,
-              createdAt: new Date().toISOString(),
-            };
-          });
+        if (response.success && Array.isArray(response.data)) {
+          const locations: Location[] = (response.data as LocationDto[]).map((loc, i) => ({
+            id: String(loc.id),
+            name: loc.name || 'Location ' + (i + 1),
+            type: loc.locationType?.trim() || this.inferLocationType(loc.name || ''),
+            parentId: null,
+            propertiesCount: Number(loc.propertiesCount ?? 0),
+            status: loc.isActive === false ? 'Inactive' : 'Active',
+            description: '',
+            contactPerson: '',
+            phone: '',
+            email: '',
+            addressLine1: '',
+            addressLine2: '',
+            city: '',
+            zipCode: '',
+            latitude: '',
+            longitude: '',
+            maxCapacity: 0,
+            allowStorage: true,
+            generateQR: false,
+            createdAt: new Date().toISOString(),
+          }));
           this.locations.set(locations);
           this.page.set(1);
         } else {
-          this.useMockFallback();
           this.loadError.set(response.success === false && response.message ? response.message : null);
         }
         this.isLoading.set(false);
@@ -264,8 +274,7 @@ export class LocationListComponent {
             msg = `HTTP ${error.status}: ${error.message || 'request failed'}.`;
           }
         }
-        this.useMockFallback();
-        this.notification.set({ type: 'warning', message: msg + ' Showing sample data.' });
+        this.notification.set({ type: 'error', message: msg });
         this.isLoading.set(false);
       },
     });
@@ -375,7 +384,7 @@ export class LocationListComponent {
       parentId: null,
       description: '',
       contactPerson: '',
-      phone: '',
+      phone: DEFAULT_COUNTRY_CODE,
       email: '',
       addressLine1: '',
       addressLine2: '',
@@ -401,7 +410,7 @@ export class LocationListComponent {
       parentId: location.parentId,
       description: location.description,
       contactPerson: location.contactPerson,
-      phone: location.phone,
+      phone: ensureCountryCode(location.phone),
       email: location.email,
       addressLine1: location.addressLine1,
       addressLine2: location.addressLine2,
@@ -417,6 +426,10 @@ export class LocationListComponent {
     this.formErrors.set({});
     this.modalMode.set('add-edit');
     this.showModal.set(true);
+  }
+
+  onPhoneBlur(): void {
+    this.modalForm.phone = ensureCountryCode(this.modalForm.phone);
   }
 
   openDetailModal(location: Location): void {
@@ -451,77 +464,91 @@ export class LocationListComponent {
   saveLocation(): void {
     if (!this.validateForm()) return;
     const data = this.modalForm;
+    data.phone = normalizePhoneForSubmit(data.phone);
     const editing = this.selectedLocation();
 
     if (editing) {
-      const updated: Location = {
-        ...editing,
-        name: data.name,
-        type: data.type,
-        parentId: data.parentId,
-        description: data.description,
-        contactPerson: data.contactPerson,
-        phone: data.phone,
-        email: data.email,
-        addressLine1: data.addressLine1,
-        addressLine2: data.addressLine2,
-        city: data.city,
-        zipCode: data.zipCode,
-        latitude: data.latitude,
-        longitude: data.longitude,
-        maxCapacity: data.maxCapacity,
-        allowStorage: data.allowStorage,
-        generateQR: data.generateQR,
-        status: data.active ? 'Active' : 'Inactive',
-      };
-      this.locations.update(locs => locs.map(l => l.id === editing.id ? updated : l));
-      this.notification.set({ type: 'success', message: `Location "${updated.name}" updated successfully.` });
+      this.locationsApi.update({
+        id: editing.id,
+        name: data.name.trim(),
+        locationType: data.type,
+        isActive: data.active,
+      }).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('Location', 'updated', editing.id);
+            this.loadLocations?.();
+            this.notification.set({ type: 'success', message: `Location "${data.name}" updated successfully.` });
+            this.closeModal();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to update location.' });
+          }
+        },
+        error: () => this.notification.set({ type: 'error', message: 'Error updating location.' })
+      });
     } else {
-      const newLoc: Location = {
-        id: 'loc-' + String(Date.now()).slice(-6),
-        name: data.name,
-        type: data.type,
-        parentId: data.parentId,
-        propertiesCount: 0,
-        status: data.active ? 'Active' : 'Inactive',
-        description: data.description,
-        contactPerson: data.contactPerson,
-        phone: data.phone,
-        email: data.email,
-        addressLine1: data.addressLine1,
-        addressLine2: data.addressLine2,
-        city: data.city,
-        zipCode: data.zipCode,
-        latitude: data.latitude,
-        longitude: data.longitude,
-        maxCapacity: data.maxCapacity,
-        allowStorage: data.allowStorage,
-        generateQR: data.generateQR,
-        createdAt: new Date().toISOString(),
-      };
-      this.locations.update(locs => [...locs, newLoc]);
-      this.notification.set({ type: 'success', message: `Location "${newLoc.name}" created successfully.` });
+      this.locationsApi.create({
+        name: data.name.trim(),
+        locationType: data.type,
+        isActive: data.active,
+      }).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('Location', 'created', String(res.data || ''));
+            this.loadLocations?.();
+            this.notification.set({ type: 'success', message: `Location "${data.name}" created successfully.` });
+            this.closeModal();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to create location.' });
+          }
+        },
+        error: () => this.notification.set({ type: 'error', message: 'Error creating location.' })
+      });
     }
-    this.closeModal();
   }
 
   confirmDelete(): void {
     const loc = this.locationToDelete();
     if (!loc) return;
-    this.locations.update(locs => locs.filter(l => l.id !== loc.id));
-    this.notification.set({ type: 'success', message: `Location "${loc.name}" deleted successfully.` });
-    this.closeModal();
-    this.page.set(1);
+    this.locationsApi.delete(loc.id).subscribe({
+      next: () => {
+        this.locations.update(locs => locs.filter(l => l.id !== loc.id));
+        this.signalRService.notifyLocalChange('Location', 'deleted', loc.id);
+        this.notification.set({ type: 'success', message: `Location "${loc.name}" deleted successfully.` });
+        this.closeModal();
+        this.page.set(1);
+      },
+      error: () => {
+        this.notification.set({ type: 'error', message: `Failed to delete "${loc.name}".` });
+        this.closeModal();
+      }
+    });
   }
 
   toggleStatus(id: string): void {
     const loc = this.locations().find(l => l.id === id);
     if (!loc) return;
-    const newStatus: 'Active' | 'Inactive' = loc.status === 'Active' ? 'Inactive' : 'Active';
-    this.locations.update(locs =>
-      locs.map(l => l.id === id ? { ...l, status: newStatus } : l)
-    );
-    this.notification.set({ type: 'success', message: `Location "${loc.name}" is now ${newStatus}.` });
+    const newActive = loc.status !== 'Active';
+    const newStatus: 'Active' | 'Inactive' = newActive ? 'Active' : 'Inactive';
+    this.locationsApi.update({
+      id: loc.id,
+      name: loc.name,
+      locationType: loc.type,
+      isActive: newActive,
+    }).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.locations.update(locs =>
+            locs.map(l => l.id === id ? { ...l, status: newStatus } : l)
+          );
+          this.signalRService.notifyLocalChange('Location', 'updated', loc.id);
+          this.notification.set({ type: 'success', message: `Location "${loc.name}" is now ${newStatus}.` });
+        } else {
+          this.notification.set({ type: 'error', message: res.message || `Failed to update status for "${loc.name}".` });
+        }
+      },
+      error: () => this.notification.set({ type: 'error', message: `Error updating status for "${loc.name}".` })
+    });
   }
 
   getCurrentLocation(): void {

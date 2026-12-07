@@ -26,18 +26,16 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
         {
             var dashboard = new DashboardDto();
 
-            // Get summary statistics in parallel for better performance
-            await Task.WhenAll(
-                GetSummaryStatistics(dashboard, cancellationToken),
-                GetRequisitionStatistics(dashboard, cancellationToken),
-                GetReceivingStatistics(dashboard, cancellationToken),
-                GetStockStatistics(dashboard, cancellationToken),
-                GetPropertyStatistics(dashboard, cancellationToken),
-                GetRecentActivities(dashboard, cancellationToken),
-                GetLowStockAlerts(dashboard, cancellationToken),
-                GetPendingTasks(dashboard, cancellationToken),
-                GetChartData(dashboard, cancellationToken)
-            );
+            // Execute queries sequentially on the scoped DbContext (EF Core DbContext is not thread-safe for concurrent queries)
+            await GetSummaryStatistics(dashboard, cancellationToken);
+            await GetRequisitionStatistics(dashboard, cancellationToken);
+            await GetReceivingStatistics(dashboard, cancellationToken);
+            await GetStockStatistics(dashboard, cancellationToken);
+            await GetPropertyStatistics(dashboard, cancellationToken);
+            await GetRecentActivities(dashboard, cancellationToken);
+            await GetLowStockAlerts(dashboard, cancellationToken);
+            await GetPendingTasks(dashboard, cancellationToken);
+            await GetChartData(dashboard, cancellationToken);
 
             // Add quick actions based on user permissions
             AddQuickActions(dashboard);
@@ -98,6 +96,87 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
             new() { Label = "Completed", Value = dashboard.CompletedRequisitions, Color = "#28A745" },
             new() { Label = "Rejected", Value = dashboard.RejectedRequisitions, Color = "#DC3545" }
         };
+
+        // Monthly requisition trend (last 6 months from actual ServiceRequests)
+        var sixMonthsAgo = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1).AddMonths(-5);
+        var allRequests = await _context.ServiceRequests
+            .Where(sr => !sr.IsDeleted && sr.RequestDate >= sixMonthsAgo)
+            .Select(sr => new { sr.RequestDate, sr.Status, sr.RequesterId })
+            .ToListAsync(cancellationToken);
+
+        if (allRequests.Count > 0)
+        {
+            dashboard.MonthlyRequisitions = Enumerable.Range(0, 6)
+                .Select(i => sixMonthsAgo.AddMonths(i))
+                .Select(monthStart =>
+                {
+                    var monthReqs = allRequests.Where(r => r.RequestDate.Year == monthStart.Year && r.RequestDate.Month == monthStart.Month).ToList();
+                    return new MonthlyRequisitionTrendDto
+                    {
+                        Month = monthStart.ToString("MMM"),
+                        Requests = monthReqs.Count,
+                        Approved = monthReqs.Count(r => r.Status == "Approved" || r.Status == "Issued" || r.Status == "Completed"),
+                        Completed = monthReqs.Count(r => r.Status == "Completed" || r.Status == "Issued")
+                    };
+                })
+                .ToList();
+        }
+
+        // Department activity from actual ServiceRequests joined with Employees
+        var allSrRequesterIds = await _context.ServiceRequests
+            .Where(sr => !sr.IsDeleted)
+            .Select(sr => sr.RequesterId)
+            .ToListAsync(cancellationToken);
+
+        if (allSrRequesterIds.Count > 0)
+        {
+            var employees = await _context.Employees
+                .Where(e => !e.IsDeleted)
+                .Select(e => new { e.Id, e.Department })
+                .ToListAsync(cancellationToken);
+            var deptLookup = employees.ToDictionary(e => e.Id, e => string.IsNullOrWhiteSpace(e.Department) ? "General" : e.Department);
+            var totalSr = allSrRequesterIds.Count;
+            dashboard.DepartmentActivity = allSrRequesterIds
+                .GroupBy(id => deptLookup.TryGetValue(id, out var dept) ? dept : "General")
+                .Select(g => new DepartmentActivityDto
+                {
+                    Department = g.Key,
+                    Requests = g.Count(),
+                    Pct = (int)Math.Round((double)g.Count() / totalSr * 100)
+                })
+                .OrderByDescending(d => d.Requests)
+                .ToList();
+        }
+
+        // Top requested items from actual SR_Details
+        var srDetails = await _context.SR_Details
+            .Include(d => d.Item)
+                .ThenInclude(i => i!.Category)
+            .Where(d => !d.IsDeleted && d.Item != null)
+            .ToListAsync(cancellationToken);
+
+        if (srDetails.Count > 0)
+        {
+            dashboard.TopRequestedItems = srDetails
+                .GroupBy(d => new
+                {
+                    d.ItemId,
+                    Name = d.Item?.ItemName ?? "Unknown",
+                    Category = d.Item?.Category?.Name ?? "Uncategorized"
+                })
+                .Select(g => new TopRequestedItemDto
+                {
+                    ItemId = g.Key.ItemId,
+                    Name = g.Key.Name,
+                    Category = g.Key.Category,
+                    Quantity = g.Sum(x => x.RequestedQty),
+                    Requests = g.Select(x => x.SRId).Distinct().Count()
+                })
+                .OrderByDescending(x => x.Requests)
+                .ThenByDescending(x => x.Quantity)
+                .Take(6)
+                .ToList();
+        }
     }
 
     private async Task GetReceivingStatistics(DashboardDto dashboard, CancellationToken cancellationToken)
@@ -140,27 +219,60 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
     {
         var properties = await _context.Properties
             .Include(p => p.PropertyType)
+            .Include(p => p.PropertyCategory)
             .Include(p => p.Location)
             .Where(p => !p.IsDeleted)
+            .OrderByDescending(p => p.CreatedAt)
             .ToListAsync(cancellationToken);
 
+        dashboard.TotalProperties = properties.Count;
         dashboard.TotalPropertyValue = properties.Sum(p => p.UnitPrice * p.Quantity);
         dashboard.PropertiesByLocation = properties.GroupBy(p => p.LocationId).Count();
         dashboard.PropertiesByType = properties.GroupBy(p => p.PropertyTypeId).Count();
 
+        var palette = new[] { "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899" };
+
         // Chart data for properties by location
         var propertiesByLocation = properties
             .GroupBy(p => p.Location?.Name ?? "Unknown")
-            .Select(g => new ChartDataDto
+            .Select((g, i) => new ChartDataDto
             {
                 Label = g.Key,
-                Value = g.Count()
+                Value = g.Count(),
+                Color = palette[i % palette.Length]
             })
             .OrderByDescending(c => c.Value)
             .Take(5)
             .ToList();
 
         dashboard.PropertiesByLocationChart = propertiesByLocation;
+
+        // Chart data for properties by category (falls back to PropertyType name when category is unset)
+        dashboard.PropertiesByCategoryChart = properties
+            .GroupBy(p => p.PropertyCategory?.Name ?? p.PropertyType?.Name ?? "Uncategorized")
+            .OrderByDescending(g => g.Count())
+            .Select((g, i) => new ChartDataDto
+            {
+                Label = g.Key,
+                Value = g.Count(),
+                Color = palette[i % palette.Length]
+            })
+            .ToList();
+
+        // Actual registered properties and their prices
+        dashboard.RegisteredProperties = properties.Select(p => new RegisteredPropertySummaryDto
+        {
+            Id = p.Id,
+            TagNumber = p.TagNumber,
+            Name = p.Name,
+            TypeName = p.PropertyType?.Name ?? string.Empty,
+            CategoryName = p.PropertyCategory?.Name ?? p.PropertyType?.Name ?? string.Empty,
+            LocationName = p.Location?.Name ?? string.Empty,
+            UnitPrice = p.UnitPrice,
+            Quantity = p.Quantity,
+            TotalValue = p.UnitPrice * p.Quantity,
+            PurchaseDate = p.PurchaseDate
+        }).ToList();
 
         // Stock movements by month (last 6 months)
         var sixMonthsAgo = DateTime.UtcNow.AddMonths(-6);
@@ -198,13 +310,32 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
             Icon = GetActivityIcon(a.Action),
             Color = GetActivityColor(a.Action)
         }).ToList();
+
+        if (dashboard.RecentActivities.Count == 0 && dashboard.RegisteredProperties.Count > 0)
+        {
+            dashboard.RecentActivities = dashboard.RegisteredProperties
+                .Take(6)
+                .Select(p => new RecentActivityDto
+                {
+                    Id = p.Id,
+                    Action = "Property Registered",
+                    EntityName = $"{p.Name} ({p.TagNumber})",
+                    EntityId = p.Id.ToString(),
+                    UserName = $"ETB {p.TotalValue:N0}",
+                    ActionDate = p.PurchaseDate,
+                    TimeAgo = GetTimeAgo(p.PurchaseDate),
+                    Icon = "bi bi-building-add",
+                    Color = "success"
+                })
+                .ToList();
+        }
     }
 
     private async Task GetLowStockAlerts(DashboardDto dashboard, CancellationToken cancellationToken)
     {
         var lowStockItems = await _context.InventoryStocks
             .Include(i => i.Item)
-            .Include(i => i.Shelf)
+            .Include(i => i.ShelfLocation)
             .Where(i => i.Item != null && i.CurrentQuantity <= i.Item.MinStockLevel && !i.IsDeleted)
             .OrderBy(i => i.CurrentQuantity)
             .Take(10)
@@ -218,7 +349,7 @@ public class GetDashboardStatisticsHandler : IRequestHandler<GetDashboardStatist
             CurrentStock = i.CurrentQuantity,
             MinStockLevel = i.Item?.MinStockLevel ?? 0,
             Deficit = (i.Item?.MinStockLevel ?? 0) - i.CurrentQuantity,
-            Location = i.Shelf != null ? $"{i.Shelf.Aisle}-{i.Shelf.Rack}-{i.Shelf.ShelfNumber}" : "Unknown",
+            Location = i.ShelfLocation != null ? $"{i.ShelfLocation.Aisle}-{i.ShelfLocation.Rack}-{i.ShelfLocation.ShelfNumber}" : "Unknown",
             Severity = GetStockSeverity(i.CurrentQuantity, i.Item?.MinStockLevel ?? 0)
         }).ToList();
 

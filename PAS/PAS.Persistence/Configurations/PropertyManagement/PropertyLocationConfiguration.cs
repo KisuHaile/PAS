@@ -18,6 +18,10 @@ namespace Persistence.Configurations.PropertyManagement
                 .IsRequired()
                 .HasMaxLength(50);
 
+            builder.Property(p => p.IsActive)
+                .IsRequired()
+                .HasDefaultValue(true);
+
             builder.HasIndex(p => p.Name).IsUnique();
         }
     }

@@ -35,9 +35,16 @@ public class DashboardDto
     // Charts Data
     public List<ChartDataDto> RequisitionsByStatus { get; set; } = new();
     public List<ChartDataDto> PropertiesByLocationChart { get; set; } = new();
+    public List<ChartDataDto> PropertiesByCategoryChart { get; set; } = new();
     public List<ChartDataDto> StockMovementsByMonth { get; set; } = new();
     public List<ChartDataDto> ReceivingByStatus { get; set; } = new();
     public List<ChartDataDto> DailyCreatedProperties { get; set; } = new();
+    public List<MonthlyRequisitionTrendDto> MonthlyRequisitions { get; set; } = new();
+    public List<DepartmentActivityDto> DepartmentActivity { get; set; } = new();
+    public List<TopRequestedItemDto> TopRequestedItems { get; set; } = new();
+
+    // Registered Properties Snapshot
+    public List<RegisteredPropertySummaryDto> RegisteredProperties { get; set; } = new();
 
     // Recent Activities
     public List<RecentActivityDto> RecentActivities { get; set; } = new();
@@ -101,4 +108,42 @@ public class QuickActionDto
     public string Route { get; set; } = string.Empty;
     public string Color { get; set; } = string.Empty;
     public string Permission { get; set; } = string.Empty;
+}
+
+public class RegisteredPropertySummaryDto
+{
+    public Guid Id { get; set; }
+    public string TagNumber { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string TypeName { get; set; } = string.Empty;
+    public string CategoryName { get; set; } = string.Empty;
+    public string LocationName { get; set; } = string.Empty;
+    public decimal UnitPrice { get; set; }
+    public int Quantity { get; set; }
+    public decimal TotalValue { get; set; }
+    public DateTime PurchaseDate { get; set; }
+}
+
+public class MonthlyRequisitionTrendDto
+{
+    public string Month { get; set; } = string.Empty;
+    public int Requests { get; set; }
+    public int Approved { get; set; }
+    public int Completed { get; set; }
+}
+
+public class DepartmentActivityDto
+{
+    public string Department { get; set; } = string.Empty;
+    public int Requests { get; set; }
+    public int Pct { get; set; }
+}
+
+public class TopRequestedItemDto
+{
+    public Guid ItemId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    public int Requests { get; set; }
 }

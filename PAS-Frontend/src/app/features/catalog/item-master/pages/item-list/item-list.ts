@@ -2,6 +2,16 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { CommonModule } from '@angular/common';
 import { ItemMasterApi } from '../../services/item-master-api';
 import { ItemMasterListDto } from '../../../../../core/services/item-master.service';
+import { QrCodeService } from '../../../../../core/services/qr-code.service';
+
+export interface GeneratedQrEntry {
+  id: string;
+  sku: string;
+  itemName: string;
+  payload: string;
+  isSystemGenerated: boolean;
+  dataUrl: string;
+}
 
 @Component({
   selector: 'app-item-list',
@@ -13,12 +23,15 @@ import { ItemMasterListDto } from '../../../../../core/services/item-master.serv
 })
 export class ItemList {
   private readonly itemApi = inject(ItemMasterApi);
+  private readonly qrService = inject(QrCodeService);
 
   protected readonly items = this.itemApi.items;
   protected readonly isLoading = this.itemApi.isLoading;
   protected readonly hasItems = computed(() => this.items().length > 0);
   
   protected readonly selectedIds = signal<Set<string>>(new Set());
+  protected readonly qrModalEntries = signal<GeneratedQrEntry[]>([]);
+  protected readonly isGeneratingQr = signal(false);
 
   protected toggleSelection(id: string): void {
     this.selectedIds.update(set => {
@@ -63,7 +76,47 @@ export class ItemList {
   }
 
   protected onGenerateQR(): void {
-    this.itemApi.generateQrCodes(Array.from(this.selectedIds()));
+    const ids = Array.from(this.selectedIds());
+    const selectedItems = this.items().filter(i => ids.includes(String(i.id)));
+    void this.openQrModalForItems(selectedItems);
+  }
+
+  protected onViewItemQr(item: ItemMasterListDto): void {
+    void this.openQrModalForItems([item]);
+  }
+
+  private async openQrModalForItems(targetItems: ItemMasterListDto[]): Promise<void> {
+    if (targetItems.length === 0) return;
+    this.isGeneratingQr.set(true);
+    try {
+      const entries = await Promise.all(
+        targetItems.map(async (item) => {
+          const companyCode = item.qrCode?.trim();
+          const payload = companyCode || `PAS:${item.sku}:${item.id}`;
+          const isSystemGenerated = !companyCode || companyCode.startsWith('PAS:');
+          const dataUrl = await this.qrService.toDataUrl(payload, 200);
+          return {
+            id: String(item.id),
+            sku: item.sku,
+            itemName: item.itemName,
+            payload,
+            isSystemGenerated,
+            dataUrl,
+          };
+        })
+      );
+      this.qrModalEntries.set(entries);
+    } finally {
+      this.isGeneratingQr.set(false);
+    }
+  }
+
+  protected async downloadQrEntry(entry: GeneratedQrEntry): Promise<void> {
+    await this.qrService.download(entry.payload, entry.itemName?.trim() || entry.sku || 'item');
+  }
+
+  protected closeQrModal(): void {
+    this.qrModalEntries.set([]);
   }
 }
 

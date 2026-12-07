@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { ItemMasterApi } from '../../services/item-master-api';
 import { CategoriesService, CategoryDto } from '../../../../../core/services/categories.service';
+import { QrCodeService } from '../../../../../core/services/qr-code.service';
 
 const UNITS_OF_MEASURE = ['PCS', 'Units', 'Box', 'Set', 'Carton', 'Pallet', 'Bag', 'Bundle'];
 
@@ -18,11 +19,19 @@ export class ItemCreate implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly itemApi = inject(ItemMasterApi);
   private readonly categoriesService = inject(CategoriesService);
+  private readonly qrService = inject(QrCodeService);
 
   protected readonly status = signal<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
   protected readonly isSubmitting = signal(false);
   protected readonly categories = signal<CategoryDto[]>([]);
   protected readonly unitsOfMeasure = UNITS_OF_MEASURE;
+
+  /** After successful creation, holds the generated QR data-URL for display */
+  protected readonly qrDataUrl = signal<string | null>(null);
+  /** The raw QR payload (for download label) */
+  protected readonly qrPayload = signal<string | null>(null);
+  /** Name of the last created item (for download filename) */
+  protected readonly lastItemName = signal<string>('');
 
   protected readonly itemForm = this.formBuilder.nonNullable.group({
     sku: ['', [Validators.required, Validators.minLength(3)]],
@@ -35,6 +44,8 @@ export class ItemCreate implements OnInit {
     description: [''],
     requiresInspection: [false],
     isActive: [true, [Validators.required]],
+    /** Optional: paste a company barcode/QR code value here */
+    companyQrCode: [''],
   });
 
   ngOnInit(): void {
@@ -96,13 +107,36 @@ export class ItemCreate implements OnInit {
     }
 
     this.isSubmitting.set(true);
+    this.qrDataUrl.set(null);
     const formValue = this.itemForm.getRawValue();
 
-    this.itemApi.create(formValue).subscribe({
-      next: (res) => {
+    // Build payload: include optional company QR code
+    const payload: Record<string, unknown> = {
+      ...formValue,
+      qrCode: formValue.companyQrCode?.trim() || null,
+    };
+
+    this.itemApi.create(payload).subscribe({
+      next: async (res) => {
         this.isSubmitting.set(false);
         if (res.success) {
           this.status.set({ type: 'success', message: `Item "${formValue.itemName}" created successfully.` });
+          this.lastItemName.set(formValue.itemName);
+
+          // Determine the QR payload: backend auto-generates if no company code was given.
+          // The refreshed item list will have the actual qrCode from the backend,
+          // but we can preview using the company code or build a local preview payload.
+          const companyCode = formValue.companyQrCode?.trim();
+          const previewPayload = companyCode || `PAS:${formValue.sku}`;
+          this.qrPayload.set(previewPayload);
+
+          try {
+            const dataUrl = await this.qrService.toDataUrl(previewPayload);
+            this.qrDataUrl.set(dataUrl);
+          } catch {
+            // QR preview is best-effort
+          }
+
           this.itemForm.reset({
             sku: '',
             itemName: '',
@@ -114,6 +148,7 @@ export class ItemCreate implements OnInit {
             description: '',
             requiresInspection: false,
             isActive: true,
+            companyQrCode: '',
           });
         } else {
           this.status.set({ type: 'error', message: 'Error: ' + (res.message || 'Failed to create item.') });
@@ -124,5 +159,17 @@ export class ItemCreate implements OnInit {
         this.status.set({ type: 'error', message: 'An error occurred during creation. Please try again.' });
       }
     });
+  }
+
+  protected async downloadQr(): Promise<void> {
+    const payload = this.qrPayload();
+    const name = this.lastItemName();
+    if (!payload) return;
+    await this.qrService.download(payload, name?.trim() || 'item');
+  }
+
+  protected dismissQr(): void {
+    this.qrDataUrl.set(null);
+    this.qrPayload.set(null);
   }
 }

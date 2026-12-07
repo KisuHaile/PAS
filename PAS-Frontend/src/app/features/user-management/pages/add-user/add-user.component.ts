@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { UsersService } from '../../../../core/services/users.service';
 import { RolesService } from '../../../../core/services/roles.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../core/utils/phone-number.util';
 
 @Component({
   selector: 'app-add-user',
@@ -15,6 +17,7 @@ import { RolesService } from '../../../../core/services/roles.service';
 export class AddUserComponent implements OnInit {
   private readonly usersService = inject(UsersService);
   private readonly rolesService = inject(RolesService);
+  private readonly signalRService = inject(SignalRService);
   private readonly router = inject(Router);
 
   currentStep = signal(1);
@@ -33,7 +36,7 @@ export class AddUserComponent implements OnInit {
     fullName: '',
     employeeCode: '',
     email: '',
-    phone: '',
+    phone: DEFAULT_COUNTRY_CODE,
     department: '',
     position: '',
     username: '',
@@ -192,7 +195,7 @@ export class AddUserComponent implements OnInit {
       fullName: this.formData.fullName.trim(),
       department: this.formData.department.trim(),
       employeeCode: this.formData.employeeCode.trim() || undefined,
-      phoneNumber: this.formData.phone.trim() || undefined,
+      phoneNumber: normalizePhoneForSubmit(this.formData.phone) || undefined,
       roleName: roleName || undefined,
     };
 
@@ -213,6 +216,7 @@ export class AddUserComponent implements OnInit {
         console.log('============================');
         
         if (response.success) {
+          this.signalRService.notifyLocalChange('User', 'created', String(response.data ?? ''));
           alert('User created successfully!');
           this.router.navigate(['/admin/users']);
         } else {
@@ -285,6 +289,10 @@ export class AddUserComponent implements OnInit {
       password += charset.charAt(Math.floor(Math.random() * charset.length));
     }
     return password;
+  }
+
+  onPhoneBlur(): void {
+    this.formData.phone = ensureCountryCode(this.formData.phone);
   }
 
   saveDraft(): void {

@@ -19,9 +19,11 @@ public class PropertyDto : IMapFrom<Domain.PropertyManagement.Property>
     public DateTime PurchaseDate { get; set; }
     public Guid LocationId { get; set; }
     public string LocationName { get; set; } = string.Empty;
+    public string LocationType { get; set; } = string.Empty;
     public Guid? SafetyBoxId { get; set; }
     public string? SafetyBoxNumber { get; set; }
     public int? ShelfNumber { get; set; }
+    public string? QrCode { get; set; }
 
     public void Mapping(Profile profile)
     {
@@ -29,6 +31,7 @@ public class PropertyDto : IMapFrom<Domain.PropertyManagement.Property>
             .ForMember(d => d.PropertyTypeName, opt => opt.MapFrom(s => s.PropertyType != null ? s.PropertyType.Name : string.Empty))
             .ForMember(d => d.PropertyCategoryName, opt => opt.MapFrom(s => s.PropertyCategory != null ? s.PropertyCategory.Name : string.Empty))
             .ForMember(d => d.LocationName, opt => opt.MapFrom(s => s.Location != null ? s.Location.Name : string.Empty))
+            .ForMember(d => d.LocationType, opt => opt.MapFrom(s => s.Location != null ? s.Location.LocationType : string.Empty))
             .ForMember(d => d.SafetyBoxNumber, opt => opt.MapFrom(s => s.SafetyBox != null ? s.SafetyBox.BoxNumber : null));
     }
 }

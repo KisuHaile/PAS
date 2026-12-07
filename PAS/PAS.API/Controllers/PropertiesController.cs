@@ -1,4 +1,4 @@
-﻿using Application.Features.PropertyManagement.Properties.Commands.CreateProperty;
+using Application.Features.PropertyManagement.Properties.Commands.CreateProperty;
 using Application.Features.PropertyManagement.Properties.Commands.DeleteProperty;
 using Application.Features.PropertyManagement.Properties.Commands.TransferProperty;
 using Application.Features.PropertyManagement.Properties.Commands.UpdateProperty;
@@ -6,6 +6,7 @@ using Application.Features.PropertyManagement.Properties.Dtos;
 using Application.Features.PropertyManagement.Properties.Queries.GetProperties;
 using Application.Features.PropertyManagement.Properties.Queries.GetPropertiesByLocation;
 using Application.Features.PropertyManagement.Properties.Queries.GetPropertyById;
+using Application.Features.PropertyManagement.Properties.Queries.GetPropertyByQrCode;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PAS.API.Models.Responses;
@@ -87,6 +88,19 @@ public class PropertiesController : BaseApiController
     {
         var query = new GetPropertyByIdQuery(id);
         var result = await Mediator.Send(query);
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Lookup property by scanned QR code, barcode, tag number, or serial number
+    /// </summary>
+    [HttpGet("by-qr")]
+    [SwaggerOperation(Summary = "Lookup property by QR code, barcode, tag number, or serial number")]
+    [ProducesResponseType(typeof(ApiResponse<PropertyDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<PropertyDto>>> GetPropertyByQr([FromQuery] string code)
+    {
+        var result = await Mediator.Send(new GetPropertyByQrCodeQuery(code));
         return HandleResult(result);
     }
 

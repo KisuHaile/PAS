@@ -100,15 +100,6 @@ export class WarehousesService {
   }): Observable<ApiResponse<WarehouseDto[]>> {
     return this.apiService.get<unknown>('Warehouses', params).pipe(
       map((raw) => normalizePasListResponse<WarehouseDto>(raw)),
-      catchError(() => {
-        console.warn('Warehouses API unavailable, using mock data');
-        return of({
-          success: true,
-          message: 'Mock data (API unavailable)',
-          data: this.createMockWarehouses(),
-          statusCode: 200,
-        } as ApiResponse<WarehouseDto[]>);
-      }),
     );
   }
 

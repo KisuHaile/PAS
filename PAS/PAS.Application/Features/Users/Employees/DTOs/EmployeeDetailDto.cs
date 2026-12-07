@@ -30,7 +30,10 @@ namespace Application.Features.Users.Employees.Dtos
         public bool IsActive { get; set; }
         public bool HasUserAccount { get; set; }
         public string Email { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
         public string Position { get; set; } = string.Empty;
+        public DateTime? HireDate { get; set; }
+        public DateTime CreatedAt { get; set; }
     }
 
     public class UserAccountSummaryDto

@@ -21,6 +21,15 @@
         <p><strong>UoM:</strong> {{ detail()?.unitOfMeasure }}</p>
         <p><strong>Stock:</strong> {{ detail()?.stockQuantity }}</p>
         <p><strong>Status:</strong> {{ detail()?.isActive ? 'Active' : 'Inactive' }}</p>
+        <p><strong>QR Code Value:</strong> <code>{{ qrPayload() }}</code></p>
+        @if (qrDataUrl()) {
+          <div style="margin-top: 1rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+            <img [src]="qrDataUrl()!" [alt]="'QR Code for ' + detail()?.itemName" style="width: 150px; height: 150px; background: #fff; padding: 0.4rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;" />
+            <button type="button" class="btn btn-primary" (click)="downloadQr()">
+              <i class="bi bi-download"></i> Download QR PNG
+            </button>
+          </div>
+        }
       </article>
     }
   }

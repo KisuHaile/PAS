@@ -293,6 +293,7 @@
               </td>
               <td>
                 <div class="actions-cell">
+                  <button type="button" class="action-btn action-view" (click)="openAddItemModal(shelf)" title="Add Item"><i class="bi bi-box-arrow-in-down"></i></button>
                   <button type="button" class="action-btn action-view" (click)="viewShelf(shelf)" title="View"><i class="bi bi-eye"></i></button>
                   <button type="button" class="action-btn action-edit" (click)="editShelf(shelf)" title="Details"><i class="bi bi-pencil"></i></button>
                   <button type="button" class="action-btn action-print" (click)="printShelf(shelf)" title="Print"><i class="bi bi-printer"></i></button>
@@ -604,6 +605,55 @@
       <div class="modal-footer">
         <button class="btn btn-secondary" (click)="closeMoveItemsModal()">Cancel</button>
         <button class="btn btn-primary" (click)="moveItems()"><i class="bi bi-check-lg"></i> Move Items</button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (showAddItemModal() && selectedShelf()) {
+  <div class="modal-overlay" (click)="closeAddItemModal()">
+    <div class="modal-content glass-modal" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <div class="modal-icon"><i class="bi bi-box-arrow-in-down"></i></div>
+          <h3>Add Item to {{ selectedShelf()!.code }}</h3>
+        </div>
+        <button type="button" class="modal-close" (click)="closeAddItemModal()">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-section">
+          <div class="form-grid">
+            <div class="form-field form-field-full">
+              <label>Item <span class="required">*</span></label>
+              <select [(ngModel)]="addItemForm.itemId">
+                <option value="">Select item</option>
+                @for (it of catalogItems(); track it.id) {
+                  <option [value]="it.id">{{ it.itemName }} ({{ it.sku }})</option>
+                }
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Quantity <span class="required">*</span></label>
+              <input type="number" [(ngModel)]="addItemForm.quantity" min="1" />
+            </div>
+            <div class="form-field">
+              <label>Batch Number</label>
+              <input type="text" [(ngModel)]="addItemForm.batchNumber" placeholder="Optional" />
+            </div>
+          </div>
+          <div class="form-field form-field-full">
+            <label>Notes</label>
+            <input type="text" [(ngModel)]="addItemForm.remarks" placeholder="Optional placement note" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="closeAddItemModal()" [disabled]="saving()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="assignItemToShelf()" [disabled]="saving()">
+          <i class="bi bi-check-lg"></i> {{ saving() ? 'Adding...' : 'Add Item' }}
+        </button>
       </div>
     </div>
   </div>

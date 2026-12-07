@@ -1,7 +1,11 @@
-import { Component, OnInit, signal, computed, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { catchError, of } from 'rxjs';
 import { StockTransferService, TransferItem, TransferHistory } from '../services/stock-transfer.service';
+import { ItemMaster, ItemMasterService } from '../../../../core/services/item-master.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -26,7 +30,22 @@ interface WarehouseOption {
 })
 export class StockTransferComponent implements OnInit {
   private readonly transferService = inject(StockTransferService);
+  private readonly itemMasterService = inject(ItemMasterService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly Math = Math;
+
+  private readonly syncEntities = new Set([
+    'TransferRecord',
+    'InventoryStock',
+    'ItemMaster',
+    'Warehouse',
+    'ShelfLocation',
+    'Location',
+    'ReceivingNote',
+    'Inspection',
+  ]);
+  private readonly itemPriceByName = signal<Map<string, number>>(new Map());
 
   todayDate = new Date().toLocaleDateString();
   activeTab = signal<'create' | 'history'>('create');
@@ -76,17 +95,33 @@ export class StockTransferComponent implements OnInit {
   pendingTransfers = computed(() => this.transferHistory().filter(h => h.status === 'pending').length);
   inProgressTransfers = computed(() => this.transferHistory().filter(h => h.status === 'in-progress').length);
   totalItemsTransferred = computed(() => this.transferHistory().reduce((s, h) => s + h.qty, 0));
-  totalTransferValue = signal(128500);
+  totalTransferValue = computed(() => {
+    const prices = this.itemPriceByName();
+    return this.transferHistory().reduce((sum, h) => {
+      const unitPrice = prices.get((h.itemName || '').toLowerCase()) || 0;
+      return sum + (Number(h.qty) || 0) * unitPrice;
+    }, 0);
+  });
 
   // Charts
-  transferTrend = signal([
-    { month: 'Jul', transfers: 4 },
-    { month: 'Aug', transfers: 7 },
-    { month: 'Sep', transfers: 5 },
-    { month: 'Oct', transfers: 9 },
-    { month: 'Nov', transfers: 6 },
-    { month: 'Dec', transfers: 8 },
-  ]);
+  transferTrend = computed<Array<{ month: string; transfers: number }>>(() => {
+    const history = this.transferHistory();
+    if (history.length === 0) return [];
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const mapByMonth = new Map<string, number>();
+    for (const h of history) {
+      const d = h.rawDate ? new Date(h.rawDate) : new Date(h.date);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      mapByMonth.set(key, (mapByMonth.get(key) || 0) + 1);
+    }
+    return [...mapByMonth.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, transfers]) => {
+        const idx = parseInt(key.slice(5, 7), 10) - 1;
+        return { month: monthNames[idx] || key, transfers };
+      });
+  });
 
   get trendChartOpts(): Record<string, unknown> {
     return {
@@ -140,8 +175,41 @@ export class StockTransferComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.loadCatalogPrices();
     this.loadWarehouses();
     this.loadTransferHistory();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt && this.syncEntities.has(evt.entityType)) {
+          this.loadCatalogPrices();
+          this.loadTransferHistory();
+          if (this.fromWarehouse()) {
+            this.loadItemsForWarehouse();
+          }
+        }
+      });
+  }
+
+  private loadCatalogPrices(): void {
+    this.itemMasterService
+      .getItemMasters(1, 500)
+      .pipe(catchError(() => of(null)))
+      .subscribe((catalog) => {
+        const rawData = catalog?.data as { items?: ItemMaster[] } | ItemMaster[] | null | undefined;
+        const items: ItemMaster[] = Array.isArray((rawData as { items?: ItemMaster[] })?.items)
+          ? (rawData as { items: ItemMaster[] }).items
+          : Array.isArray(rawData)
+            ? rawData
+            : [];
+        const priceMap = new Map<string, number>();
+        for (const item of items) {
+          if (item.itemName) {
+            priceMap.set(item.itemName.toLowerCase(), Number(item['unitPrice']) || 0);
+          }
+        }
+        this.itemPriceByName.set(priceMap);
+      });
   }
 
   loadWarehouses(): void {
@@ -152,9 +220,11 @@ export class StockTransferComponent implements OnInit {
         if (res.success !== false && Array.isArray(res.data)) {
           const warehouseList = (res.data as any[]).map(wh => ({ id: wh.id, name: wh.warehouseName }));
           this.warehouses.set(warehouseList);
-          if (warehouseList.length >= 2) {
+          if (warehouseList.length >= 1) {
             this.fromWarehouse.set(warehouseList[0].id);
-            this.toWarehouse.set(warehouseList[1].id);
+            if (warehouseList.length >= 2) {
+              this.toWarehouse.set(warehouseList[1].id);
+            }
             this.loadItemsForWarehouse();
           }
         } else {
@@ -230,6 +300,7 @@ export class StockTransferComponent implements OnInit {
     const request = {
       fromWarehouseId: this.fromWarehouse(),
       toWarehouseId: this.toWarehouse(),
+      toWarehouseName: this.getWarehouseName(this.toWarehouse()),
       items: this.selectedItems().map(item => ({ itemId: item.itemId, quantity: item.toTransfer })),
       reason: this.transferReason(),
       requiredByDate: this.requiredByDate(),
@@ -241,10 +312,11 @@ export class StockTransferComponent implements OnInit {
         this.submitting.set(false);
         if (res.success) {
           this.showToast('Transfer order created successfully');
-          setTimeout(() => {
-            this.resetForm();
-            this.loadTransferHistory();
-          }, 2000);
+          this.signalRService.notifyLocalChange('TransferRecord', 'created', res.data?.id);
+          this.signalRService.notifyLocalChange('InventoryStock', 'updated');
+          this.resetForm();
+          this.loadTransferHistory();
+          this.loadItemsForWarehouse();
         } else {
           this.error.set(res.message || 'Failed to create transfer order');
         }

@@ -55,6 +55,9 @@ public class GetEmployeesQueryHandler : IRequestHandler<GetEmployeesQuery, Resul
             Department = e.Department,
             Position = e.Position ?? string.Empty,
             Email = e.Email ?? string.Empty,
+            Phone = e.Phone ?? string.Empty,
+            HireDate = e.HireDate,
+            CreatedAt = e.CreatedAt,
             IsActive = e.IsActive,
             HasUserAccount = false
         });

@@ -58,17 +58,15 @@ public class UpdateEmployeeCommandHandler : IRequestHandler<UpdateEmployeeComman
             employee.FullName,
             employee.Department);
 
-        // Update properties
-        typeof(Domain.Users.Employee).GetProperty(nameof(Domain.Users.Employee.EmployeeCode))?.SetValue(employee, request.EmployeeCode);
-        typeof(Domain.Users.Employee).GetProperty(nameof(Domain.Users.Employee.FullName))?.SetValue(employee, request.FullName);
-        typeof(Domain.Users.Employee).GetProperty(nameof(Domain.Users.Employee.Department))?.SetValue(employee, request.Department);
-        typeof(Domain.Users.Employee).GetProperty("Position")?.SetValue(employee, request.Position);
-        typeof(Domain.Users.Employee).GetProperty("Email")?.SetValue(employee, request.Email);
-        typeof(Domain.Users.Employee).GetProperty("Phone")?.SetValue(employee, request.Phone);
-        typeof(Domain.Users.Employee).GetProperty("HireDate")?.SetValue(employee, request.HireDate);
-        typeof(Domain.Users.Employee).GetProperty("IsActive")?.SetValue(employee, request.IsActive);
-
-        employee.MarkUpdated();
+        employee.Update(
+            request.EmployeeCode,
+            request.FullName,
+            request.Department,
+            request.Position,
+            request.Email,
+            request.Phone,
+            request.HireDate,
+            request.IsActive);
 
         // Create audit trail
         var auditTrail = new AuditTrail(

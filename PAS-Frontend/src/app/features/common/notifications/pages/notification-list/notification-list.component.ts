@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   inject,
   signal,
@@ -9,13 +10,15 @@ import { Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { finalize, skip } from 'rxjs';
 
 import {
   NotificationFeatureService,
   Notification,
 } from '../../services/notification-feature.service';
 import { NotificationService as ToastService } from '../../../../../core/services/notification.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 import { pasApiUrlHint } from '../../../../../core/config/api-base';
 
 @Component({
@@ -30,6 +33,8 @@ export class NotificationListComponent {
   private readonly router = inject(Router);
   private readonly notificationsApi = inject(NotificationFeatureService);
   private readonly toast = inject(ToastService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly notifications = signal<Notification[]>([]);
   readonly loading = signal(false);
@@ -101,7 +106,18 @@ export class NotificationListComponent {
   });
 
   constructor() {
+    this.signalRService.startConnection();
     this.loadNotifications();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.loadNotifications();
+      });
+    this.signalRService.notifications$
+      .pipe(skip(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.loadNotifications();
+      });
   }
 
   apiConnectionHint(): string {
@@ -157,6 +173,8 @@ export class NotificationListComponent {
           this.notifications.update((list) =>
             list.map((item) => (item.id === id ? { ...item, isRead: true } : item)),
           );
+          this.signalRService.markNotificationAsRead(id);
+          this.signalRService.notifyLocalChange('Notification', 'updated', id);
         } else {
           this.toast.error(res.message || 'Could not mark as read');
         }
@@ -178,6 +196,8 @@ export class NotificationListComponent {
         next: (res) => {
           if (res.success !== false) {
             this.notifications.update((list) => list.map((n) => ({ ...n, isRead: true })));
+            this.signalRService.markAllNotificationsAsRead();
+            this.signalRService.notifyLocalChange('Notification', 'updated');
             this.toast.success('All notifications marked as read');
           } else {
             this.toast.error(res.message || 'Could not mark all as read');
@@ -193,6 +213,8 @@ export class NotificationListComponent {
       next: (res) => {
         if (res.success !== false) {
           this.notifications.update((list) => list.filter((n) => n.id !== id));
+          this.signalRService.dismissNotification(id);
+          this.signalRService.notifyLocalChange('Notification', 'deleted', id);
           this.toast.success('Notification dismissed');
         } else {
           this.toast.error(res.message || 'Could not dismiss');

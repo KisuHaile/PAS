@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   OnInit,
   computed,
   inject,
@@ -9,9 +10,13 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { InventoryService, InventoryStockDto } from '../../../../core/services/inventory.service';
 import { WarehousesService } from '../../../../core/services/warehouses.service';
+import { ItemMasterService, ItemMaster } from '../../../../core/services/item-master.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -23,6 +28,7 @@ echarts.use([BarChart, PieChart, TooltipComponent, GridComponent, LegendComponen
 
 interface StockItem {
   id: string;
+  itemId: string;
   sku: string;
   name: string;
   category: string;
@@ -31,6 +37,7 @@ interface StockItem {
   quantity: number;
   reserved: number;
   available: number;
+  unitPrice: number;
   status: 'good' | 'low' | 'critical';
 }
 
@@ -62,6 +69,9 @@ interface StockMovement {
 export class CurrentStockComponent implements OnInit {
   private readonly inventory = inject(InventoryService);
   private readonly warehousesService = inject(WarehousesService);
+  private readonly itemMasterService = inject(ItemMasterService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly warehouseNameToId = new Map<string, string>();
 
@@ -92,7 +102,7 @@ export class CurrentStockComponent implements OnInit {
   stockMovements = signal<StockMovement[]>([]);
 
   warehouses = signal<string[]>(['All Warehouses']);
-  categories = ['All Categories', 'General'];
+  categories: string[] = ['All Categories'];
   statuses = ['All Status', 'Good', 'Low', 'Critical'];
 
   filteredStock = computed(() => {
@@ -175,6 +185,17 @@ export class CurrentStockComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.loadWarehousesAndStock();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['InventoryStock', 'ItemMaster', 'Warehouse', 'ShelfLocation', 'ReceivingNote', 'Inspection', 'StoreIssueVoucher', 'TransferRecord'].includes(evt.entityType)) {
+          this.loadWarehousesAndStock();
+        }
+      });
+  }
+
+  private loadWarehousesAndStock(): void {
     this.warehousesService.getAll({ isActive: true }).subscribe({
       next: (res) => {
         this.warehouseNameToId.clear();
@@ -257,19 +278,26 @@ export class CurrentStockComponent implements OnInit {
     this.showBulkAdjustModal.set(false);
   }
 
+  private computeNewQty(current: number, qty: number, type: 'increase' | 'decrease' | 'set'): number {
+    if (type === 'increase') return current + Math.abs(qty);
+    if (type === 'decrease') return Math.max(0, current - Math.abs(qty));
+    return Math.max(0, qty);
+  }
+
   async performBulkAdjust(): Promise<void> {
     const ids = Array.from(this.selected());
     if (!ids.length) return;
     const qty = Number(this.bulkAdjustQty());
     if (Number.isNaN(qty)) return;
+    const itemsMap = new Map(this.stockItems().map((x) => [x.id, x]));
     for (const id of ids) {
+      const item = itemsMap.get(id);
+      if (!item || item.id === item.itemId && item.warehouse === 'Unassigned') continue;
       try {
         await firstValueFrom(
           this.inventory.adjustStock({
-            itemId: id,
-            shelfId: '',
-            adjustmentType: this.bulkAdjustType(),
-            quantity: qty,
+            inventoryId: item.id,
+            newQuantity: this.computeNewQty(item.quantity, qty, this.bulkAdjustType()),
             reason: this.bulkAdjustReason() || 'Bulk adjustment',
           }),
         );
@@ -277,6 +305,7 @@ export class CurrentStockComponent implements OnInit {
         console.error('Bulk adjust error', error);
       }
     }
+    this.signalRService.notifyLocalChange('InventoryStock', 'updated');
     this.showBulkAdjustModal.set(false);
     this.clearSelection();
     this.loadStock();
@@ -300,16 +329,20 @@ export class CurrentStockComponent implements OnInit {
     if (!item) return;
     const qty = Number(this.bulkAdjustQty());
     if (Number.isNaN(qty)) return;
+    if (item.warehouse === 'Unassigned') {
+      this.loadError.set('Assign this catalog item to a shelf first before adjusting stock.');
+      this.showItemAdjustModal.set(false);
+      return;
+    }
     try {
       await firstValueFrom(
         this.inventory.adjustStock({
-          itemId: item.id,
-          shelfId: '',
-          adjustmentType: this.bulkAdjustType(),
-          quantity: qty,
+          inventoryId: item.id,
+          newQuantity: this.computeNewQty(item.quantity, qty, this.bulkAdjustType()),
           reason: this.bulkAdjustReason() || 'Item adjustment',
         }),
       );
+      this.signalRService.notifyLocalChange('InventoryStock', 'updated', item.id);
     } catch (error) {
       console.error('Item adjust error', error);
     }
@@ -318,17 +351,22 @@ export class CurrentStockComponent implements OnInit {
   }
 
   issueItem(item: StockItem): void {
-    this.inventory.adjustStock({ itemId: item.id, shelfId: '', adjustmentType: 'decrease', quantity: 1, reason: 'Issue' }).subscribe({
-      next: () => this.loadStock(),
+    if (item.warehouse === 'Unassigned') return;
+    this.inventory.adjustStock({
+      inventoryId: item.id,
+      newQuantity: Math.max(0, item.quantity - 1),
+      reason: 'Issue',
+    }).subscribe({
+      next: () => {
+        this.signalRService.notifyLocalChange('InventoryStock', 'updated', item.id);
+        this.loadStock();
+      },
       error: (error: unknown) => console.error(error),
     });
   }
 
   transferStock(item: StockItem): void {
-    this.inventory.adjustStock({ itemId: item.id, shelfId: '', adjustmentType: 'decrease', quantity: 1, reason: 'Transfer out' }).subscribe({
-      next: () => this.loadStock(),
-      error: (error: unknown) => console.error(error),
-    });
+    void this.router.navigate(['/admin/inventory/transfer']);
   }
 
   printLabel(item: StockItem): void {
@@ -340,33 +378,66 @@ export class CurrentStockComponent implements OnInit {
   }
 
   viewQR(item: StockItem): void {
-    const payload = [{ id: item.id, itemId: item.id, itemName: item.name, sku: item.sku, warehouseId: item.warehouse, shelfId: item.shelf }];
+    const payload = [{ id: item.id, itemId: item.itemId, itemName: item.name, sku: item.sku, warehouseId: item.warehouse, shelfId: item.shelf }];
     this.router.navigate(['/admin/inventory/qr-codes'], { state: { items: payload } });
   }
 
   loadStock(): void {
     this.loading.set(true);
     this.loadError.set(null);
-    const params: { warehouseId?: string } = {};
+    const params: { warehouseId?: string; pageSize: number } = { pageSize: 1000 };
     const wname = this.warehouseFilter();
     if (wname !== 'All Warehouses') {
       const id = this.warehouseNameToId.get(wname);
       if (id) params.warehouseId = id;
     }
 
-    this.inventory.getStockOverview(params).subscribe({
-      next: (res) => {
+    forkJoin({
+      stock: this.inventory.getStockOverview(params),
+      catalog: this.itemMasterService.getItemMasters(1, 500).pipe(catchError(() => of(null))),
+    }).subscribe({
+      next: ({ stock, catalog }) => {
         this.loading.set(false);
-        if (res.success === false || !Array.isArray(res.data)) {
-          this.loadError.set(res.message || 'No stock data returned.');
+        if (stock.success === false) {
+          this.loadError.set(stock.message || 'No stock data returned.');
           return;
         }
 
-        const rows = res.data.map((row) => this.mapRow(row));
+        const catRaw = catalog?.data as any;
+        const catalogList: ItemMaster[] = Array.isArray(catRaw) ? catRaw : (catRaw?.items ?? []);
+        const catMap = new Map<string, ItemMaster>(catalogList.map((c) => [String(c.id), c]));
+
+        const stockRows = Array.isArray(stock.data) ? stock.data : [];
+        const rows = stockRows.map((row) => this.mapRow(row, catMap.get(String(row.itemId))));
+
+        if (wname === 'All Warehouses') {
+          const stockedItemIds = new Set(stockRows.map((r) => String(r.itemId)));
+          for (const cat of catalogList) {
+            if (!stockedItemIds.has(String(cat.id))) {
+              rows.push({
+                id: String(cat.id),
+                itemId: String(cat.id),
+                sku: cat.sku || '—',
+                name: cat.itemName || '—',
+                category: cat.categoryName || 'General',
+                warehouse: 'Unassigned',
+                shelf: 'Not shelved',
+                quantity: Number(cat.currentStock || 0),
+                reserved: Number(cat.reservedStock || 0),
+                available: Number(cat.availableStock || 0),
+                unitPrice: Number(cat['unitPrice'] || 0),
+                status: Number(cat.currentStock || 0) <= 0 ? 'critical' : 'good',
+              });
+            }
+          }
+        }
+
+        this.categories = ['All Categories', ...Array.from(new Set(rows.map((r) => r.category).filter(Boolean)))];
         this.stockItems.set(rows);
         const low = rows.filter((item) => item.status !== 'good').length;
         const units = rows.reduce((sum, item) => sum + item.quantity, 0);
-        this.summary.set({ totalItems: rows.length, totalValue: 0, totalUnits: units, lowStock: low, inStock: rows.length - low });
+        const totalValue = rows.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+        this.summary.set({ totalItems: rows.length, totalValue, totalUnits: units, lowStock: low, inStock: rows.length - low });
       },
       error: (error: unknown) => {
         this.loading.set(false);
@@ -376,25 +447,25 @@ export class CurrentStockComponent implements OnInit {
     });
   }
 
-  private mapRow(row: InventoryStockDto): StockItem {
-    const min = Number(row.minimumThreshold) || 0;
-    const qty = Number(row.currentStock) || 0;
+  private mapRow(row: InventoryStockDto, cat?: ItemMaster): StockItem {
+    const min = Number(row.minimumThreshold ?? cat?.minStockLevel ?? 0) || 0;
+    const qty = Number(row.currentStock ?? row.currentQuantity ?? 0) || 0;
     let status: 'good' | 'low' | 'critical' = 'good';
-    if (min > 0) {
-      if (qty <= min * 0.25) status = 'critical';
-      else if (qty <= min) status = 'low';
-    }
+    if (qty === 0 || (min > 0 && qty <= min * 0.25)) status = 'critical';
+    else if (min > 0 && qty <= min) status = 'low';
 
     return {
       id: row.id,
-      sku: row.sku || '\u2014',
-      name: row.itemName || '\u2014',
-      category: 'General',
+      itemId: row.itemId,
+      sku: row.sku || cat?.sku || '\u2014',
+      name: row.itemName || cat?.itemName || '\u2014',
+      category: row.categoryName || cat?.categoryName || 'General',
       warehouse: row.warehouseName || '\u2014',
       shelf: row.shelfLocation || '\u2014',
       quantity: qty,
-      reserved: Number(row.reservedStock) || 0,
-      available: row.availableStock != null ? Number(row.availableStock) : qty,
+      reserved: Number(row.reservedStock ?? row.reservedQuantity ?? 0) || 0,
+      available: Number(row.availableStock ?? row.availableQuantity ?? qty) || 0,
+      unitPrice: Number(row.unitPrice ?? cat?.['unitPrice'] ?? 0),
       status,
     };
   }

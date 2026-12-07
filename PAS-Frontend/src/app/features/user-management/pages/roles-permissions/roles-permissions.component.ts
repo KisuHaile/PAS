@@ -1,7 +1,9 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RolesService } from '../../../../core/services/roles.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface RoleRow {
   id: string;
@@ -20,6 +22,8 @@ interface RoleRow {
 })
 export class RolesPermissionsComponent implements OnInit {
   private readonly rolesService = inject(RolesService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   selectedRole = signal<string | null>(null);
   showCreateModal = signal(false);
@@ -139,25 +143,38 @@ export class RolesPermissionsComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    this.loadRoles();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['Role', 'User'].includes(evt.entityType)) {
+          this.loadRoles();
+        }
+      });
+  }
+
+  private loadRoles(): void {
     this.rolesService.getRoles().subscribe({
       next: (res: any) => {
-        if (res.success && res.data?.length) {
-          const palette = ['red', 'blue', 'green', 'gray', 'purple', 'orange'];
-          this.roles.set(
-            (res.data as any[]).map((r: any, i: number) => ({
-              id: r.id,
-              name: r.roleName,
-              userCount: r.userCount ?? 0,
-              color: palette[i % palette.length],
-              description: r.description || '',
-            })),
-          );
-          if (!this.selectedRole() && res.data[0]) {
-            this.selectedRole.set(res.data[0].id);
-          }
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const palette = ['red', 'blue', 'green', 'gray', 'purple', 'orange'];
+        this.roles.set(
+          list.map((r: any, i: number) => ({
+            id: r.id,
+            name: r.roleName,
+            userCount: r.userCount ?? 0,
+            color: palette[i % palette.length],
+            description: r.description || '',
+          })),
+        );
+        if (!this.selectedRole() && list[0]) {
+          this.selectedRole.set(list[0].id);
         }
       },
-      error: (err: any) => console.error('Failed to load roles', err),
+      error: (err: any) => {
+        console.error('Failed to load roles', err);
+        this.roles.set([]);
+      },
     });
   }
 

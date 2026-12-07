@@ -1,16 +1,20 @@
-﻿import { Component, signal, computed, inject, effect } from '@angular/core';
+﻿import { Component, DestroyRef, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { SafetyBoxService, SafetyBoxDto } from '../../services/safety-box.service';
-import { LocationService } from '../../../locations/services/location.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { SafetyBoxesService, SafetyBoxDto } from '../../../../../core/services/safety-boxes.service';
+import { LocationsService } from '../../../../../core/services/locations.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 
 interface SafetyBox {
   id: string;
   boxNumber: string;
+  locationId: string;
   location: string;
   totalShelves: number;
   occupiedShelves: number;
+  propertiesCount: number;
   status: 'Empty' | 'Low' | 'Moderate' | 'High' | 'Full';
   description: string;
   keyCardRequired: boolean;
@@ -19,6 +23,11 @@ interface SafetyBox {
   access247: boolean;
   accessCode: string;
   createdAt: string;
+}
+
+interface LocationOption {
+  id: string;
+  name: string;
 }
 
 type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
@@ -31,8 +40,10 @@ type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
   styleUrls: ['./safety-box-list.component.scss']
 })
 export class SafetyBoxListComponent {
-  private readonly safetyBoxService = inject(SafetyBoxService);
-  private readonly locationService = inject(LocationService);
+  private readonly safetyBoxesApi = inject(SafetyBoxesService);
+  private readonly locationsApi = inject(LocationsService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   searchTerm = signal('');
   locationFilter = signal('All');
@@ -48,6 +59,7 @@ export class SafetyBoxListComponent {
   boxToDelete = signal<SafetyBox | null>(null);
 
   locationOptions = signal<string[]>(['All']);
+  availableLocations = signal<LocationOption[]>([]);
   mockUsed = false;
 
   modalForm = {
@@ -86,7 +98,9 @@ export class SafetyBoxListComponent {
     const pcts = boxes.map(b => b.totalShelves > 0 ? (b.occupiedShelves / b.totalShelves) * 100 : 0);
     return Math.round(pcts.reduce((s, p) => s + p, 0) / boxes.length);
   });
-  secureBoxes = computed(() => this.safetyBoxes().filter(b => b.keyCardRequired && b.cctvMonitored).length);
+  secureBoxes = computed(() =>
+    this.safetyBoxes().filter(b => b.keyCardRequired || b.biometricAccess || b.cctvMonitored || b.access247).length
+  );
 
   filteredBoxes = computed(() => {
     const search = this.searchTerm().toLowerCase();
@@ -116,68 +130,63 @@ export class SafetyBoxListComponent {
       }
     });
     this.loadData();
-  }
-
-  private createMockBoxes(): SafetyBox[] {
-    const locs = ['HQ Bole', 'Adama Office', 'Bahir Dar Campus', 'Central Warehouse', 'Finance Dept', 'HR Dept', 'IT Dept', 'Dire Dawa Branch', 'Executive Suite'];
-    const statuses: ('Empty' | 'Low' | 'Moderate' | 'High' | 'Full')[] = ['Empty', 'Low', 'Moderate', 'High', 'Full'];
-    const ts = '2025-05-15T10:00:00.000Z';
-
-    return [
-      { id: 'sb-001', boxNumber: 'SB-001', location: 'HQ Bole', totalShelves: 12, occupiedShelves: 8, status: 'Moderate', description: 'Main server room safety box', keyCardRequired: true, biometricAccess: true, cctvMonitored: true, access247: true, accessCode: 'EMP-001', createdAt: ts },
-      { id: 'sb-002', boxNumber: 'SB-002', location: 'HQ Bole', totalShelves: 8, occupiedShelves: 3, status: 'Low', description: 'Network equipment storage', keyCardRequired: true, biometricAccess: false, cctvMonitored: true, access247: true, accessCode: 'EMP-002', createdAt: ts },
-      { id: 'sb-003', boxNumber: 'SB-003', location: 'Finance Dept', totalShelves: 10, occupiedShelves: 10, status: 'Full', description: 'Financial records and cash', keyCardRequired: true, biometricAccess: true, cctvMonitored: true, access247: false, accessCode: 'EMP-003', createdAt: ts },
-      { id: 'sb-004', boxNumber: 'SB-004', location: 'Central Warehouse', totalShelves: 6, occupiedShelves: 0, status: 'Empty', description: 'New unused safety box', keyCardRequired: true, biometricAccess: false, cctvMonitored: true, access247: true, accessCode: '', createdAt: ts },
-      { id: 'sb-005', boxNumber: 'SB-005', location: 'HR Dept', totalShelves: 8, occupiedShelves: 5, status: 'Moderate', description: 'Personnel files storage', keyCardRequired: true, biometricAccess: false, cctvMonitored: false, access247: false, accessCode: 'EMP-005', createdAt: ts },
-      { id: 'sb-006', boxNumber: 'SB-006', location: 'IT Dept', totalShelves: 6, occupiedShelves: 4, status: 'Moderate', description: 'IT equipment spares', keyCardRequired: true, biometricAccess: true, cctvMonitored: true, access247: true, accessCode: 'EMP-006', createdAt: ts },
-      { id: 'sb-007', boxNumber: 'SB-007', location: 'Executive Suite', totalShelves: 10, occupiedShelves: 7, status: 'Moderate', description: 'Executive documents and assets', keyCardRequired: true, biometricAccess: true, cctvMonitored: true, access247: true, accessCode: 'EMP-007', createdAt: ts },
-      { id: 'sb-008', boxNumber: 'SB-008', location: 'Adama Office', totalShelves: 8, occupiedShelves: 2, status: 'Low', description: 'Regional office storage', keyCardRequired: false, biometricAccess: false, cctvMonitored: true, access247: false, accessCode: '', createdAt: ts },
-      { id: 'sb-009', boxNumber: 'SB-009', location: 'Bahir Dar Campus', totalShelves: 12, occupiedShelves: 9, status: 'High', description: 'Campus equipment storage', keyCardRequired: true, biometricAccess: false, cctvMonitored: true, access247: true, accessCode: 'EMP-009', createdAt: ts },
-      { id: 'sb-010', boxNumber: 'SB-010', location: 'Central Warehouse', totalShelves: 10, occupiedShelves: 6, status: 'Moderate', description: 'Warehouse inventory storage', keyCardRequired: true, biometricAccess: false, cctvMonitored: true, access247: true, accessCode: 'EMP-010', createdAt: ts },
-      { id: 'sb-011', boxNumber: 'SB-011', location: 'HQ Bole', totalShelves: 4, occupiedShelves: 4, status: 'Full', description: 'Critical spare keys cabinet', keyCardRequired: true, biometricAccess: true, cctvMonitored: true, access247: true, accessCode: 'EMP-011', createdAt: ts },
-      { id: 'sb-012', boxNumber: 'SB-012', location: 'Finance Dept', totalShelves: 6, occupiedShelves: 1, status: 'Low', description: 'Petty cash box', keyCardRequired: true, biometricAccess: false, cctvMonitored: true, access247: false, accessCode: 'EMP-012', createdAt: ts },
-      { id: 'sb-013', boxNumber: 'SB-013', location: 'Dire Dawa Branch', totalShelves: 8, occupiedShelves: 3, status: 'Low', description: 'Branch office secure storage', keyCardRequired: false, biometricAccess: false, cctvMonitored: false, access247: false, accessCode: '', createdAt: ts },
-      { id: 'sb-014', boxNumber: 'SB-014', location: 'IT Dept', totalShelves: 6, occupiedShelves: 6, status: 'Full', description: 'Server spare parts', keyCardRequired: true, biometricAccess: true, cctvMonitored: true, access247: true, accessCode: 'EMP-014', createdAt: ts },
-      { id: 'sb-015', boxNumber: 'SB-015', location: 'Central Warehouse', totalShelves: 12, occupiedShelves: 5, status: 'Moderate', description: 'General storage expansion', keyCardRequired: true, biometricAccess: false, cctvMonitored: true, access247: true, accessCode: 'EMP-015', createdAt: ts },
-    ];
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt.entityType === 'SafetyBox' || evt.entityType === 'Property' || evt.entityType === 'Location') {
+          this.loadData();
+        }
+      });
   }
 
   loadData(): void {
     this.isLoading.set(true);
     this.loadError.set(null);
 
-    this.locationService.getAll().subscribe({
-      next: (response) => {
-        if (response.success && response.data) {
-          const names = response.data.map(l => l.name);
-          this.locationOptions.set(['All', ...names]);
-        }
+    this.locationsApi.getAll().subscribe({
+      next: (response: any) => {
+        const list = Array.isArray(response?.data) ? response.data : (response?.data?.items || []);
+        const activeLocs: LocationOption[] = list
+          .filter((l: any) => l?.id && l?.name && l?.isActive !== false)
+          .map((l: any) => ({ id: String(l.id), name: String(l.name) }));
+        this.availableLocations.set(activeLocs);
+        const names: string[] = Array.from(new Set(list.map((l: any) => l.name).filter(Boolean)));
+        this.locationOptions.set(['All', ...names]);
       },
       error: () => {}
     });
 
-    this.safetyBoxService.getAll().subscribe({
+    this.safetyBoxesApi.getAll().subscribe({
       next: (response) => {
-        if (response.success && response.data && response.data.length > 0) {
-          const boxes: SafetyBox[] = response.data.map((dto: SafetyBoxDto) => ({
-            id: dto.id,
-            boxNumber: dto.boxNumber,
-            location: dto.locationId,
-            totalShelves: dto.capacity,
-            occupiedShelves: dto.currentCount,
-            status: this.calcStatus(dto.currentCount, dto.capacity),
-            description: dto.description || '',
-            keyCardRequired: false,
-            biometricAccess: false,
-            cctvMonitored: false,
-            access247: false,
-            accessCode: '',
-            createdAt: new Date().toISOString(),
-          }));
+        if (response.success) {
+          const list = Array.isArray(response.data) ? response.data : [];
+          const boxes: SafetyBox[] = list.map((dto: SafetyBoxDto) => {
+            const totalShelves = Number(dto.totalShelves) || 0;
+            const occupiedShelves = Number(dto.occupiedShelves) || 0;
+            return {
+              id: dto.id,
+              boxNumber: dto.boxNumber || '',
+              locationId: dto.locationId,
+              location: dto.locationName || '',
+              totalShelves,
+              occupiedShelves,
+              propertiesCount: Number(dto.propertiesCount) || 0,
+              status: this.calcStatus(occupiedShelves, totalShelves),
+              description: dto.description || '',
+              keyCardRequired: Boolean(dto.keyCardRequired),
+              biometricAccess: Boolean(dto.biometricAccess),
+              cctvMonitored: Boolean(dto.cctvMonitored),
+              access247: Boolean(dto.access247),
+              accessCode: dto.accessCode || '',
+              createdAt: new Date().toISOString(),
+            };
+          });
+          this.mockUsed = false;
           this.safetyBoxes.set(boxes);
           this.page.set(1);
         } else {
-          this.useMockFallback();
+          this.safetyBoxes.set([]);
+          this.loadError.set(response.message || 'Failed to load safety boxes.');
         }
         this.isLoading.set(false);
       },
@@ -187,23 +196,11 @@ export class SafetyBoxListComponent {
         if (error instanceof HttpErrorResponse) {
           msg = error.status === 0 ? 'Cannot reach the API (network).' : `HTTP ${error.status}.`;
         }
-        this.useMockFallback();
-        this.notification.set({ type: 'warning', message: msg + ' Showing sample data.' });
+        this.loadError.set(msg);
+        this.safetyBoxes.set([]);
         this.isLoading.set(false);
       },
     });
-  }
-
-  private useMockFallback(): void {
-    if (this.mockUsed) return;
-    this.mockUsed = true;
-    const existing = this.safetyBoxes();
-    const mock = this.createMockBoxes();
-    if (existing.length < 3) {
-      this.safetyBoxes.set(mock);
-      this.page.set(1);
-      this.notification.set({ type: 'info', message: 'Showing sample data. Connect to the API for live data.' });
-    }
   }
 
   private calcStatus(count: number, capacity: number): SafetyBox['status'] {
@@ -242,6 +239,7 @@ export class SafetyBoxListComponent {
   }
 
   openAddModal(): void {
+    this.loadData();
     this.selectedBox.set(null);
     this.modalForm = {
       boxNumber: 'SB-' + String(this.safetyBoxes().length + 1).padStart(3, '0'),
@@ -263,7 +261,7 @@ export class SafetyBoxListComponent {
     this.selectedBox.set(box);
     this.modalForm = {
       boxNumber: box.boxNumber,
-      location: box.location,
+      location: box.locationId || box.location,
       totalShelves: box.totalShelves,
       description: box.description,
       keyCardRequired: box.keyCardRequired,
@@ -311,50 +309,78 @@ export class SafetyBoxListComponent {
     const data = this.modalForm;
     const editing = this.selectedBox();
 
-    if (editing) {
-      const updated: SafetyBox = {
-        ...editing,
-        boxNumber: data.boxNumber,
-        location: data.location,
-        totalShelves: data.totalShelves,
-        description: data.description,
-        keyCardRequired: data.keyCardRequired,
-        biometricAccess: data.biometricAccess,
-        cctvMonitored: data.cctvMonitored,
-        access247: data.access247,
-        accessCode: data.accessCode,
-      };
-      this.safetyBoxes.update(boxes => boxes.map(b => b.id === editing.id ? updated : b));
-      this.notification.set({ type: 'success', message: `Safety box "${updated.boxNumber}" updated.` });
-    } else {
-      const newBox: SafetyBox = {
-        id: 'sb-' + String(Date.now()).slice(-6),
-        boxNumber: data.boxNumber,
-        location: data.location,
-        totalShelves: data.totalShelves,
-        occupiedShelves: 0,
-        status: 'Empty',
-        description: data.description,
-        keyCardRequired: data.keyCardRequired,
-        biometricAccess: data.biometricAccess,
-        cctvMonitored: data.cctvMonitored,
-        access247: data.access247,
-        accessCode: data.accessCode,
-        createdAt: new Date().toISOString(),
-      };
-      this.safetyBoxes.update(boxes => [...boxes, newBox]);
-      this.notification.set({ type: 'success', message: `Safety box "${newBox.boxNumber}" created.` });
+    const matched = this.availableLocations().find(l =>
+      l.id === data.location || l.name.toLowerCase() === (data.location || '').toLowerCase()
+    );
+    const resolvedLocationId = matched ? matched.id : (editing?.locationId || data.location);
+
+    if (!resolvedLocationId) {
+      this.notification.set({ type: 'error', message: 'Please select an active Location.' });
+      return;
     }
-    this.closeModal();
+
+    const securityPayload = {
+      boxNumber: data.boxNumber.trim(),
+      totalShelves: Number(data.totalShelves) || 12,
+      locationId: resolvedLocationId,
+      description: data.description.trim() || undefined,
+      keyCardRequired: !!data.keyCardRequired,
+      biometricAccess: !!data.biometricAccess,
+      cctvMonitored: !!data.cctvMonitored,
+      access247: !!data.access247,
+      accessCode: data.accessCode.trim() || undefined,
+    };
+
+    if (editing) {
+      this.safetyBoxesApi.update({
+        id: editing.id,
+        ...securityPayload,
+      }).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('SafetyBox', 'updated', editing.id);
+            this.loadData();
+            this.notification.set({ type: 'success', message: `Safety box "${data.boxNumber}" updated.` });
+            this.closeModal();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to update safety box.' });
+          }
+        },
+        error: () => this.notification.set({ type: 'error', message: 'Error updating safety box.' })
+      });
+    } else {
+      this.safetyBoxesApi.create(securityPayload).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('SafetyBox', 'created', String(res.data || ''));
+            this.loadData();
+            this.notification.set({ type: 'success', message: `Safety box "${data.boxNumber}" created.` });
+            this.closeModal();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to create safety box.' });
+          }
+        },
+        error: () => this.notification.set({ type: 'error', message: 'Error creating safety box.' })
+      });
+    }
   }
 
   confirmDelete(): void {
     const box = this.boxToDelete();
     if (!box) return;
-    this.safetyBoxes.update(boxes => boxes.filter(b => b.id !== box.id));
-    this.notification.set({ type: 'success', message: `Safety box "${box.boxNumber}" deleted.` });
-    this.closeModal();
-    this.page.set(1);
+    this.safetyBoxesApi.delete(box.id).subscribe({
+      next: () => {
+        this.safetyBoxes.update(boxes => boxes.filter(b => b.id !== box.id));
+        this.signalRService.notifyLocalChange('SafetyBox', 'deleted', box.id);
+        this.notification.set({ type: 'success', message: `Safety box "${box.boxNumber}" deleted.` });
+        this.closeModal();
+        this.page.set(1);
+      },
+      error: () => {
+        this.notification.set({ type: 'error', message: `Failed to delete "${box.boxNumber}".` });
+        this.closeModal();
+      }
+    });
   }
 
   exportCSV(): void {

@@ -286,6 +286,7 @@
                   </td>
                   <td class="text-right">
                     <div class="row-actions">
+                      <button class="icon-btn" (click)="openAddItemModal(shelf)" title="Add Item"><i class="bi bi-box-arrow-in-down"></i></button>
                       <button class="icon-btn" (click)="openEditModal(shelf)" title="Edit"><i class="bi bi-pencil"></i></button>
                       <button class="icon-btn" (click)="openDetailModal(shelf)" title="View"><i class="bi bi-eye"></i></button>
                       <button class="icon-btn danger" (click)="openDeleteModal(shelf)" title="Delete"><i class="bi bi-trash"></i></button>
@@ -371,12 +372,14 @@
                 @if (fieldError('shelfName')) { <span class="form-error">{{ fieldError('shelfName') }}</span> }
               </div>
               <div class="form-group full-width">
-                <label>Warehouse</label>
-                <select [(ngModel)]="selectedWarehouseId">
+                <label>Warehouse <span class="required">*</span></label>
+                <select [(ngModel)]="modalForm.warehouseId" [disabled]="isEditing()">
+                  <option value="">Select warehouse</option>
                   @for (wh of warehouses(); track wh.id) {
                     <option [value]="wh.id">{{ wh.warehouseName }}</option>
                   }
                 </select>
+                @if (fieldError('warehouseId')) { <span class="form-error">{{ fieldError('warehouseId') }}</span> }
               </div>
               <div class="form-group">
                 <label>Aisle</label>
@@ -485,11 +488,87 @@
                 <span class="detail-label">Description</span>
                 <span class="detail-value">{{ shelf.description || 'No description' }}</span>
               </div>
+              <div class="detail-field full-width">
+                <span class="detail-label">Stored Items</span>
+                <span class="detail-value" style="display:block;margin-top:0.35rem">
+                  @if (loadingDetailItems()) {
+                    <span class="text-muted">Loading items...</span>
+                  } @else if (detailStockItems().length === 0) {
+                    <span class="text-muted">This shelf is currently empty.</span>
+                  } @else {
+                    <table style="width:100%;font-size:0.85rem;border-collapse:collapse">
+                      <thead>
+                        <tr style="text-align:left;border-bottom:1px solid var(--surface-border)">
+                          <th style="padding:0.3rem 0">Item</th>
+                          <th style="padding:0.3rem 0">SKU</th>
+                          <th style="padding:0.3rem 0">Qty</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (st of detailStockItems(); track st.id) {
+                          <tr style="border-bottom:1px solid var(--surface-border)">
+                            <td style="padding:0.3rem 0">{{ st.itemName }}</td>
+                            <td style="padding:0.3rem 0"><code>{{ st.sku }}</code></td>
+                            <td style="padding:0.3rem 0">{{ st.currentQuantity ?? st.currentStock }} {{ st.unitOfMeasure }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  }
+                </span>
+              </div>
             </div>
           </div>
           <div class="modal-footer">
             <button class="action-btn secondary" (click)="closeModal()">Close</button>
+            <button class="action-btn secondary" (click)="openAddItemModal(shelf)"><i class="bi bi-box-arrow-in-down"></i> Add Item</button>
             <button class="action-btn primary" (click)="openEditModal(shelf)"><i class="bi bi-pencil"></i> Edit</button>
+          </div>
+        }
+      }
+
+      @if (modalMode() === 'add-item') {
+        @let shelf = selectedShelf();
+        @if (shelf) {
+          <div class="modal-header">
+            <h2><i class="bi bi-box-arrow-in-down"></i> Add Item to {{ shelf.shelfCode }}</h2>
+            <button class="icon-btn" (click)="closeModal()"><i class="bi bi-x-lg"></i></button>
+          </div>
+          <div class="modal-body">
+            <div class="form-section">
+              <h4><i class="bi bi-boxes"></i> Shelf Capacity: {{ shelf.itemsCount }} / {{ shelf.capacity }} units</h4>
+              <div class="form-grid">
+                <div class="form-group full-width">
+                  <label>Item <span class="required">*</span></label>
+                  <select [(ngModel)]="addItemForm.itemId">
+                    <option value="">Select item</option>
+                    @for (it of catalogItems(); track it.id) {
+                      <option [value]="it.id">{{ it.itemName }} ({{ it.sku }})</option>
+                    }
+                  </select>
+                  @if (fieldError('itemId')) { <span class="form-error">{{ fieldError('itemId') }}</span> }
+                </div>
+                <div class="form-group">
+                  <label>Quantity <span class="required">*</span></label>
+                  <input type="number" [(ngModel)]="addItemForm.quantity" min="1">
+                  @if (fieldError('quantity')) { <span class="form-error">{{ fieldError('quantity') }}</span> }
+                </div>
+                <div class="form-group">
+                  <label>Batch Number</label>
+                  <input type="text" [(ngModel)]="addItemForm.batchNumber" placeholder="Optional batch #">
+                </div>
+                <div class="form-group full-width">
+                  <label>Notes</label>
+                  <input type="text" [(ngModel)]="addItemForm.remarks" placeholder="Optional placement note">
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="action-btn secondary" (click)="closeModal()" [disabled]="savingItem()">Cancel</button>
+            <button class="action-btn primary" (click)="saveAddItem()" [disabled]="savingItem()">
+              <i class="bi bi-check-lg"></i> {{ savingItem() ? 'Adding...' : 'Add Item' }}
+            </button>
           </div>
         }
       }

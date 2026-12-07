@@ -27,13 +27,19 @@ public class EmployeesController : BaseApiController
     public async Task<ActionResult<ApiResponse<List<EmployeeDto>>>> GetEmployees(
         [FromQuery] string? department = null,
         [FromQuery] string? searchTerm = null,
-        [FromQuery] bool? withUserAccountOnly = null)
+        [FromQuery] bool? isActive = null,
+        [FromQuery] bool? withUserAccountOnly = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 100)
     {
         var query = new GetEmployeesQuery
         {
             Department = department,
             SearchTerm = searchTerm,
-            WithUserAccountOnly = withUserAccountOnly
+            IsActive = isActive,
+            WithUserAccountOnly = withUserAccountOnly,
+            PageNumber = pageNumber,
+            PageSize = pageSize
         };
 
         var result = await Mediator.Send(query);

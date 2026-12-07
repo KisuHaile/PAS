@@ -54,8 +54,16 @@ export class UsersService {
     return this.getUser(typeof id === 'number' ? id : parseInt(id, 10) || 0);
   }
 
-  activate(id: number): Observable<UserApiResponse> {
-    return this.toggleUserStatus(id);
+  activate(id: string | number): Observable<UserApiResponse> {
+    return this.activateUser(id);
+  }
+
+  activateUser(id: string | number): Observable<UserApiResponse> {
+    return this.http.post<UserApiResponse>(`${this.baseUrl}/${id}/activate`, {});
+  }
+
+  deactivateUser(id: string | number): Observable<UserApiResponse> {
+    return this.http.post<UserApiResponse>(`${this.baseUrl}/${id}/deactivate`, {});
   }
 
   getUsers(pageNumber: number = 1, pageSize: number = 10): Observable<UserApiResponse> {
@@ -65,7 +73,7 @@ export class UsersService {
     return this.http.get<UserApiResponse>(this.baseUrl, { params });
   }
 
-  getUser(id: number): Observable<UserApiResponse> {
+  getUser(id: string | number): Observable<UserApiResponse> {
     return this.http.get<UserApiResponse>(`${this.baseUrl}/${id}`);
   }
 
@@ -73,15 +81,15 @@ export class UsersService {
     return this.http.post<UserApiResponse>(this.baseUrl, user);
   }
 
-  updateUser(id: number, user: Partial<User>): Observable<UserApiResponse> {
-    return this.http.put<UserApiResponse>(`${this.baseUrl}/${id}`, user);
+  updateUser(id: string | number, user: Partial<User> & Record<string, unknown>): Observable<UserApiResponse> {
+    return this.http.put<UserApiResponse>(`${this.baseUrl}/${id}`, { id, ...user });
   }
 
-  deleteUser(id: number): Observable<UserApiResponse> {
+  deleteUser(id: string | number): Observable<UserApiResponse> {
     return this.http.delete<UserApiResponse>(`${this.baseUrl}/${id}`);
   }
 
-  toggleUserStatus(id: number): Observable<UserApiResponse> {
+  toggleUserStatus(id: string | number): Observable<UserApiResponse> {
     return this.http.patch<UserApiResponse>(`${this.baseUrl}/${id}/toggle-status`, {});
   }
 

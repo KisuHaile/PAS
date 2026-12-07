@@ -3,6 +3,7 @@ import {
   ItemMasterListDto,
   ItemMasterService,
 } from '../../../../core/services/item-master.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 import { finalize, forkJoin, map, Observable, of, tap } from 'rxjs';
 
 @Injectable({
@@ -10,6 +11,7 @@ import { finalize, forkJoin, map, Observable, of, tap } from 'rxjs';
 })
 export class ItemMasterApi {
   private readonly itemService = inject(ItemMasterService);
+  private readonly signalRService = inject(SignalRService);
   private readonly itemsSignal = signal<ItemMasterListDto[]>([]);
   private readonly loadingSignal = signal<boolean>(false);
 
@@ -29,6 +31,11 @@ export class ItemMasterApi {
 
   constructor() {
     this.refresh();
+    this.signalRService.entityChanged$.subscribe((evt) => {
+      if (evt.entityType === 'ItemMaster' || evt.entityType === 'InventoryStock') {
+        this.refresh();
+      }
+    });
   }
 
   refresh(): void {
@@ -68,6 +75,7 @@ export class ItemMasterApi {
         if (res.success) {
           console.log('Item created successfully, refreshing...');
           this.refresh();
+          this.signalRService.notifyLocalChange('ItemMaster', 'created', String(res.data || ''));
         }
       })
     );

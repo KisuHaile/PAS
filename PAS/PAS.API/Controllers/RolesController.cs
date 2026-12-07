@@ -5,6 +5,8 @@ using Application.Features.Users.Roles.Dtos;
 using Application.Features.Users.Roles.Queries;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using PAS.API.Hubs;
 using PAS.API.Models.Responses;
 using Swashbuckle.AspNetCore.Annotations;
 
@@ -14,11 +16,22 @@ namespace PAS.API.Controllers;
 public class RolesController : BaseApiController
 {
     private readonly ILogger<RolesController> _logger;
+    private readonly IHubContext<NotificationHub> _hubContext;
 
-    public RolesController(ILogger<RolesController> logger)
+    public RolesController(ILogger<RolesController> logger, IHubContext<NotificationHub> hubContext)
     {
         _logger = logger;
+        _hubContext = hubContext;
     }
+
+    private Task BroadcastRoleChange(string action, Guid entityId) =>
+        _hubContext.Clients.All.SendAsync("EntityChanged", new
+        {
+            EntityType = "Role",
+            Action = action,
+            EntityId = entityId,
+            Timestamp = DateTime.UtcNow
+        });
 
     /// <summary>
     /// Get all roles
@@ -62,6 +75,7 @@ public class RolesController : BaseApiController
     {
         _logger.LogInformation("Creating new role: {Name}", command.RoleName);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastRoleChange("created", result.Data);
         return HandleResult(result);
     }
 
@@ -82,6 +96,7 @@ public class RolesController : BaseApiController
 
         _logger.LogInformation("Updating role: {Id}", id);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastRoleChange("updated", id);
         return HandleResult(result);
     }
 
@@ -98,6 +113,7 @@ public class RolesController : BaseApiController
         _logger.LogInformation("Deleting role: {Id}", id);
         var command = new DeleteRoleCommand(id);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastRoleChange("deleted", id);
         return HandleResult(result);
     }
 }

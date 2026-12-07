@@ -1,7 +1,10 @@
-import { Component, signal, computed, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { PropertyTypesService } from '../../../../../core/services/property-types.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 
 interface PropertyType {
   id: string;
@@ -61,15 +64,53 @@ const MOCK_TYPES: PropertyType[] = [
   templateUrl: './property-type-list.component.html',
   styleUrls: ['./property-type-list.component.scss']
 })
-export class PropertyTypeListComponent {
+export class PropertyTypeListComponent implements OnInit {
   private router = inject(Router);
+  private propertyTypesService = inject(PropertyTypesService);
+  private signalRService = inject(SignalRService);
+  private destroyRef = inject(DestroyRef);
 
   searchTerm = signal('');
   statusFilter = signal('All');
   showModal = signal(false);
   editingType = signal<PropertyType | null>(null);
+  isLoading = signal(false);
 
-  propertyTypes = signal<PropertyType[]>(MOCK_TYPES);
+  propertyTypes = signal<PropertyType[]>([]);
+
+  ngOnInit(): void {
+    this.loadTypes();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt.entityType === 'PropertyType' || evt.entityType === 'Property') {
+          this.loadTypes();
+        }
+      });
+  }
+
+  loadTypes(): void {
+    this.isLoading.set(true);
+    this.propertyTypesService.getAll().subscribe({
+      next: (res: any) => {
+        this.isLoading.set(false);
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        const mapped: PropertyType[] = list.map((t: any) => ({
+          id: String(t.id),
+          name: t.name || 'Unnamed Type',
+          icon: '💻',
+          propertiesCount: Number(t.propertiesCount || 0),
+          customFields: 0,
+          status: 'Active',
+        }));
+        this.propertyTypes.set(mapped);
+      },
+      error: () => {
+        this.isLoading.set(false);
+        this.propertyTypes.set([]);
+      }
+    });
+  }
 
   customFields = signal<CustomField[]>([
     { name: 'Processor', type: 'Text', required: true },
@@ -219,26 +260,47 @@ export class PropertyTypeListComponent {
   saveType(): void {
     const data = this.modalFormData();
     const editing = this.editingType();
-
-    if (editing) {
-      this.propertyTypes.update(types =>
-        types.map(t => t.id === editing.id ? { ...t, ...data, customFields: this.customFields().length, status: data.status as 'Active' | 'Inactive' } : t)
-      );
-      this.showNotification('Property type updated', 'success');
-    } else {
-      const newType: PropertyType = {
-        id: Date.now().toString(),
-        name: data.name,
-        icon: data.icon,
-        propertiesCount: 0,
-        customFields: this.customFields().length,
-        status: data.status as 'Active' | 'Inactive'
-      };
-      this.propertyTypes.update(types => [...types, newType]);
-      this.showNotification('New property type created', 'success');
+    if (!data.name?.trim()) {
+      this.showNotification('Property type name is required.', 'error');
+      return;
     }
 
-    this.closeModal();
+    if (editing) {
+      this.propertyTypesService.update({
+        id: editing.id,
+        name: data.name.trim(),
+        description: data.description || ''
+      }).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('PropertyType', 'updated', editing.id);
+            this.loadTypes();
+            this.showNotification('Property type updated', 'success');
+            this.closeModal();
+          } else {
+            this.showNotification(res.message || 'Failed to update property type', 'error');
+          }
+        },
+        error: () => this.showNotification('Error updating property type', 'error')
+      });
+    } else {
+      this.propertyTypesService.create({
+        name: data.name.trim(),
+        description: data.description || ''
+      }).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('PropertyType', 'created', String(res.data || ''));
+            this.loadTypes();
+            this.showNotification('New property type created', 'success');
+            this.closeModal();
+          } else {
+            this.showNotification(res.message || 'Failed to create property type', 'error');
+          }
+        },
+        error: () => this.showNotification('Error creating property type', 'error')
+      });
+    }
   }
 
   requestDelete(id: string): void {
@@ -255,8 +317,14 @@ export class PropertyTypeListComponent {
     const id = this.typeToDelete();
     if (id) {
       const type = this.propertyTypes().find(t => t.id === id);
-      this.propertyTypes.update(types => types.filter(t => t.id !== id));
-      this.showNotification(`Property type "${type?.name}" deleted`, 'success');
+      this.propertyTypesService.delete(id).subscribe({
+        next: () => {
+          this.propertyTypes.update(types => types.filter(t => t.id !== id));
+          this.signalRService.notifyLocalChange('PropertyType', 'deleted', id);
+          this.showNotification(`Property type "${type?.name}" deleted`, 'success');
+        },
+        error: () => this.showNotification('Failed to delete property type', 'error')
+      });
     }
     this.cancelDelete();
   }

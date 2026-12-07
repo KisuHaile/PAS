@@ -1,10 +1,13 @@
-import { Component, signal, computed, OnInit, effect, inject } from '@angular/core';
+import { Component, DestroyRef, signal, computed, OnInit, effect, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { UsersService } from '../../../../core/services/users.service';
 import type { User as UserDto } from '../../../../core/services/users.service';
 import { RolesService } from '../../../../core/services/roles.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
+import { ensureCountryCode, normalizePhoneForSubmit } from '../../../../core/utils/phone-number.util';
 
 interface User {
   id: string;
@@ -50,6 +53,8 @@ const MOCK_USERS: User[] = [
 export class UserListComponent implements OnInit {
   private readonly usersService = inject(UsersService);
   private readonly rolesService = inject(RolesService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   showExportDropdown = signal(false);
   searchQuery = signal('');
@@ -144,18 +149,24 @@ export class UserListComponent implements OnInit {
   ngOnInit(): void {
     this.loadRoles();
     this.loadUsers();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['User', 'Employee', 'Role'].includes(evt.entityType)) {
+          this.loadRoles();
+          this.loadUsers();
+        }
+      });
   }
 
   loadUsers(): void {
     this.loading.set(true);
     this.error.set(null);
-    const params: any = { pageNumber: this.currentPage(), pageSize: this.rowsPerPage() };
-    if (this.searchQuery()) params.searchTerm = this.searchQuery();
-    if (this.statusFilter() !== 'All') params.isActive = this.statusFilter() === 'Active';
     this.usersService.getUsers(this.currentPage(), this.rowsPerPage()).subscribe({
       next: (response: any) => {
-        if (response.success && response.data?.items?.length) {
-          const mapped = response.data.items.map((user: UserDto) => ({
+        if (response?.success !== false) {
+          const items = response?.data?.items ?? (Array.isArray(response?.data) ? response.data : []);
+          const mapped = items.map((user: UserDto) => ({
             id: user.id, username: user.username, name: user.employeeName || user.username,
             employeeCode: user.employeeCode || 'N/A', email: user.email,
             roleId: user.roleId, role: user.roleName,
@@ -163,26 +174,26 @@ export class UserListComponent implements OnInit {
             avatar: this.getInitials(user.employeeName || user.username)
           }));
           this.users.set(mapped);
-          this.totalUsers.set(response.data.totalCount);
-          this.totalPages.set(response.data.totalPages);
+          this.totalUsers.set(Number(response?.data?.totalCount ?? mapped.length));
+          this.totalPages.set(Math.max(1, Number(response?.data?.totalPages ?? 1)));
           this.useMockData.set(false);
         } else {
-          this.fallbackToMock();
+          this.users.set([]);
+          this.totalUsers.set(0);
+          this.totalPages.set(1);
+          this.error.set(response?.message || 'Failed to load users.');
         }
         this.loading.set(false);
       },
       error: () => {
-        this.fallbackToMock();
+        this.users.set([]);
+        this.totalUsers.set(0);
+        this.totalPages.set(1);
+        this.useMockData.set(false);
+        this.error.set('Could not load users from server.');
         this.loading.set(false);
       }
     });
-  }
-
-  private fallbackToMock(): void {
-    this.users.set(MOCK_USERS);
-    this.totalUsers.set(MOCK_USERS.length);
-    this.totalPages.set(Math.ceil(MOCK_USERS.length / this.rowsPerPage()));
-    this.useMockData.set(true);
   }
 
   loadRoles(): void {
@@ -243,7 +254,7 @@ export class UserListComponent implements OnInit {
 
   openEditModal(user: User): void {
     this.selectedUser.set(user);
-    this.editForm.set({ ...user });
+    this.editForm.set({ ...user, phone: ensureCountryCode(user.phone) });
     this.showEditModal.set(true);
   }
 
@@ -255,9 +266,38 @@ export class UserListComponent implements OnInit {
 
   saveEdit(): void {
     const form = this.editForm();
-    const updated = this.users().map(u => u.id === form.id ? { ...u, ...form } as User : u);
-    this.users.set(updated);
-    this.closeEditModal();
+    if (!form.id) return;
+    const normalizedPhone = normalizePhoneForSubmit(form.phone);
+    const empCode = form.employeeCode && form.employeeCode !== 'N/A' ? form.employeeCode.trim() : undefined;
+    const payload: any = {
+      id: form.id,
+      username: form.username,
+      email: form.email,
+      roleId: form.roleId,
+      fullName: form.name,
+      phoneNumber: normalizedPhone || undefined,
+      department: form.department || undefined,
+      employeeCode: empCode,
+      isActive: form.status === 'Active'
+    };
+    this.usersService.updateUser(form.id, payload).subscribe({
+      next: (response: any) => {
+        if (response?.success !== false) {
+          this.signalRService.notifyLocalChange('User', 'updated', String(form.id));
+          this.notification.set({ type: 'success', message: 'User updated successfully' });
+          this.autoDismissNotification();
+          this.closeEditModal();
+          this.loadUsers();
+        } else {
+          this.notification.set({ type: 'error', message: response?.message || response?.Message || 'Failed to update user' });
+          this.autoDismissNotification();
+        }
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || err?.error?.Message || 'Failed to update user' });
+        this.autoDismissNotification();
+      }
+    });
   }
 
   updateEditName(e: Event): void { this.editForm.update(f => ({ ...f, name: (e.target as HTMLInputElement).value })); }
@@ -268,24 +308,47 @@ export class UserListComponent implements OnInit {
   updateEditStatus(e: Event): void { this.editForm.update(f => ({ ...f, status: (e.target as HTMLSelectElement).value as 'Active' | 'Inactive' })); }
 
   toggleStatus(user: User): void {
-    const newStatus = user.status === 'Active' ? 'Inactive' : 'Active';
-    const msg = `Are you sure you want to ${newStatus === 'Active' ? 'activate' : 'deactivate'} ${user.name}?`;
+    const activate = user.status !== 'Active';
+    const msg = `Are you sure you want to ${activate ? 'activate' : 'deactivate'} ${user.name}?`;
     if (!confirm(msg)) return;
-    this.usersService.updateUser(Number(user.id), { username: user.username, email: user.email, isActive: newStatus === 'Active' }).subscribe({
-      next: (response: any) => { if (response.success) { this.useMockData() ? this.mockToggle(user.id, newStatus) : this.loadUsers(); } },
-      error: () => this.mockToggle(user.id, newStatus)
+    const req$ = activate
+      ? this.usersService.activateUser(user.id)
+      : this.usersService.deactivateUser(user.id);
+    req$.subscribe({
+      next: (response: any) => {
+        if (response?.success !== false) {
+          this.signalRService.notifyLocalChange('User', 'updated', String(user.id));
+          this.notification.set({
+            type: 'success',
+            message: `${user.name} ${activate ? 'activated' : 'deactivated'} successfully.`
+          });
+          this.autoDismissNotification();
+          this.loadUsers();
+        } else {
+          this.notification.set({ type: 'error', message: response?.message || 'Failed to update user status' });
+          this.autoDismissNotification();
+        }
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to update user status' });
+        this.autoDismissNotification();
+      }
     });
-  }
-
-  private mockToggle(id: string, status: 'Active' | 'Inactive'): void {
-    this.users.set(this.users().map(u => u.id === id ? { ...u, status } as User : u));
   }
 
   deleteUser(user: User): void {
     if (!confirm(`Permanently delete ${user.name}? This cannot be undone.`)) return;
-    this.usersService.deleteUser(Number(user.id)).subscribe({
-      next: (response: any) => { if (response.success) { this.useMockData() ? this.users.set(this.users().filter(u => u.id !== user.id)) : this.loadUsers(); } },
-      error: () => this.users.set(this.users().filter(u => u.id !== user.id))
+    this.usersService.deleteUser(user.id).subscribe({
+      next: (response: any) => {
+        if (response?.success !== false) {
+          this.signalRService.notifyLocalChange('User', 'deleted', String(user.id));
+          this.loadUsers();
+        }
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to delete user' });
+        this.autoDismissNotification();
+      }
     });
   }
 

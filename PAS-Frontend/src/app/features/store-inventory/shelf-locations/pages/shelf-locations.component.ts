@@ -1,9 +1,13 @@
-import { Component, signal, computed, inject, effect } from '@angular/core';
+import { Component, DestroyRef, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ShelvesService, ShelfLocationDto } from '../../../../core/services/shelves.service';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
+import { InventoryService } from '../../../../core/services/inventory.service';
+import { ItemMasterService, ItemMaster } from '../../../../core/services/item-master.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface ShelfDisplay {
   id: string;
@@ -45,7 +49,7 @@ interface ShelfItem {
   unit: string;
 }
 
-type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
+type ModalMode = 'add-edit' | 'detail' | 'delete' | 'add-item' | null;
 
 @Component({
   selector: 'app-shelf-locations',
@@ -57,6 +61,10 @@ type ModalMode = 'add-edit' | 'detail' | 'delete' | null;
 export class ShelfLocationsComponent {
   private readonly shelvesService = inject(ShelvesService);
   private readonly warehousesService = inject(WarehousesService);
+  private readonly inventoryService = inject(InventoryService);
+  private readonly itemMasterService = inject(ItemMasterService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   searchTerm = signal('');
   selectedWarehouseId = signal('');
@@ -75,6 +83,15 @@ export class ShelfLocationsComponent {
 
   occupancyOptions = ['All', 'Empty', 'Low', 'Medium', 'Full'];
   warehouseOptions = signal<WarehouseDto[]>([]);
+  catalogItems = signal<ItemMaster[]>([]);
+  savingItem = signal(false);
+
+  addItemForm = {
+    itemId: '',
+    quantity: 1,
+    batchNumber: '',
+    remarks: '',
+  };
 
   modalForm: ShelfForm = {
     shelfCode: '',
@@ -175,6 +192,13 @@ export class ShelfLocationsComponent {
       }
     });
     this.loadData();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ShelfLocation', 'Warehouse', 'InventoryStock', 'ItemMaster', 'ReceivingNote', 'StoreIssueVoucher'].includes(evt.entityType)) {
+          this.loadData();
+        }
+      });
   }
 
   private createMockShelves(): ShelfDisplay[] {
@@ -221,15 +245,14 @@ export class ShelfLocationsComponent {
   }
 
   loadShelves(): void {
-    this.shelvesService.getAll({ pageSize: 100 }).subscribe({
+    this.shelvesService.getAll({ pageSize: 200 }).subscribe({
       next: (res) => {
         const dtoList = Array.isArray(res.data) ? res.data : [];
         const rows = dtoList.map(d => this.mapDtoToDisplay(d));
-        if (rows.length > 0) {
-          this.shelves.set(rows);
-        } else {
-          this.useMockFallback();
-          this.loadError.set('No shelf locations from API. Showing mock data.');
+        this.mockUsed = false;
+        this.shelves.set(rows);
+        if (res.success === false) {
+          this.loadError.set(res.message || 'Failed to load shelf locations.');
         }
         this.isLoading.set(false);
         this.page.set(1);
@@ -244,36 +267,26 @@ export class ShelfLocationsComponent {
             msg = `HTTP ${err.status}: ${err.message || 'request failed'}.`;
           }
         }
-        this.useMockFallback();
-        this.notification.set({ type: 'warning', message: msg + ' Showing mock data.' });
+        this.shelves.set([]);
+        this.loadError.set(msg);
       },
     });
   }
 
-  private useMockFallback(): void {
-    if (this.mockUsed) return;
-    this.mockUsed = true;
-    if (this.shelves().length < 5) {
-      this.shelves.set(this.createMockShelves());
-      this.page.set(1);
-    }
-  }
-
   private mapDtoToDisplay(d: ShelfLocationDto): ShelfDisplay {
     const cap = d.capacity && d.capacity > 0 ? d.capacity : 0;
-    const util = d.currentUtilization ?? 0;
-    const items = cap > 0 ? Math.round((util / 100) * cap) : Math.round(util);
-    const occupancy = cap > 0 ? Math.min(100, Math.round((util / cap) * 100)) : util;
+    const items = Number(d.totalQuantity ?? d.currentUtilization ?? 0) || 0;
+    const occupancy = cap > 0 ? Math.min(100, Math.round((items / cap) * 100)) : (items > 0 ? 100 : 0);
     const value = items * 1500;
     return {
       id: d.id,
-      shelfCode: d.shelfCode || '',
-      shelfName: d.shelfName || '',
+      shelfCode: d.shelfCode || d.fullAddress || '',
+      shelfName: d.shelfName || d.fullAddress || '',
       warehouseId: d.warehouseId || '',
       warehouseName: d.warehouseName || '',
       aisle: d.aisle || '—',
-      section: d.section || '—',
-      level: d.level || '—',
+      section: d.rack || d.section || '—',
+      level: d.shelfNumber || d.level || '—',
       position: d.position || '—',
       items,
       value,
@@ -423,24 +436,82 @@ export class ShelfLocationsComponent {
 
   openDetailModal(shelf: ShelfDisplay): void {
     this.selectedShelf.set(shelf);
-    const itemCount = Math.min(shelf.items, 8);
-    const names = ['Widget A', 'Bolt Pack', 'Fastener Kit', 'Panel Set', 'Bracket', 'Seal Ring', 'Cable Tie', 'Gasket'];
-    const skus = ['WDG-001', 'BLT-002', 'FST-003', 'PNL-004', 'BRK-005', 'SRL-006', 'CBL-007', 'GSK-008'];
-    const items: ShelfItem[] = [];
-    let remaining = shelf.items;
-    for (let i = 0; i < itemCount; i++) {
-      const qty = i < itemCount - 1 ? Math.ceil(remaining / (itemCount - i)) : remaining;
-      remaining -= qty;
-      items.push({
-        name: names[i % names.length],
-        sku: skus[i % skus.length],
-        quantity: qty,
-        unit: 'pcs',
-      });
-    }
-    this.detailItems.set(items);
+    this.detailItems.set([]);
     this.modalMode.set('detail');
     this.showModal.set(true);
+    this.inventoryService.getStockByShelf(shelf.id).subscribe({
+      next: (res) => {
+        const list = Array.isArray(res.data) ? res.data : [];
+        this.detailItems.set(list.map(st => ({
+          name: st.itemName || 'Unknown',
+          sku: st.sku || '—',
+          quantity: Number(st.currentQuantity ?? st.currentStock) || 0,
+          unit: st.unitOfMeasure || 'pcs',
+        })));
+      },
+      error: () => this.detailItems.set([]),
+    });
+  }
+
+  openAddItemModal(shelf: ShelfDisplay): void {
+    this.selectedShelf.set(shelf);
+    this.addItemForm = {
+      itemId: '',
+      quantity: 1,
+      batchNumber: '',
+      remarks: '',
+    };
+    this.formErrors.set({});
+    this.modalMode.set('add-item');
+    this.showModal.set(true);
+    this.itemMasterService.getItemMasters(1, 200).subscribe({
+      next: (res) => {
+        const d = res.data as any;
+        const items: ItemMaster[] = Array.isArray(d) ? d : (d?.items || []);
+        this.catalogItems.set(items);
+        if (items.length > 0 && !this.addItemForm.itemId) {
+          this.addItemForm.itemId = String(items[0].id);
+        }
+      },
+      error: () => this.catalogItems.set([]),
+    });
+  }
+
+  saveAddItem(): void {
+    const shelf = this.selectedShelf();
+    if (!shelf) return;
+    const errors: Record<string, string> = {};
+    if (!this.addItemForm.itemId) errors['itemId'] = 'Select an item';
+    if (!this.addItemForm.quantity || this.addItemForm.quantity < 1) {
+      errors['quantity'] = 'Quantity must be at least 1';
+    }
+    this.formErrors.set(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    this.savingItem.set(true);
+    this.inventoryService.assignStockToShelf({
+      itemId: this.addItemForm.itemId,
+      shelfId: shelf.id,
+      quantity: Number(this.addItemForm.quantity),
+      batchNumber: this.addItemForm.batchNumber.trim() || undefined,
+      remarks: this.addItemForm.remarks.trim() || undefined,
+    }).subscribe({
+      next: (res) => {
+        this.savingItem.set(false);
+        if (res.success) {
+          this.signalRService.notifyLocalChange('InventoryStock', 'updated', shelf.id);
+          this.notification.set({ type: 'success', message: `Added ${this.addItemForm.quantity} unit(s) to shelf "${shelf.shelfCode}".` });
+          this.closeModal();
+          this.loadShelves();
+        } else {
+          this.notification.set({ type: 'error', message: res.message || 'Failed to add item to shelf.' });
+        }
+      },
+      error: (err: HttpErrorResponse) => {
+        this.savingItem.set(false);
+        this.notification.set({ type: 'error', message: err.error?.message || 'Failed to add item to shelf.' });
+      },
+    });
   }
 
   openDeleteModal(shelf: ShelfDisplay): void {
@@ -475,55 +546,77 @@ export class ShelfLocationsComponent {
     if (!this.validateForm()) return;
     const editing = this.selectedShelf();
     if (editing) {
-      const updated: ShelfDisplay = {
-        ...editing,
-        shelfCode: this.modalForm.shelfCode,
-        shelfName: this.modalForm.shelfName,
-        warehouseId: this.modalForm.warehouseId,
-        warehouseName: this.warehouseOptions().find(w => w.id === this.modalForm.warehouseId)?.warehouseName || editing.warehouseName,
-        aisle: this.modalForm.aisle,
-        section: this.modalForm.section,
-        level: this.modalForm.level,
-        position: this.modalForm.position,
-        capacity: this.modalForm.capacity,
-        description: this.modalForm.description,
+      this.shelvesService.update({
+        id: editing.id,
+        aisle: this.modalForm.aisle.trim(),
+        rack: this.modalForm.section.trim(),
+        shelfNumber: this.modalForm.level.trim(),
+        zone: this.modalForm.shelfName.trim() || this.modalForm.description.trim() || undefined,
+        binType: this.modalForm.shelfCode.trim(),
+        capacity: Number(this.modalForm.capacity) || 100,
         isActive: this.modalForm.isActive,
-      };
-      this.shelves.update(list => list.map(s => s.id === editing.id ? updated : s));
-      this.notification.set({ type: 'success', message: `Shelf "${updated.shelfCode}" updated successfully.` });
+      }).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('ShelfLocation', 'updated', editing.id);
+            this.notification.set({ type: 'success', message: `Shelf "${this.modalForm.shelfCode}" updated successfully.` });
+            this.closeModal();
+            this.loadShelves();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to update shelf.' });
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notification.set({ type: 'error', message: err.error?.message || 'Error updating shelf.' });
+        }
+      });
     } else {
-      const newShelf: ShelfDisplay = {
-        id: 'sl-' + String(Date.now()).slice(-6),
-        shelfCode: this.modalForm.shelfCode,
-        shelfName: this.modalForm.shelfName,
+      this.shelvesService.create({
         warehouseId: this.modalForm.warehouseId,
-        warehouseName: this.warehouseOptions().find(w => w.id === this.modalForm.warehouseId)?.warehouseName || '',
-        aisle: this.modalForm.aisle,
-        section: this.modalForm.section,
-        level: this.modalForm.level,
-        position: this.modalForm.position,
-        items: 0,
-        value: 0,
-        capacity: this.modalForm.capacity,
-        occupancy: 0,
-        isActive: this.modalForm.isActive,
-        description: this.modalForm.description,
-        createdAt: new Date().toISOString(),
-        updatedAt: '',
-      };
-      this.shelves.update(list => [...list, newShelf]);
-      this.notification.set({ type: 'success', message: `Shelf "${newShelf.shelfCode}" created successfully.` });
+        aisle: this.modalForm.aisle.trim(),
+        rack: this.modalForm.section.trim(),
+        shelfNumber: this.modalForm.level.trim(),
+        zone: this.modalForm.shelfName.trim() || this.modalForm.description.trim() || undefined,
+        binType: this.modalForm.shelfCode.trim(),
+        capacity: Number(this.modalForm.capacity) || 100,
+      }).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.signalRService.notifyLocalChange('ShelfLocation', 'created', String(res.data ?? ''));
+            this.notification.set({ type: 'success', message: `Shelf "${this.modalForm.shelfCode}" created successfully.` });
+            this.closeModal();
+            this.loadShelves();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to create shelf.' });
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notification.set({ type: 'error', message: err.error?.message || 'Error creating shelf.' });
+        }
+      });
     }
-    this.closeModal();
   }
 
   confirmDelete(): void {
     const shelf = this.shelfToDelete();
     if (!shelf) return;
-    this.shelves.update(list => list.filter(s => s.id !== shelf.id));
-    this.notification.set({ type: 'success', message: `Shelf "${shelf.shelfCode}" deleted successfully.` });
-    this.closeModal();
-    this.page.set(1);
+    this.shelvesService.delete(shelf.id).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.signalRService.notifyLocalChange('ShelfLocation', 'deleted', shelf.id);
+          this.notification.set({ type: 'success', message: `Shelf "${shelf.shelfCode}" deleted successfully.` });
+          this.closeModal();
+          this.loadShelves();
+        } else {
+          this.notification.set({ type: 'error', message: res.message || 'Failed to delete shelf.' });
+          this.closeModal();
+        }
+      },
+      error: (err: HttpErrorResponse) => {
+        this.notification.set({ type: 'error', message: err.error?.message || 'Error deleting shelf.' });
+        this.closeModal();
+      }
+    });
   }
 
   exportCSV(): void {

@@ -12,7 +12,9 @@ import {
 } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { SupplierService } from '../../services/supplier.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 import { SupplierModel, CreateSupplierRequest, UpdateSupplierRequest } from '../../models/supplier.model';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../../core/utils/phone-number.util';
 
 /** TIN must be unique; empty or short values must never be sent — backend treats '' as duplicate. */
 function tinOptionalMin3(control: AbstractControl): ValidationErrors | null {
@@ -57,6 +59,7 @@ export class SupplierFormComponent implements OnInit {
   constructor(
     private fb: FormBuilder,
     private supplierService: SupplierService,
+    private signalRService: SignalRService,
     private router: Router,
     private route: ActivatedRoute
   ) {}
@@ -71,7 +74,7 @@ export class SupplierFormComponent implements OnInit {
       name: ['', [Validators.required, Validators.minLength(2)]],
       contactPerson: [''],
       email: ['', [Validators.email]],
-      phone: [''],
+      phone: [DEFAULT_COUNTRY_CODE],
       address: [''],
       tin: ['', [tinOptionalMin3]],
       isActive: [true]
@@ -133,7 +136,7 @@ export class SupplierFormComponent implements OnInit {
     if (em) {
       request.email = em;
     }
-    const ph = formValue.phone?.trim();
+    const ph = normalizePhoneForSubmit(formValue.phone);
     if (ph) {
       request.phone = ph;
     }
@@ -147,6 +150,7 @@ export class SupplierFormComponent implements OnInit {
         this.isLoading = false;
         console.log('Create supplier response:', JSON.stringify(response, null, 2));
         if (response.success !== false) {
+          this.signalRService.notifyLocalChange('Supplier', 'created', String(response.data ?? ''));
           alert('Supplier created successfully!');
           this.router.navigate(['/admin/receiving/suppliers']);
         } else {
@@ -202,8 +206,9 @@ export class SupplierFormComponent implements OnInit {
     if (formValue.email && formValue.email.trim()) {
       request.email = formValue.email.trim();
     }
-    if (formValue.phone && formValue.phone.trim()) {
-      request.phone = formValue.phone.trim();
+    const updatePhone = normalizePhoneForSubmit(formValue.phone);
+    if (updatePhone) {
+      request.phone = updatePhone;
     }
     if (formValue.address && formValue.address.trim()) {
       request.address = formValue.address.trim();
@@ -224,6 +229,7 @@ export class SupplierFormComponent implements OnInit {
         this.isLoading = false;
         console.log('Update supplier response:', JSON.stringify(response, null, 2));
         if (response.success !== false) {
+          this.signalRService?.notifyLocalChange('Supplier', 'updated', this.supplierId || '');
           alert('Supplier updated successfully!');
           this.router.navigate(['/admin/receiving/suppliers']);
         } else {
@@ -236,6 +242,11 @@ export class SupplierFormComponent implements OnInit {
         alert('Error updating supplier. Please try again.');
       }
     });
+  }
+
+  onPhoneBlur(): void {
+    const val = this.supplierForm.get('phone')?.value;
+    this.supplierForm.patchValue({ phone: ensureCountryCode(val) });
   }
 
   onCancel(): void {

@@ -7,6 +7,7 @@ import { finalize } from 'rxjs';
 import { AuthApi } from '../../services/auth-api';
 import { AuthThemeService } from '../../services/auth-theme.service';
 import { RegistrationService } from '../../../../core/services/registration.service';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode } from '../../../../core/utils/phone-number.util';
 
 @Component({
   selector: 'app-register',
@@ -49,7 +50,7 @@ export class Register {
           Validators.pattern(/^[a-zA-Z0-9_]+$/),
         ],
       ],
-      phoneNumber: ['', [Validators.required, Validators.pattern(/^\d{10}$/)]],
+      phoneNumber: [DEFAULT_COUNTRY_CODE, [Validators.required, Validators.pattern(/^\+\d[\d\s-]{7,18}$/)]],
       email: ['', [Validators.required, Validators.email, Validators.maxLength(100)]],
       department: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
       employeeCode: ['', [Validators.required, this.employeeCodeValidator.bind(this)]],
@@ -103,6 +104,11 @@ export class Register {
 
     const raw = this.registerForm.getRawValue();
 
+    const normalizedPhone = ensureCountryCode(raw.phoneNumber).replace(/[\s-]+/g, '');
+    if (normalizedPhone !== raw.phoneNumber) {
+      this.registerForm.controls.phoneNumber.setValue(normalizedPhone);
+    }
+
     // Enhanced validation and data cleaning
     const registerData = {
       username: raw.username.trim(),
@@ -113,7 +119,7 @@ export class Register {
       roleName: raw.roleName,
       department: raw.department.trim(),
       employeeCode: raw.employeeCode.trim(),
-      phoneNumber: raw.phoneNumber?.trim() || undefined,
+      phoneNumber: normalizedPhone || undefined,
     };
 
     // Client-side validation
@@ -141,7 +147,7 @@ export class Register {
             this.registerForm.reset({
               fullName: '',
               username: '',
-              phoneNumber: '',
+              phoneNumber: DEFAULT_COUNTRY_CODE,
               email: '',
               department: '',
               employeeCode: '',
@@ -235,9 +241,9 @@ export class Register {
       );
     }
 
-    // Phone number validation
-    if (data.phoneNumber && !/^\d{10}$/.test(data.phoneNumber)) {
-      errors.push('Phone number must be exactly 10 digits.');
+    // Phone number validation (must start with country code e.g. +251...)
+    if (data.phoneNumber && !/^\+\d{8,15}$/.test(String(data.phoneNumber).replace(/[\s-]+/g, ''))) {
+      errors.push('Phone number must start with country code (e.g. +251911234567).');
     }
 
     // Employee code validation
@@ -251,6 +257,11 @@ export class Register {
     }
 
     return errors;
+  }
+
+  protected onPhoneBlur(): void {
+    const val = this.registerForm.controls.phoneNumber.value;
+    this.registerForm.controls.phoneNumber.setValue(ensureCountryCode(val));
   }
 
   protected togglePasswordVisibility(): void {

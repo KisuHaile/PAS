@@ -7,6 +7,7 @@ export interface LocationDto {
   id: string;
   name?: string;
   locationType?: string;
+  isActive?: boolean;
   propertiesCount: number;
   safetyBoxesCount: number;
 }
@@ -14,12 +15,14 @@ export interface LocationDto {
 export interface CreateLocationCommand {
   name: string;
   locationType?: string;
+  isActive?: boolean;
 }
 
 export interface UpdateLocationCommand {
   id: string;
   name?: string;
   locationType?: string;
+  isActive?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })

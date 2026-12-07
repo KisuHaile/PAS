@@ -62,6 +62,12 @@ public class UpdateItemMasterCommandHandler : IRequestHandler<UpdateItemMasterCo
         typeof(ItemMaster).GetProperty(nameof(ItemMaster.UnitPrice))?.SetValue(item, request.UnitPrice);
         typeof(ItemMaster).GetProperty(nameof(ItemMaster.Status))?.SetValue(item, request.Status);
 
+        // Update QR code: if a new one is provided, replace; if null, keep existing
+        if (request.QrCode != null)
+        {
+            item.SetQrCode(request.QrCode);
+        }
+
         item.MarkUpdated();
 
         var auditTrail = new AuditTrail(

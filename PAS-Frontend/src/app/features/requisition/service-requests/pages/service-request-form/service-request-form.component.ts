@@ -1,9 +1,11 @@
-import { Component, OnInit, signal, computed, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ServiceRequestService, CreateServiceRequestRequest, CreateServiceRequestItemRequest } from '../../services/service-request.service';
 import { ApiService } from '../../../../../core/services/api.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 import { normalizePasListResponse } from '../../../../../core/utils/pas-api-json.util';
 
 interface ServiceRequestItem {
@@ -54,6 +56,8 @@ export class ServiceRequestFormComponent implements OnInit {
   private readonly serviceRequestService = inject(ServiceRequestService);
   private readonly router = inject(Router);
   private readonly apiService = inject(ApiService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   currentStep = signal(1);
   totalSteps = 3;
@@ -128,6 +132,13 @@ export class ServiceRequestFormComponent implements OnInit {
     this.initializeForms();
     this.loadAvailableItems();
     this.loadDraft();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ItemMaster', 'InventoryStock', 'ReceivingNote'].includes(evt.entityType)) {
+          this.loadAvailableItems();
+        }
+      });
   }
 
   private initializeForms(): void {
@@ -164,23 +175,17 @@ export class ServiceRequestFormComponent implements OnInit {
           .filter((row) => this.isGuid(row.id));
         this.availableItems.set(rows);
         this.availableItemsCount.set(rows.length);
-        if (rows.length === 0) {
-          this.useMockFallback();
-        }
+        this.isUsingMock.set(false);
         this.loading.set(false);
       },
       error: () => {
-        this.useMockFallback();
+        this.availableItems.set([]);
+        this.availableItemsCount.set(0);
+        this.isUsingMock.set(false);
+        this.error.set('Could not load catalog items from server.');
         this.loading.set(false);
       },
     });
-  }
-
-  private useMockFallback(): void {
-    this.availableItems.set(MOCK_CATALOG_ITEMS);
-    this.availableItemsCount.set(MOCK_CATALOG_ITEMS.length);
-    this.isUsingMock.set(true);
-    this.showNotification('info', 'Using sample catalog data — API items unavailable');
   }
 
   nextStep(): void {
@@ -358,6 +363,7 @@ export class ServiceRequestFormComponent implements OnInit {
       next: (response) => {
         this.loading.set(false);
         if (response.success) {
+          this.signalRService.notifyLocalChange('ServiceRequest', 'created', String(response.data ?? ''));
           localStorage.removeItem('serviceRequestDraft');
           this.showSuccessModal.set(true);
         } else {

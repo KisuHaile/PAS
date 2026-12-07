@@ -1,8 +1,10 @@
-﻿using Application.Features.Users.Authentication.Commands;
+using Application.Features.Users.Authentication.Commands;
 using Application.Features.Users.Authentication.Dtos;
 using Application.Features.Users.Authentication.Queries;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using PAS.API.Hubs;
 using PAS.API.Models.Responses;
 using Swashbuckle.AspNetCore.Annotations;
 
@@ -12,10 +14,23 @@ namespace PAS.API.Controllers;
 public class UsersController : BaseApiController
 {
     private readonly ILogger<UsersController> _logger;
+    private readonly IHubContext<NotificationHub> _hubContext;
 
-    public UsersController(ILogger<UsersController> logger)
+    public UsersController(ILogger<UsersController> logger, IHubContext<NotificationHub> hubContext)
     {
         _logger = logger;
+        _hubContext = hubContext;
+    }
+
+    private async Task BroadcastUserChange(string action, Guid entityId)
+    {
+        await _hubContext.Clients.All.SendAsync("EntityChanged", new
+        {
+            EntityType = "User",
+            Action = action,
+            EntityId = entityId,
+            Timestamp = DateTime.UtcNow
+        });
     }
 
     /// <summary>
@@ -84,6 +99,7 @@ public class UsersController : BaseApiController
     {
         _logger.LogInformation("Creating new user: {Username}", command.Username);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastUserChange("created", result.Data);
         return HandleResult(result);
     }
 
@@ -104,6 +120,7 @@ public class UsersController : BaseApiController
 
         _logger.LogInformation("Updating user: {Id}", id);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastUserChange("updated", id);
         return HandleResult(result);
     }
 
@@ -120,6 +137,7 @@ public class UsersController : BaseApiController
         _logger.LogInformation("Deleting user: {Id}", id);
         var command = new DeleteUserCommand(id);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastUserChange("deleted", id);
         return HandleResult(result);
     }
 
@@ -135,6 +153,7 @@ public class UsersController : BaseApiController
         _logger.LogInformation("Activating user: {Id}", id);
         var command = new ActivateUserCommand(id);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastUserChange("updated", id);
         return HandleResult(result);
     }
 
@@ -150,6 +169,7 @@ public class UsersController : BaseApiController
         _logger.LogInformation("Deactivating user: {Id}", id);
         var command = new DeactivateUserCommand(id);
         var result = await Mediator.Send(command);
+        if (result.Succeeded) await BroadcastUserChange("updated", id);
         return HandleResult(result);
     }
 }

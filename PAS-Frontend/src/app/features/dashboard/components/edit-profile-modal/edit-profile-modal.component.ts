@@ -19,6 +19,7 @@ import { OnInit } from '@angular/core';
 import { FaceDetectionService } from '../../../../core/services/face-detection.service';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../../core/services/auth.service';
+import { ensureCountryCode } from '../../../../core/utils/phone-number.util';
 
 @Component({
   selector: 'app-edit-profile-modal',
@@ -72,7 +73,7 @@ export class EditProfileModalComponent {
         department: user.department || '',
         position: user.position || '',
         email: user.email || '',
-        phone: user.phone || '',
+        phone: ensureCountryCode(user.phone),
         joinDate: user.joinDate || '',
         username: user.username || '',
         password: '', // Keep empty for security

@@ -77,7 +77,7 @@
     <a class="shortcut" routerLink="/admin/inventory"><i class="bi bi-boxes"></i> Inventory</a>
     <a class="shortcut" routerLink="/admin/notifications"><i class="bi bi-bell"></i> Notifications</a>
     <a class="shortcut" routerLink="/admin/users"><i class="bi bi-people"></i> Users</a>
-    <a class="shortcut" routerLink="/admin/reports/valuation"><i class="bi bi-graph-up-arrow"></i> Reports</a>
+    <a class="shortcut" routerLink="/admin/reports"><i class="bi bi-graph-up-arrow"></i> Reports</a>
   </nav>
 
   <section class="summary">
@@ -112,13 +112,62 @@
     <a class="action-btn primary" routerLink="/admin/requisitions">
       <i class="bi bi-inboxes"></i> View Requisitions
     </a>
-    <a class="action-btn secondary" routerLink="/admin/reports/valuation">
+    <a class="action-btn secondary" routerLink="/admin/reports">
       <i class="bi bi-file-bar-graph"></i> Reports
     </a>
     <a class="action-btn secondary" routerLink="/admin/notifications">
       <i class="bi bi-bell"></i> Notifications
     </a>
   </div>
+
+  <section class="panel">
+    <div class="panel-header">
+      <div>
+        <h3 class="panel-title"><i class="bi bi-buildings"></i> Registered Properties</h3>
+        <p class="panel-desc">
+          {{ registeredProperties().length }} {{ registeredProperties().length === 1 ? 'property' : 'properties' }} registered in the system
+          &middot; Total Price: <strong>{{ formatMoney(totalRegisteredPropertyPrice()) }}</strong>
+        </p>
+      </div>
+      <div class="panel-actions">
+        <a class="action-btn secondary small" routerLink="/admin/properties">
+          <i class="bi bi-eye"></i> View All
+        </a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tag #</th>
+            <th>Property Name</th>
+            <th>Type</th>
+            <th>Category</th>
+            <th>Location</th>
+            <th class="text-center">Qty</th>
+            <th>Unit Price</th>
+            <th>Total Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (prop of registeredProperties(); track prop.id) {
+            <tr class="req-row" routerLink="/admin/properties">
+              <td><strong>{{ prop.tagNumber }}</strong></td>
+              <td>{{ prop.name }}</td>
+              <td>{{ prop.typeName || '—' }}</td>
+              <td>{{ prop.categoryName || '—' }}</td>
+              <td>{{ prop.locationName || '—' }}</td>
+              <td class="text-center"><span class="qty-badge">{{ prop.quantity }}</span></td>
+              <td>{{ formatMoney(prop.unitPrice) }}</td>
+              <td><strong>{{ formatMoney(prop.totalValue) }}</strong></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="8" class="empty-cell">No properties registered yet.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
 
   <section class="charts-row">
     <div class="chart-card">
@@ -208,8 +257,8 @@
     <div class="chart-card">
       <div class="chart-header">
         <h3><i class="bi bi-shield-check"></i> Compliance Score</h3>
-        <span class="chart-badge" [class.text-green]="complianceScore() >= 85" [class.text-amber]="complianceScore() >= 70 && complianceScore() < 85" [class.text-red]="complianceScore() < 70">
-          {{ complianceScore() >= 85 ? 'Good' : complianceScore() >= 70 ? 'Fair' : 'Needs work' }}
+        <span class="chart-badge" [class.text-green]="totalRequisitions() > 0 && complianceScore() >= 85" [class.text-amber]="totalRequisitions() > 0 && complianceScore() >= 70 && complianceScore() < 85" [class.text-red]="totalRequisitions() > 0 && complianceScore() < 70">
+          {{ totalRequisitions() === 0 ? 'No requisitions' : complianceScore() >= 85 ? 'Good' : complianceScore() >= 70 ? 'Fair' : 'Needs work' }}
         </span>
       </div>
       <div class="chart-body chart-body--center">
@@ -250,7 +299,7 @@
         <div>
           <h3 class="panel-title"><i class="bi bi-inboxes"></i> Recent Requisitions</h3>
           <p class="panel-desc">
-            @if (requisitionsFromApi()) { Latest from API } @else { Showing sample data }
+            @if (requisitionsFromApi()) { Latest from system } @else { Live requisitions }
           </p>
         </div>
         <div class="panel-actions">
@@ -394,23 +443,27 @@
         <span class="chart-badge">{{ topRequestedItems().length }} items</span>
       </div>
       <div class="chart-body">
-        <div class="top-items-compact">
-          @for (item of topRequestedItems(); track item.id) {
-            <div class="top-item-row">
-              <div class="top-item-icon" [style.background]="getCategoryColor(item.category) + '20'" [style.color]="getCategoryColor(item.category)">
-                <i class="bi bi-box-seam"></i>
+        @if (topRequestedItems().length === 0) {
+          <div class="chart-empty">No requested items yet.</div>
+        } @else {
+          <div class="top-items-compact">
+            @for (item of topRequestedItems(); track item.id) {
+              <div class="top-item-row">
+                <div class="top-item-icon" [style.background]="getCategoryColor(item.category) + '20'" [style.color]="getCategoryColor(item.category)">
+                  <i class="bi bi-box-seam"></i>
+                </div>
+                <div class="top-item-info">
+                  <span class="top-item-name">{{ item.name }}</span>
+                  <span class="top-item-cat">{{ item.category }}</span>
+                </div>
+                <div class="top-item-stats">
+                  <span class="top-item-qty">{{ item.quantity }}</span>
+                  <span class="top-item-reqs">{{ item.requests }} req</span>
+                </div>
               </div>
-              <div class="top-item-info">
-                <span class="top-item-name">{{ item.name }}</span>
-                <span class="top-item-cat">{{ item.category }}</span>
-              </div>
-              <div class="top-item-stats">
-                <span class="top-item-qty">{{ item.quantity }}</span>
-                <span class="top-item-reqs">{{ item.requests }} req</span>
-              </div>
-            </div>
-          }
-        </div>
+            }
+          </div>
+        }
       </div>
     </div>
   </section>

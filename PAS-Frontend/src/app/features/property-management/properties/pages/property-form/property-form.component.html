@@ -1,4 +1,4 @@
-﻿<div class="property-form-container">
+<div class="property-form-container">
   <div class="page-header gradient-header">
     <div class="header-icon">
       <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -6,8 +6,8 @@
       </svg>
     </div>
     <div class="header-content">
-      <h1>Add New Property</h1>
-      <p class="subtitle">Register a new asset in the system</p>
+      <h1>{{ isEditMode() ? 'Edit Property' : 'Add New Property' }}</h1>
+      <p class="subtitle">{{ isEditMode() ? 'Update existing asset details' : 'Register a new asset in the system' }}</p>
     </div>
     <div class="header-actions">
       <button class="btn btn-secondary" (click)="requestCancel()">
@@ -74,6 +74,53 @@
             <label>Description</label>
             <textarea [(ngModel)]="formData().description" rows="3" placeholder="Brief description of the property"></textarea>
           </div>
+          <div class="form-field full-width">
+            <label><i class="bi bi-qr-code-scan"></i> Property QR Code (Company QR or Auto-Generated)</label>
+            <div class="input-group">
+              <input
+                type="text"
+                [(ngModel)]="formData().qrCode"
+                (ngModelChange)="refreshQrPreview()"
+                placeholder="Scan company QR code, paste code, or leave blank to auto-generate"
+              >
+              <button type="button" class="input-btn" (click)="openQrScanner()" title="Scan using camera or image">
+                <i class="bi bi-camera"></i> Scan QR
+              </button>
+              <button type="button" class="input-btn" (click)="generateSystemQr()" title="Generate system QR code">
+                <i class="bi bi-qr-code"></i> Generate
+              </button>
+            </div>
+            @if (qrPreviewUrl(); as qrImg) {
+              <div style="margin-top: 0.75rem; display: flex; align-items: flex-start; gap: 1rem; padding: 0.75rem; border: 1px solid #e2e8f0; border-radius: 0.75rem; background: #f8fafc;">
+                <img [src]="qrImg" alt="Property QR Code" style="width: 96px; height: 96px; background: #fff; padding: 0.35rem; border-radius: 0.5rem; border: 1px solid #cbd5e1;">
+                <div style="display: flex; flex-direction: column; gap: 0.35rem; flex: 1;">
+                  <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                    <strong style="font-size: 0.85rem;">QR Code Ready</strong>
+                    @if (decodedQr(); as dec) {
+                      <span style="font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; background: #e0e7ff; color: #3730a3;">
+                        {{ dec.format }}
+                      </span>
+                    }
+                  </div>
+                  <code style="font-size: 0.78rem; color: #475569; word-break: break-all;">{{ formData().qrCode }}</code>
+                  @if (decodedQr(); as dec) {
+                    @if (dec.fields.length > 0) {
+                      <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.15rem;">
+                        @for (f of dec.fields; track f.key) {
+                          <span style="font-size: 0.74rem; padding: 0.15rem 0.45rem; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 0.375rem;">
+                            <strong>{{ f.key }}:</strong> {{ f.value }}
+                          </span>
+                        }
+                      </div>
+                    }
+                  }
+                  <button type="button" class="btn btn-secondary" style="width: fit-content; padding: 0.35rem 0.75rem; font-size: 0.8rem; margin-top: 0.25rem;" (click)="downloadPropertyQr()">
+                    <i class="bi bi-download"></i> Download QR PNG
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
         </div>
 
         <h3><i class="bi bi-tags"></i> Classification</h3>
@@ -82,7 +129,7 @@
             <label>Property Type <span class="required">*</span></label>
             <select [(ngModel)]="formData().propertyType">
               <option value="">Select Type</option>
-              @for (type of propertyTypes; track type.value) {
+              @for (type of propertyTypes(); track type.value) {
                 <option [value]="type.value">{{ type.icon }} {{ type.label }}</option>
               }
             </select>
@@ -91,7 +138,7 @@
             <label>Category <span class="required">*</span></label>
             <select [(ngModel)]="formData().category">
               <option value="">Select Category</option>
-              @for (cat of categories; track cat.value) {
+              @for (cat of categories(); track cat.value) {
                 <option [value]="cat.value">{{ cat.label }}</option>
               }
             </select>
@@ -153,19 +200,28 @@
         <h3><i class="bi bi-geo-alt"></i> Location Details</h3>
         <div class="form-grid">
           <div class="form-field full-width">
+            <label>Location Type</label>
+            <select [ngModel]="selectedLocationType()" (ngModelChange)="onLocationTypeChange($event)">
+              <option value="">All Active Location Types</option>
+              @for (locType of availableLocationTypes(); track locType) {
+                <option [value]="locType">{{ locType }}</option>
+              }
+            </select>
+          </div>
+          <div class="form-field full-width">
             <label>Location <span class="required">*</span></label>
-            <select [(ngModel)]="formData().location">
+            <select [ngModel]="formData().location" (ngModelChange)="onLocationChange($event)">
               <option value="">Select Location</option>
-              @for (loc of locations; track loc.value) {
-                <option [value]="loc.value">{{ loc.label }}</option>
+              @for (loc of filteredLocations(); track loc.value) {
+                <option [value]="loc.value">{{ loc.label }} ({{ loc.locationType }})</option>
               }
             </select>
           </div>
           <div class="form-field full-width">
             <label>Safety Box</label>
-            <select [(ngModel)]="formData().safetyBox">
+            <select [(ngModel)]="formData().safetyBox" (ngModelChange)="onSafetyBoxChange()">
               <option value="">Select Box</option>
-              @for (box of safetyBoxes; track box.value) {
+              @for (box of filteredSafetyBoxes(); track box.value) {
                 <option [value]="box.value">{{ box.label }}</option>
               }
             </select>
@@ -175,7 +231,7 @@
               <label>Shelf / Bin</label>
               <select [(ngModel)]="formData().shelf">
                 <option value="">Select Shelf</option>
-                @for (shelf of shelves; track shelf.value) {
+                @for (shelf of shelves(); track shelf.value) {
                   <option [value]="shelf.value">{{ shelf.label }}</option>
                 }
               </select>
@@ -269,12 +325,20 @@
       }
       @if (currentStep() === totalSteps) {
         <button class="btn btn-primary" (click)="submitForm()">
-          <i class="bi bi-check-lg"></i> Submit
+          <i class="bi bi-check-lg"></i> {{ isEditMode() ? 'Update Property' : 'Submit' }}
         </button>
       }
     </div>
   </div>
 </div>
+
+@if (showQrScanner()) {
+  <app-qr-scanner-modal
+    title="Scan Property QR / Barcode"
+    (scanned)="onQrScanned($event)"
+    (closed)="showQrScanner.set(false)"
+  />
+}
 
 @if (showCancelConfirm()) {
   <div class="modal-overlay" (click)="cancelDismiss()">
@@ -308,8 +372,8 @@
         <div class="success-icon">
           <i class="bi bi-check-circle-fill"></i>
         </div>
-        <h3>Property Registered!</h3>
-        <p>Property <strong>{{ formData().tagNumber || formData().propertyName }}</strong> has been successfully registered in the system.</p>
+        <h3>{{ isEditMode() ? 'Property Updated!' : 'Property Registered!' }}</h3>
+        <p>Property <strong>{{ formData().tagNumber || formData().propertyName }}</strong> has been successfully {{ isEditMode() ? 'updated' : 'registered' }} in the system.</p>
         <div class="success-details">
           <div class="success-detail-item">
             <span>Name</span>

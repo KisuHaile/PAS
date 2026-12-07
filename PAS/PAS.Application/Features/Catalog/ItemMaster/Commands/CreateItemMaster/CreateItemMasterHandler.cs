@@ -45,7 +45,8 @@ public class CreateItemMasterCommandHandler : IRequestHandler<CreateItemMasterCo
             request.RequiresInspection,
             request.MinStockLevel,
             request.UnitPrice,
-            request.Status);
+            request.Status,
+            request.QrCode);
 
         _context.ItemMasters.Add(item);
         await _context.SaveChangesAsync(cancellationToken);

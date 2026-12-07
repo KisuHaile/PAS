@@ -1,10 +1,12 @@
-import { ChangeDetectionStrategy, Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 import { InventoryService, StockMovementDto } from '../../../../core/services/inventory.service';
 import { MovementTrendDto, ReportsService, StockMovementDetailDto } from '../../../../core/services/reports.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 type MovementType = 'Inflow' | 'Outflow' | 'Transfer' | 'Adjustment' | 'Other';
 
@@ -80,66 +82,6 @@ function getMonday(d: Date): Date {
   return date;
 }
 
-function createMockMovements(): Movement[] {
-  const now = new Date();
-  const items: Array<{ item: string; sku: string }> = [
-    { item: 'Office Laptop', sku: 'LAP-HP-001' },
-    { item: 'Office Chair', sku: 'CHR-STD-001' },
-    { item: 'Desk Printer', sku: 'PRT-JET-001' },
-    { item: 'Printer Paper', sku: 'PAP-A4-001' },
-    { item: 'Wireless Mouse', sku: 'MOU-WL-001' },
-    { item: 'Mechanical Keyboard', sku: 'KEY-MC-001' },
-    { item: 'Monitor 24"', sku: 'MON-24-001' },
-    { item: 'Desk Lamp', sku: 'LMP-DK-001' },
-    { item: 'USB-C Hub', sku: 'USB-HB-001' },
-    { item: 'Headset', sku: 'HDS-BT-001' },
-  ];
-  const users = ['John Doe', 'Jane Smith', 'Mike Johnson', 'Sarah Wilson', 'David Chen'];
-
-  const records: Array<{
-    type: MovementType;
-    itemIdx: number;
-    qty: number;
-    refNum: string;
-    userIdx: number;
-    note: string;
-    daysAgo: number;
-  }> = [
-    { type: 'Inflow', itemIdx: 0, qty: 10, refNum: 'GRN-2026-0401', userIdx: 0, note: 'Supplier delivery - HP ProBook', daysAgo: 84 },
-    { type: 'Outflow', itemIdx: 1, qty: 5, refNum: 'SIV-2026-0301', userIdx: 1, note: 'Issued to Admin department', daysAgo: 80 },
-    { type: 'Inflow', itemIdx: 3, qty: 50, refNum: 'GRN-2026-0402', userIdx: 2, note: 'Bulk paper order from supplier', daysAgo: 75 },
-    { type: 'Transfer', itemIdx: 0, qty: 3, refNum: 'TRF-2026-0201', userIdx: 3, note: 'Transferred to Branch A', daysAgo: 70 },
-    { type: 'Outflow', itemIdx: 2, qty: 2, refNum: 'SIV-2026-0302', userIdx: 0, note: 'IT department replacement', daysAgo: 65 },
-    { type: 'Adjustment', itemIdx: 1, qty: -1, refNum: 'ADJ-2026-0101', userIdx: 4, note: 'Count correction - damaged unit', daysAgo: 60 },
-    { type: 'Inflow', itemIdx: 4, qty: 20, refNum: 'GRN-2026-0403', userIdx: 1, note: 'New peripheral stock', daysAgo: 55 },
-    { type: 'Outflow', itemIdx: 5, qty: 8, refNum: 'SIV-2026-0303', userIdx: 2, note: 'Equipment for new hires', daysAgo: 50 },
-    { type: 'Inflow', itemIdx: 6, qty: 5, refNum: 'GRN-2026-0404', userIdx: 3, note: 'Monitor shipment arrived', daysAgo: 45 },
-    { type: 'Outflow', itemIdx: 3, qty: 20, refNum: 'SIV-2026-0304', userIdx: 0, note: 'Office consumables', daysAgo: 40 },
-    { type: 'Transfer', itemIdx: 2, qty: 1, refNum: 'TRF-2026-0202', userIdx: 4, note: 'Cross-warehouse transfer', daysAgo: 35 },
-    { type: 'Adjustment', itemIdx: 4, qty: 2, refNum: 'ADJ-2026-0102', userIdx: 1, note: 'Physical count adjustment', daysAgo: 30 },
-    { type: 'Inflow', itemIdx: 7, qty: 15, refNum: 'GRN-2026-0405', userIdx: 2, note: 'Lighting equipment stock', daysAgo: 28 },
-    { type: 'Outflow', itemIdx: 8, qty: 10, refNum: 'SIV-2026-0305', userIdx: 3, note: 'Accessories issued', daysAgo: 25 },
-    { type: 'Inflow', itemIdx: 9, qty: 8, refNum: 'GRN-2026-0406', userIdx: 0, note: 'Headset restock', daysAgo: 20 },
-    { type: 'Outflow', itemIdx: 6, qty: 2, refNum: 'SIV-2026-0306', userIdx: 1, note: 'Executive office setup', daysAgo: 15 },
-    { type: 'Adjustment', itemIdx: 5, qty: -3, refNum: 'ADJ-2026-0103', userIdx: 4, note: 'Inventory variance correction', daysAgo: 12 },
-    { type: 'Transfer', itemIdx: 9, qty: 4, refNum: 'TRF-2026-0203', userIdx: 2, note: 'Transfer to satellite office', daysAgo: 8 },
-    { type: 'Inflow', itemIdx: 1, qty: 10, refNum: 'GRN-2026-0407', userIdx: 3, note: 'Chair order fulfillment', daysAgo: 5 },
-    { type: 'Outflow', itemIdx: 0, qty: 1, refNum: 'SIV-2026-0307', userIdx: 0, note: 'New employee laptop', daysAgo: 1 },
-  ];
-
-  return records.map((r, i) => ({
-    id: `mov-${String(i + 1).padStart(3, '0')}`,
-    dateTime: addDays(now, -r.daysAgo).toISOString(),
-    type: r.type,
-    item: items[r.itemIdx].item,
-    sku: items[r.itemIdx].sku,
-    quantity: r.type === 'Outflow' ? -Math.abs(r.qty) : Math.abs(r.qty),
-    refNumber: r.refNum,
-    performedBy: users[r.userIdx],
-    notes: r.note,
-  }));
-}
-
 @Component({
   selector: 'app-stock-movements',
   standalone: true,
@@ -149,11 +91,22 @@ function createMockMovements(): Movement[] {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StockMovementsComponent implements OnInit, OnDestroy {
-  private inventory = inject(InventoryService);
+  private readonly inventory = inject(InventoryService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  private readonly syncEntities = new Set([
+    'InventoryStock',
+    'ReceivingNote',
+    'Inspection',
+    'StoreIssueVoucher',
+    'TransferRecord',
+    'DisposalRecord',
+  ]);
 
   searchTerm = signal('');
   typeFilter = signal<string>('All');
-  dateFrom = signal(toYmd(addDays(new Date(), -84)));
+  dateFrom = signal(toYmd(addDays(new Date(), -180)));
   dateTo = signal(toYmd(new Date()));
 
   loading = signal(false);
@@ -319,6 +272,13 @@ export class StockMovementsComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadMovements();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt && this.syncEntities.has(evt.entityType)) {
+          this.loadMovements();
+        }
+      });
   }
 
   ngOnDestroy(): void {
@@ -339,19 +299,20 @@ export class StockMovementsComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (res) => {
           this.loading.set(false);
-          if (res.success !== false && Array.isArray(res.data) && res.data.length > 0) {
+          if (res.success !== false && Array.isArray(res.data)) {
             this.allMovements.set(res.data.map((d) => this.mapDto(d)));
           } else {
-            this.allMovements.set(createMockMovements());
-            this.isUsingMock.set(true);
-            this.showNotification('Using sample data - API unavailable', 'info');
+            this.allMovements.set([]);
+            this.loadError.set(res.message || 'Unable to load stock movements.');
+            this.showNotification(res.message || 'Failed to load stock movements', 'error');
           }
         },
         error: () => {
           this.loading.set(false);
-          this.allMovements.set(createMockMovements());
-          this.isUsingMock.set(true);
-          this.showNotification('Using sample data - API unavailable', 'info');
+          this.allMovements.set([]);
+          this.isUsingMock.set(false);
+          this.loadError.set('Unable to load stock movements from server.');
+          this.showNotification('Failed to load stock movements', 'error');
         },
       });
   }
@@ -359,24 +320,25 @@ export class StockMovementsComponent implements OnInit, OnDestroy {
   private mapDto(d: StockMovementDto): Movement {
     return {
       id: d.id,
-      dateTime: d.movementDate || new Date().toISOString(),
-      type: this.mapMovementType(d.movementType, d.referenceType),
+      dateTime: d.movementDate || '',
+      type: this.mapMovementType(d.movementType, d.referenceType, Number(d.quantity) || 0),
       item: d.itemName || '\u2014',
       sku: d.sku || '\u2014',
       quantity: Number(d.quantity) || 0,
-      refNumber: d.referenceNumber || '\u2014',
-      performedBy: d.performedBy || '\u2014',
+      refNumber: d.referenceNumber || d.referenceType || '\u2014',
+      performedBy: d.performedBy || 'System',
       notes: d.notes || '',
     };
   }
 
-  private mapMovementType(movementType: string, referenceType?: string): MovementType {
+  private mapMovementType(movementType: string, referenceType?: string, quantity: number = 0): MovementType {
     const u = `${movementType || ''} ${referenceType || ''}`.toUpperCase();
     if (u.includes('TRANSFER')) return 'Transfer';
     if (u.includes('ADJUST')) return 'Adjustment';
-    if (u.includes('IN') || u.includes('RECEIV') || u.includes('GRN')) return 'Inflow';
-    if (u.includes('OUT') || u.includes('ISSUE') || u.includes('SIV')) return 'Outflow';
-    if ((Number(movementType) || 0) > 0) return 'Inflow';
+    if (u.includes('INITIAL') || u.includes('IN') || u.includes('RECEIV') || u.includes('GRN')) return 'Inflow';
+    if (u.includes('OUT') || u.includes('ISSUE') || u.includes('SIV') || u.includes('DISPOS')) return 'Outflow';
+    if (quantity > 0) return 'Inflow';
+    if (quantity < 0) return 'Outflow';
     return 'Adjustment';
   }
 

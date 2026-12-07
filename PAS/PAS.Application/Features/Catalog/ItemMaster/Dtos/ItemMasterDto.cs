@@ -17,6 +17,7 @@ public class ItemMasterDto : IMapFrom<ItemMaster>
     public int AvailableStock { get; set; }
     public decimal UnitPrice { get; set; }
     public string Status { get; set; } = "Active";
+    public string? QrCode { get; set; }
 
     public void Mapping(Profile profile)
     {

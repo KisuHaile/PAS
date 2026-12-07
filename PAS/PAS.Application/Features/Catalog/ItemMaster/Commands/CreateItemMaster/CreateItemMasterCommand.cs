@@ -14,4 +14,9 @@ public record CreateItemMasterCommand : IRequest<Result<Guid>>
     public int MinStockLevel { get; init; }
     public decimal UnitPrice { get; init; }
     public string Status { get; init; } = "Active";
+    /// <summary>
+    /// Optional company-provided QR code / barcode value.
+    /// If omitted, the system auto-generates a unique QR payload.
+    /// </summary>
+    public string? QrCode { get; init; }
 }

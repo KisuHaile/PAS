@@ -9,6 +9,8 @@ namespace Domain.PropertyManagement
 
         public string LocationType { get; private set; }
 
+        public bool IsActive { get; private set; } = true;
+
         public ICollection<Property> Properties { get; private set; } = new List<Property>();
 
         public ICollection<SafetyBox> SafetyBoxes { get; private set; } = new List<SafetyBox>();
@@ -17,10 +19,23 @@ namespace Domain.PropertyManagement
         {
         }
 
-        public PropertyLocation(string name, string type)
+        public PropertyLocation(string name, string type, bool isActive = true)
         {
             Name = name;
             LocationType = type;
+            IsActive = isActive;
+        }
+
+        public void Update(string name, string type, bool isActive)
+        {
+            Name = name;
+            LocationType = type;
+            IsActive = isActive;
+        }
+
+        public void SetActive(bool isActive)
+        {
+            IsActive = isActive;
         }
     }
 }

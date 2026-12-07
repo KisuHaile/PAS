@@ -1,7 +1,9 @@
-import { Component, signal, computed, OnInit, inject } from '@angular/core';
+import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivityLogsService, ActivityLogDto } from '../../../../core/services/activity-logs.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface LogEntry extends ActivityLogDto {
   id: string;
@@ -43,6 +45,8 @@ const MOCK_LOGS: LogEntry[] = [
 })
 export class ActivityLogsComponent implements OnInit {
   private readonly activityLogsService = inject(ActivityLogsService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   showDetailsModal = signal(false);
   selectedLog = signal<LogEntry | null>(null);
@@ -62,29 +66,29 @@ export class ActivityLogsComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadLogs();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.loadLogs();
+      });
   }
 
   loadLogs(): void {
     this.loading.set(true);
     this.activityLogsService.getAll().subscribe({
       next: (logs) => {
-        if (logs.length) {
-          this.activityLogs.set(logs as LogEntry[]);
-          this.totalLogs.set(logs.length);
-          this.useMockData.set(false);
-        } else {
-          this.fallback();
-        }
+        this.activityLogs.set((logs ?? []) as LogEntry[]);
+        this.totalLogs.set(logs?.length ?? 0);
+        this.useMockData.set(false);
         this.loading.set(false);
       },
-      error: () => { this.fallback(); this.loading.set(false); }
+      error: () => {
+        this.activityLogs.set([]);
+        this.totalLogs.set(0);
+        this.useMockData.set(false);
+        this.loading.set(false);
+      }
     });
-  }
-
-  private fallback(): void {
-    this.activityLogs.set(MOCK_LOGS);
-    this.totalLogs.set(MOCK_LOGS.length);
-    this.useMockData.set(true);
   }
 
   filteredLogs = computed(() => {

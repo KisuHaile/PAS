@@ -15,4 +15,8 @@ public record UpdateItemMasterCommand : IRequest<Result>
     public int MinStockLevel { get; init; }
     public decimal UnitPrice { get; init; }
     public string Status { get; init; } = "Active";
+    /// <summary>
+    /// Pass a company QR/barcode to override the auto-generated one, or null to keep existing.
+    /// </summary>
+    public string? QrCode { get; init; }
 }

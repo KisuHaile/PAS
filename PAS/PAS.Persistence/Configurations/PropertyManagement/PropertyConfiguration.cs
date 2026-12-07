@@ -29,6 +29,9 @@ namespace Persistence.Configurations.PropertyManagement
                 .IsRequired()
                 .HasDefaultValue(1);
 
+            builder.Property(p => p.QrCode)
+                .HasMaxLength(500);
+
             builder.HasOne(p => p.PropertyType)
                 .WithMany(pt => pt.Properties)
                 .HasForeignKey(p => p.PropertyTypeId)

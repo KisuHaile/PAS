@@ -1,6 +1,9 @@
-import { Component, signal, computed, OnInit } from '@angular/core';
+import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { InspectionsService, InspectionDto } from '../../../../core/services/inspections.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface InspectionChecklist {
   packaging: boolean;
@@ -56,6 +59,10 @@ const CHART_PARTIAL = [3, 5, 2, 4, 3, 6, 2, 4];
   styleUrls: ['./inspection-logs.component.scss'],
 })
 export class InspectionLogsComponent implements OnInit {
+  private readonly inspectionsService = inject(InspectionsService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
+
   searchTerm = signal('');
   dateStart = signal('');
   dateEnd = signal('');
@@ -144,22 +151,81 @@ export class InspectionLogsComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.chartPass.set(CHART_PASS);
-    this.chartFail.set(CHART_FAIL);
-    this.chartPartial.set(CHART_PARTIAL);
     this.loadLogs();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['Inspection', 'ReceivingNote', 'InventoryStock'].includes(evt.entityType)) {
+          this.loadLogs();
+        }
+      });
   }
 
   loadLogs(): void {
     this.loading.set(true);
     this.error.set(null);
-    try {
-      this.allLogs.set(MOCK_LOGS);
-      this.useMockData.set(true);
-    } catch {
-      this.error.set('Failed to load inspection logs');
+    this.inspectionsService.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
+      next: (res: any) => {
+        const list: InspectionDto[] = Array.isArray(res?.data?.items)
+          ? res.data.items
+          : Array.isArray(res?.data) ? res.data : [];
+        const mapped: InspectionLog[] = list.map((d) => {
+          const items = Array.isArray(d.items) ? d.items : [];
+          const hasRejected = items.some((i) => Number(i.rejectedQuantity || 0) > 0);
+          const hasAccepted = items.some((i) => Number(i.acceptedQuantity || 0) > 0);
+          const result: InspectionLog['result'] = d.isPassed
+            ? 'Pass'
+            : (hasAccepted && hasRejected ? 'Partial' : 'Fail');
+          const itemNames = items.map((i) => i.itemName).filter(Boolean).join(', ') || 'Received Items';
+          const dateStr = d.inspectionDate ? new Date(d.inspectionDate).toISOString().split('T')[0] : '';
+          return {
+            id: d.id,
+            date: dateStr,
+            grnNumber: d.grnNumber || '—',
+            itemName: itemNames,
+            inspectorName: d.inspectorName || 'Inspector',
+            result,
+            details: `${d.receivedQuantity || 0} units inspected`,
+            checklist: {
+              packaging: true,
+              physicalCondition: d.isPassed,
+              serialNumbers: true,
+              accessories: true,
+              powerOnTest: d.isPassed,
+            },
+            comments: d.deviationNotes || '',
+            disposition: d.isPassed ? 'Released to stock' : 'Quarantined / Rejected',
+            supplierName: '',
+          };
+        });
+        this.allLogs.set(mapped);
+        this.useMockData.set(false);
+        this.updateChartsFromLogs(mapped);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.allLogs.set([]);
+        this.useMockData.set(false);
+        this.updateChartsFromLogs([]);
+        this.error.set('Could not load inspection logs from server.');
+        this.loading.set(false);
+      }
+    });
+  }
+
+  private updateChartsFromLogs(logs: InspectionLog[]): void {
+    if (logs.length === 0) {
+      this.chartPass.set(this.weekLabels.map(() => 0));
+      this.chartFail.set(this.weekLabels.map(() => 0));
+      this.chartPartial.set(this.weekLabels.map(() => 0));
+      return;
     }
-    this.loading.set(false);
+    const passCount = logs.filter(l => l.result === 'Pass').length;
+    const failCount = logs.filter(l => l.result === 'Fail').length;
+    const partialCount = logs.filter(l => l.result === 'Partial').length;
+    this.chartPass.set(this.weekLabels.map((_, idx) => idx === this.weekLabels.length - 1 ? passCount * 10 : 0));
+    this.chartFail.set(this.weekLabels.map((_, idx) => idx === this.weekLabels.length - 1 ? failCount * 10 : 0));
+    this.chartPartial.set(this.weekLabels.map((_, idx) => idx === this.weekLabels.length - 1 ? partialCount * 10 : 0));
   }
 
   onSearch(value: string): void { this.searchTerm.set(value); this.currentPage.set(1); }

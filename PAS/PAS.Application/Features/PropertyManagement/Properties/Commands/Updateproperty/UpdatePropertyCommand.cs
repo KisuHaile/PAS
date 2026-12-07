@@ -18,4 +18,5 @@ public record UpdatePropertyCommand : IRequest<Result>
     public Guid LocationId { get; init; }
     public Guid? SafetyBoxId { get; init; }
     public int? ShelfNumber { get; init; }
+    public string? QrCode { get; init; }
 }

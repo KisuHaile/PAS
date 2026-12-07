@@ -224,6 +224,15 @@
                 <span class="box-number">{{ box.boxNumber }}</span>
               </div>
               <div class="box-location">{{ box.location }}</div>
+              <div class="security-icons" style="margin-bottom:0.5rem;display:flex;gap:0.45rem;align-items:center;font-size:0.85rem;color:var(--text-color-secondary)">
+                @if (box.keyCardRequired) { <i class="bi bi-credit-card-2-front" title="Key card required"></i> }
+                @if (box.biometricAccess) { <i class="bi bi-fingerprint" title="Biometric access"></i> }
+                @if (box.cctvMonitored) { <i class="bi bi-camera-video" title="CCTV monitored"></i> }
+                @if (box.access247) { <i class="bi bi-clock-history" title="24/7 access"></i> }
+                @if (!box.keyCardRequired && !box.biometricAccess && !box.cctvMonitored && !box.access247) {
+                  <span class="text-muted" style="font-size:0.75rem">No security features</span>
+                }
+              </div>
               <div class="box-occupancy-bar">
                 <div class="occ-track">
                   <div class="occ-fill" [style.width.%]="getOccupancyPct(box)" [style.background]="getOccupancyColor(getOccupancyPct(box))"></div>
@@ -303,7 +312,8 @@
                       @if (box.keyCardRequired) { <i class="bi bi-credit-card-2-front" title="Key card"></i> }
                       @if (box.biometricAccess) { <i class="bi bi-fingerprint" title="Biometric"></i> }
                       @if (box.cctvMonitored) { <i class="bi bi-camera-video" title="CCTV"></i> }
-                      @if (!box.keyCardRequired && !box.biometricAccess && !box.cctvMonitored) { <span class="text-muted">—</span> }
+                      @if (box.access247) { <i class="bi bi-clock-history" title="24/7 access"></i> }
+                      @if (!box.keyCardRequired && !box.biometricAccess && !box.cctvMonitored && !box.access247) { <span class="text-muted">—</span> }
                     </div>
                   </td>
                   <td>
@@ -396,10 +406,8 @@
                 <label>Location <span class="required">*</span></label>
                 <select [(ngModel)]="modalForm.location">
                   <option value="">Select location</option>
-                  @for (loc of locationOptions(); track loc) {
-                    @if (loc !== 'All') {
-                      <option [value]="loc">{{ loc }}</option>
-                    }
+                  @for (loc of availableLocations(); track loc.id) {
+                    <option [value]="loc.id">{{ loc.name }}</option>
                   }
                 </select>
                 @if (fieldError('location')) { <span class="form-error">{{ fieldError('location') }}</span> }

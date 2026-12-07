@@ -1,4 +1,47 @@
-﻿<div class="properties-container">
+@if (showQrScanner()) {
+  <app-qr-scanner-modal
+    title="Scan & Decode QR / Barcode"
+    (scanned)="onListQrScanned($event)"
+    (closed)="showQrScanner.set(false)"
+  />
+}
+
+@if (qrModalInfo(); as qr) {
+  <div class="modal-overlay" (click)="qrModalInfo.set(null)">
+    <div class="modal-content" style="max-width: 460px;" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3><i class="bi bi-qr-code"></i> {{ qr.title }}</h3>
+        <button class="btn-close" (click)="qrModalInfo.set(null)"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; align-items: center; gap: 0.85rem; text-align: center;">
+        <p style="margin: 0; font-size: 0.85rem; color: var(--text-color-muted);">{{ qr.subtitle }}</p>
+        <img [src]="qr.dataUrl" [alt]="qr.title" style="width: 190px; height: 190px; background: #fff; padding: 0.5rem; border-radius: 0.75rem; border: 1px solid #cbd5e1;">
+        <span style="font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.65rem; border-radius: 999px; background: #e0e7ff; color: #3730a3;">
+          {{ qr.decoded.format }}
+        </span>
+        <code style="font-size: 0.8rem; word-break: break-all; background: #f1f5f9; padding: 0.4rem 0.65rem; border-radius: 0.5rem; max-width: 100%;">{{ qr.payload }}</code>
+        @if (qr.decoded.fields.length > 0) {
+          <div style="width: 100%; text-align: left; display: flex; flex-direction: column; gap: 0.35rem; background: #f8fafc; padding: 0.75rem; border-radius: 0.5rem; border: 1px solid #e2e8f0;">
+            @for (f of qr.decoded.fields; track f.key) {
+              <div style="display: flex; justify-content: space-between; font-size: 0.82rem; gap: 0.5rem;">
+                <strong style="color: #475569;">{{ f.key }}</strong>
+                <span style="word-break: break-all;">{{ f.value }}</span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" (click)="qrModalInfo.set(null)">Close</button>
+        <button class="btn btn-primary" (click)="downloadCurrentQr()">
+          <i class="bi bi-download"></i> Download PNG
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<div class="properties-container">
   <div class="page-header gradient-header">
     <div class="header-icon">
       <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -9,7 +52,10 @@
       <h1>All Properties</h1>
       <p class="subtitle">View and manage all organizational assets</p>
     </div>
-    <div class="header-actions">
+    <div class="header-actions" style="display: flex; gap: 0.75rem;">
+      <button class="btn btn-secondary" (click)="openScanLookup()" title="Scan & decode company QR or barcode">
+        <i class="bi bi-qr-code-scan"></i> Scan QR / Barcode
+      </button>
       <button class="btn btn-primary" (click)="addNewProperty()">
         <i class="bi bi-plus-lg"></i> Add Property
       </button>
@@ -203,7 +249,7 @@
               <td><span class="tag-badge">{{ prop.tagNumber }}</span></td>
               <td class="name-cell">{{ prop.name }}</td>
               <td>{{ prop.type }}</td>
-              <td>{{ prop.location }}</td>
+              <td>{{ prop.locationType ? prop.location + ' (' + prop.locationType + ')' : prop.location }}</td>
               <td class="value-cell">ETB {{ prop.value.toLocaleString() }}</td>
               <td>
                 <span class="status-badge" [class.active]="prop.status === 'Active'" [class.maintenance]="prop.status === 'Maintenance'" [class.disposed]="prop.status === 'Disposed'">
@@ -292,7 +338,7 @@
               </div>
               <div class="detail-item">
                 <span class="detail-label">Location</span>
-                <span class="detail-value">{{ prop.location }}</span>
+                <span class="detail-value">{{ prop.locationType ? prop.location + ' (' + prop.locationType + ')' : prop.location }}</span>
               </div>
               <div class="detail-item">
                 <span class="detail-label">Assigned To</span>
@@ -359,9 +405,18 @@
             <h4 class="section-title">
               <i class="bi bi-qr-code"></i> QR Code
             </h4>
-            <div class="qr-placeholder">
-              <i class="bi bi-qr-code"></i>
-              <span>{{ prop.tagNumber }}</span>
+            <div class="qr-placeholder" style="flex-direction: column; gap: 0.5rem; padding: 0.75rem;">
+              @if (detailQrDataUrl(); as qrImg) {
+                <img [src]="qrImg" [alt]="'QR Code for ' + prop.tagNumber" style="width: 140px; height: 140px; background: #fff; padding: 0.35rem; border-radius: 0.5rem; border: 1px solid #cbd5e1;">
+              } @else {
+                <i class="bi bi-qr-code"></i>
+              }
+              <code style="font-size: 0.75rem; word-break: break-all; color: #475569; max-width: 100%;">{{ detailQrPayload() || prop.tagNumber }}</code>
+              @if (detailQrDecoded(); as dec) {
+                <span style="font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; background: #e0e7ff; color: #3730a3;">
+                  {{ prop.qrCode?.trim() ? 'Company QR (' + dec.format + ')' : 'System Generated' }}
+                </span>
+              }
             </div>
           </div>
         </div>
@@ -437,8 +492,8 @@
         <button class="btn btn-secondary" (click)="printLabel(prop)">
           <i class="bi bi-tag"></i> Label
         </button>
-        <button class="btn btn-secondary" (click)="viewQR(prop)">
-          <i class="bi bi-qr-code"></i> QR
+        <button class="btn btn-secondary" (click)="downloadDetailQr(prop)">
+          <i class="bi bi-qr-code"></i> Download QR
         </button>
         <button class="btn btn-danger" (click)="disposeProperty(prop)">
           <i class="bi bi-archive"></i> Dispose

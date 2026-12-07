@@ -67,21 +67,34 @@ public class GetShelfLocationsQueryHandler : IRequestHandler<GetShelfLocationsQu
                     (s.Zone != null && s.Zone.Contains(request.SearchTerm)));
             }
 
-            var projectedQuery = query.Select(s => new ShelfLocationListDto
+            var orderedQuery = query
+                .OrderBy(s => s.Warehouse != null ? s.Warehouse.WarehouseName : string.Empty)
+                .ThenBy(s => s.Aisle)
+                .ThenBy(s => s.Rack)
+                .ThenBy(s => s.ShelfNumber);
+
+            var projectedQuery = orderedQuery.Select(s => new ShelfLocationListDto
             {
                 Id = s.Id,
+                WarehouseId = s.WarehouseId,
                 WarehouseName = s.Warehouse != null ? s.Warehouse.WarehouseName : string.Empty,
-                FullAddress = $"{s.Aisle}-{s.Rack}-{s.ShelfNumber}",
+                Aisle = s.Aisle,
+                Rack = s.Rack,
+                ShelfNumber = s.ShelfNumber,
+                Zone = s.Zone ?? string.Empty,
+                BinType = s.BinType ?? string.Empty,
+                FullAddress = s.Aisle + "-" + s.Rack + "-" + s.ShelfNumber,
                 QRCodeValue = s.QRCodeValue,
                 IsActive = s.IsActive,
-                ItemCount = s.InventoryStocks.Count(i => i.CurrentQuantity > 0),
-                TotalQuantity = s.InventoryStocks.Sum(i => i.CurrentQuantity),
-                Capacity = s.Capacity
+                ItemCount = _context.InventoryStocks.Count(i => i.ShelfId == s.Id && !i.IsDeleted && i.CurrentQuantity > 0),
+                TotalQuantity = _context.InventoryStocks
+                    .Where(i => i.ShelfId == s.Id && !i.IsDeleted && i.CurrentQuantity > 0)
+                    .Sum(i => (int?)i.CurrentQuantity) ?? 0,
+                Capacity = s.Capacity,
+                CreatedAt = s.CreatedAt
             });
 
             var paginatedShelves = await projectedQuery
-                .OrderBy(s => s.WarehouseName)
-                .ThenBy(s => s.FullAddress)
                 .PaginatedListAsync(request.PageNumber, request.PageSize);
 
             return Result<PaginatedList<ShelfLocationListDto>>.Success(paginatedShelves);

@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode } from '../../../../core/utils/phone-number.util';
 
 interface Supplier {
   id: string;
@@ -63,7 +64,7 @@ export class SuppliersComponent {
     address: '',
     contactPerson: '',
     position: 'Sales Manager',
-    phone: '',
+    phone: DEFAULT_COUNTRY_CODE,
     email: '',
     paymentTerms: 'Net 30',
     creditLimit: 50000,
@@ -78,7 +79,7 @@ export class SuppliersComponent {
       address: '',
       contactPerson: '',
       position: 'Sales Manager',
-      phone: '',
+      phone: DEFAULT_COUNTRY_CODE,
       email: '',
       paymentTerms: 'Net 30',
       creditLimit: 50000,
@@ -102,6 +103,7 @@ export class SuppliersComponent {
   }
 
   saveSupplier(): void {
+    this.modalFormData.update(f => ({ ...f, phone: ensureCountryCode(f.phone) }));
     console.log('Saving supplier:', this.modalFormData().supplierName);
     this.closeModal();
   }

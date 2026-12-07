@@ -1,7 +1,8 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   ServiceRequestService,
   ServiceRequestDto,
@@ -11,6 +12,7 @@ import {
   StoreIssueVoucherService,
   CreateStoreIssueVoucherItemRequest,
 } from '../../services/siv.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 
 function isGuidString(value: string | undefined | null): boolean {
   if (!value || typeof value !== 'string') return false;
@@ -38,6 +40,8 @@ export interface SivDraftLine {
 export class SivCreatePageComponent implements OnInit {
   private readonly serviceRequestService = inject(ServiceRequestService);
   private readonly sivService = inject(StoreIssueVoucherService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
@@ -61,6 +65,13 @@ export class SivCreatePageComponent implements OnInit {
       this.selectedSrId.set(pre);
       this.loadServiceRequestDetail(pre);
     }
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ServiceRequest', 'StoreIssueVoucher', 'InventoryStock'].includes(evt.entityType)) {
+          this.loadApprovedRequests();
+        }
+      });
   }
 
   loadApprovedRequests(): void {
@@ -214,6 +225,8 @@ export class SivCreatePageComponent implements OnInit {
         next: (res) => {
           this.submitting.set(false);
           if (res.success !== false) {
+            this.signalRService.notifyLocalChange('StoreIssueVoucher', 'created', typeof res.data === 'string' ? res.data : '');
+            this.signalRService.notifyLocalChange('InventoryStock', 'updated');
             let newId: string | undefined;
             if (typeof res.data === 'string' && res.data.trim()) {
               newId = res.data.trim();

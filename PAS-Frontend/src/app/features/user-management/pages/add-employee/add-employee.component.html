@@ -34,7 +34,7 @@
           </div>
           <div class="form-field">
             <label>Phone Number</label>
-            <input type="text" placeholder="+251-___-_______" [(ngModel)]="formData.phone">
+            <input type="text" placeholder="+251 911 234567" [(ngModel)]="formData.phone" (blur)="onPhoneBlur()">
           </div>
           <div class="form-field">
             <label>Department <span class="required">*</span></label>

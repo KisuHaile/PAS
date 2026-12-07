@@ -26,12 +26,18 @@ public class ShelfLocationsController : BaseApiController
     [ProducesResponseType(typeof(ApiResponse<List<ShelfLocationDto>>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<List<ShelfLocationDto>>>> GetShelfLocations(
         [FromQuery] Guid? warehouseId = null,
-        [FromQuery] string? searchTerm = null)
+        [FromQuery] string? searchTerm = null,
+        [FromQuery] bool? isActive = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 100)
     {
         var query = new GetShelfLocationsQuery
         {
             WarehouseId = warehouseId,
-            SearchTerm = searchTerm
+            SearchTerm = searchTerm,
+            IsActive = isActive,
+            PageNumber = pageNumber,
+            PageSize = pageSize
         };
 
         var result = await Mediator.Send(query);

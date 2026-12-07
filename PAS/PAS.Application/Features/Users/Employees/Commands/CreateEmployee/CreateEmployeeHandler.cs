@@ -49,20 +49,12 @@ public class CreateEmployeeCommandHandler : IRequestHandler<CreateEmployeeComman
             request.FullName,
             request.Department);
 
-        // Set additional properties
-        if (!string.IsNullOrWhiteSpace(request.Position))
-            typeof(Domain.Users.Employee).GetProperty("Position")?.SetValue(employee, request.Position);
-
-        if (!string.IsNullOrWhiteSpace(request.Email))
-            typeof(Domain.Users.Employee).GetProperty("Email")?.SetValue(employee, request.Email);
-
-        if (!string.IsNullOrWhiteSpace(request.Phone))
-            typeof(Domain.Users.Employee).GetProperty("Phone")?.SetValue(employee, request.Phone);
-
-        if (request.HireDate.HasValue)
-            typeof(Domain.Users.Employee).GetProperty("HireDate")?.SetValue(employee, request.HireDate);
-
-        typeof(Domain.Users.Employee).GetProperty("IsActive")?.SetValue(employee, true);
+        employee.SetDetails(
+            string.IsNullOrWhiteSpace(request.Position) ? null : request.Position,
+            string.IsNullOrWhiteSpace(request.Email) ? null : request.Email,
+            string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone,
+            request.HireDate,
+            true);
 
         _context.Employees.Add(employee);
 

@@ -22,6 +22,9 @@ namespace Persistence.Configurations.Users
                 .IsRequired()
                 .HasMaxLength(50);
 
+            builder.Property(e => e.Phone)
+                .HasMaxLength(30);
+
             builder.HasIndex(e => e.EmployeeCode).IsUnique();
         }
     }

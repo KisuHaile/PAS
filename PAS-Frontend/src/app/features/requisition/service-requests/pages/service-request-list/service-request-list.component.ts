@@ -1,8 +1,10 @@
-import { Component, OnInit, signal, inject, computed, effect } from '@angular/core';
+import { Component, DestroyRef, OnInit, signal, inject, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ServiceRequestService, ServiceRequestDto } from '../../services/service-request.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 
 @Component({
   selector: 'app-service-request-list',
@@ -13,6 +15,8 @@ import { ServiceRequestService, ServiceRequestDto } from '../../services/service
 })
 export class ServiceRequestListComponent implements OnInit {
   private readonly serviceRequestService = inject(ServiceRequestService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
@@ -73,6 +77,13 @@ export class ServiceRequestListComponent implements OnInit {
       apply();
       this.currentPage.set(1);
     });
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ServiceRequest', 'StoreIssueVoucher', 'InventoryStock'].includes(evt.entityType)) {
+          this.loadServiceRequests();
+        }
+      });
   }
 
   filteredRequests = computed(() => {
@@ -261,6 +272,7 @@ export class ServiceRequestListComponent implements OnInit {
       this.serviceRequestService.approve({ id, remarks: 'Approved via admin panel' }).subscribe({
         next: (response) => {
           if (response.success) {
+            this.signalRService.notifyLocalChange('ServiceRequest', 'updated', id);
             alert('Service request approved successfully');
             this.loadServiceRequests();
           } else {
@@ -281,6 +293,7 @@ export class ServiceRequestListComponent implements OnInit {
       this.serviceRequestService.reject({ id, reason: reason.trim() }).subscribe({
         next: (response) => {
           if (response.success) {
+            this.signalRService.notifyLocalChange('ServiceRequest', 'updated', id);
             alert('Service request rejected successfully');
             this.loadServiceRequests();
           } else {
@@ -300,6 +313,7 @@ export class ServiceRequestListComponent implements OnInit {
       this.serviceRequestService.delete(id).subscribe({
         next: (response) => {
           if (response.success) {
+            this.signalRService.notifyLocalChange('ServiceRequest', 'deleted', id);
             alert('Service request deleted successfully');
             this.loadServiceRequests();
           } else {

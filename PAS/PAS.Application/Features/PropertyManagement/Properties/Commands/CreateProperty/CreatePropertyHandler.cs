@@ -95,13 +95,9 @@ public class CreatePropertyCommandHandler : IRequestHandler<CreatePropertyComman
             request.Quantity,
             request.PurchaseDate,
             request.LocationId,
-            request.SafetyBoxId);
-
-        if (request.PropertyCategoryId.HasValue)
-        {
-            typeof(Domain.PropertyManagement.Property).GetProperty(nameof(Domain.PropertyManagement.Property.PropertyCategoryId))?
-                .SetValue(property, request.PropertyCategoryId);
-        }
+            request.SafetyBoxId,
+            request.PropertyCategoryId,
+            request.QrCode);
 
         _context.Properties.Add(property);
         await _context.SaveChangesAsync(cancellationToken);

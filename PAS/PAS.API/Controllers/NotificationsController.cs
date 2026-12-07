@@ -1,4 +1,5 @@
-﻿using Application.Features.Common.Notifications.Commands.CreateNotification;
+using Application.Features.Common.Notifications.Commands.CreateNotification;
+using Application.Features.Common.Notifications.Commands.DeleteNotification;
 using Application.Features.Common.Notifications.Commands.MarkAllAsRead;
 using Application.Features.Common.Notifications.Commands.MarkAsRead;
 using Application.Features.Common.Notifications.Dtos;
@@ -96,6 +97,21 @@ public class NotificationsController : BaseApiController
     {
         _logger.LogInformation("Marking all notifications as read");
         var command = new MarkAllAsReadCommand();
+        var result = await Mediator.Send(command);
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Delete a notification
+    /// </summary>
+    [HttpDelete("{id}")]
+    [SwaggerOperation(Summary = "Delete a notification")]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteNotification(Guid id)
+    {
+        _logger.LogInformation("Deleting notification: {Id}", id);
+        var command = new DeleteNotificationCommand(id);
         var result = await Mediator.Send(command);
         return HandleResult(result);
     }

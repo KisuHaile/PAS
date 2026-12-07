@@ -6,24 +6,28 @@
       </div>
       <div class="header-text">
         <h1>Reports Dashboard</h1>
-        <p>Comprehensive analytics and reporting for all business areas</p>
+        <p>Live system reports generated strictly from recorded data</p>
       </div>
     </div>
     <div class="header-actions">
       <div class="date-filter">
         <i class="bi bi-calendar3"></i>
-        <select [(ngModel)]="dateRange" class="filter-select">
+        <select [ngModel]="dateRange()" (ngModelChange)="onDateRangeChange($event)" class="filter-select">
+          <option value="all">All System Data</option>
           <option value="today">Today</option>
-          <option value="this-week">This Week</option>
-          <option value="this-month" selected>This Month</option>
-          <option value="this-quarter">This Quarter</option>
+          <option value="this-week">Last 7 Days</option>
+          <option value="this-month">Last 30 Days</option>
+          <option value="this-quarter">Last 90 Days</option>
           <option value="this-year">This Year</option>
-          <option value="custom">Custom Range</option>
         </select>
       </div>
+      <button type="button" class="action-btn secondary" (click)="loadAllReports()" [disabled]="isLoading()">
+        <i class="bi bi-arrow-repeat"></i>
+        Refresh
+      </button>
       <button type="button" class="action-btn secondary" (click)="exportReport()">
         <i class="bi bi-download"></i>
-        Export
+        Export CSV
       </button>
       <button type="button" class="action-btn secondary" (click)="printReport()">
         <i class="bi bi-printer"></i>
@@ -37,7 +41,7 @@
       <button
         type="button"
         class="tab-btn"
-        [class.active]="activeTab === tab.id"
+        [class.active]="activeTab() === tab.id"
         [style.--tab-color]="tab.color"
         (click)="setActiveTab(tab.id)"
       >
@@ -49,7 +53,7 @@
 
   <main class="page-content">
     <div class="summary-cards">
-      @for (card of kpiCards; track card.label) {
+      @for (card of kpiCards(); track card.label) {
         <div class="kpi-card" [style.--card-color]="card.color">
           <div class="kpi-icon">
             <i [class]="card.icon"></i>
@@ -67,36 +71,40 @@
       <div class="chart-panel">
         <div class="chart-panel-header">
           <h3>
-            @switch (activeTab) {
+            @switch (activeTab()) {
               @case ('valuation') { Value by Property Type }
               @case ('requisition') { Requests by Department }
               @case ('stock') { Stock by Warehouse }
-              @case ('issuance') { Monthly Issuance Trend }
-              @case ('compliance') { Compliance by Area }
+              @case ('issuance') { Issuance by Status }
+              @case ('compliance') { Recorded Activity Summary }
               @case ('audit') { Activity by Type }
             }
           </h3>
         </div>
         <div class="chart-panel-body">
-          <div echarts [options]="chartOptions" class="chart-container"></div>
+          @if (isBrowser) {
+            <div echarts [options]="chartOptions()" class="chart-container"></div>
+          }
         </div>
       </div>
 
       <div class="chart-panel">
         <div class="chart-panel-header">
           <h3>
-            @switch (activeTab) {
-              @case ('valuation') { Depreciation Trend }
-              @case ('requisition') { Approval Rate }
-              @case ('stock') { Stock Distribution }
+            @switch (activeTab()) {
+              @case ('valuation') { Value by Location }
+              @case ('requisition') { Request Status Breakdown }
+              @case ('stock') { Stock Value by Category }
               @case ('issuance') { Issuance by Department }
-              @case ('compliance') { Compliance Overview }
-              @case ('audit') { Weekly Activity }
+              @case ('compliance') { Inspection Pass Rate }
+              @case ('audit') { Activity by Entity }
             }
           </h3>
         </div>
         <div class="chart-panel-body">
-          <div echarts [options]="chartOptions2" class="chart-container"></div>
+          @if (isBrowser) {
+            <div echarts [options]="chartOptions2()" class="chart-container"></div>
+          }
         </div>
       </div>
     </div>
@@ -104,37 +112,39 @@
     <div class="table-panel">
       <div class="table-panel-header">
         <h3>
-          @switch (activeTab) {
-            @case ('valuation') { Property Valuation Details }
-            @case ('requisition') { Requisition Details }
-            @case ('stock') { Stock Level Details }
-            @case ('issuance') { Issuance Details }
-            @case ('compliance') { Compliance Details }
-            @case ('audit') { Audit Log Details }
+          @switch (activeTab()) {
+            @case ('valuation') { Property Valuation Details ({{ tableData().length }}) }
+            @case ('requisition') { Requisition Details ({{ tableData().length }}) }
+            @case ('stock') { Stock Level Details ({{ tableData().length }}) }
+            @case ('issuance') { Issuance Details ({{ tableData().length }}) }
+            @case ('compliance') { Compliance & Disposal Records ({{ tableData().length }}) }
+            @case ('audit') { Audit Log Details ({{ tableData().length }}) }
           }
         </h3>
         <div class="table-actions">
-          <input type="text" class="search-input" placeholder="Search..." />
-          <button type="button" class="action-btn secondary small">
-            <i class="bi bi-funnel"></i>
-            Filter
-          </button>
+          <input
+            type="text"
+            class="search-input"
+            placeholder="Search..."
+            [ngModel]="searchTerm()"
+            (ngModelChange)="searchTerm.set($event)"
+          />
         </div>
       </div>
       <div class="table-wrapper">
         <table class="data-table">
           <thead>
             <tr>
-              @for (col of tableColumns; track col.key) {
+              @for (col of tableColumns(); track col.key) {
                 <th>{{ col.label }}</th>
               }
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            @for (row of tableData; track row.id) {
+            @for (row of tableData(); track row.id) {
               <tr>
-                @for (col of tableColumns; track col.key) {
+                @for (col of tableColumns(); track col.key) {
                   <td>
                     @if (col.key === 'status') {
                       <span class="status-badge" [ngClass]="getStatusClass('' + row[col.key])">
@@ -150,10 +160,13 @@
                     <button type="button" class="icon-btn" title="View Details" (click)="viewItem(row)">
                       <i class="bi bi-eye"></i>
                     </button>
-                    <button type="button" class="icon-btn danger" title="Delete" (click)="deleteItem(row)">
-                      <i class="bi bi-trash"></i>
-                    </button>
                   </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td [attr.colspan]="tableColumns().length + 1" style="text-align: center; padding: 2rem; color: var(--text-color-muted);">
+                  No records have been recorded in the system for this report yet.
                 </td>
               </tr>
             }
@@ -178,7 +191,7 @@
       </div>
       <div class="modal-body">
         <div class="detail-grid">
-          @for (col of tableColumns; track col.key) {
+          @for (col of tableColumns(); track col.key) {
             <div class="detail-item">
               <span class="detail-label">{{ col.label }}</span>
               <span class="detail-value">
@@ -195,13 +208,9 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="action-btn secondary" (click)="closeDetail()">
-          <i class="bi bi-x-lg"></i>
-          Close
-        </button>
         <button type="button" class="action-btn primary" (click)="closeDetail()">
           <i class="bi bi-check-lg"></i>
-          OK
+          Close
         </button>
       </div>
     </div>

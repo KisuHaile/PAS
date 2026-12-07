@@ -1,13 +1,15 @@
-import { Component, signal, computed, inject, effect } from '@angular/core';
+import { Component, DestroyRef, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
 import { BarChart, PieChart } from 'echarts/charts';
 import { TooltipComponent, GridComponent, LegendComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 echarts.use([BarChart, PieChart, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer]);
 
@@ -46,6 +48,8 @@ interface ShelfInfo {
 })
 export class WarehousesComponent {
   private readonly warehousesService = inject(WarehousesService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   searchTerm = signal('');
   statusFilter = signal('All');
@@ -229,6 +233,13 @@ export class WarehousesComponent {
       }
     });
     this.loadWarehouses();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['Warehouse', 'ShelfLocation', 'InventoryStock'].includes(evt.entityType)) {
+          this.loadWarehouses();
+        }
+      });
   }
 
   private createMockWarehouses(): Warehouse[] {
@@ -280,9 +291,7 @@ export class WarehousesComponent {
         } else {
           this.loadError.set(null);
         }
-        if (this.warehouses().length < 5) {
-          this.useMockFallback();
-        }
+        this.mockUsed = false;
         this.page.set(1);
         this.isLoading.set(false);
       },
@@ -296,8 +305,10 @@ export class WarehousesComponent {
             msg = `HTTP ${error.status}: ${error.message || 'request failed'}.`;
           }
         }
-        this.useMockFallback();
-        this.notification.set({ type: 'warning', message: msg + ' Showing mock data.' });
+        this.warehouses.set([]);
+        this.mockUsed = false;
+        this.loadError.set(msg);
+        this.notification.set({ type: 'error', message: msg });
         this.isLoading.set(false);
       },
     });
@@ -456,47 +467,76 @@ export class WarehousesComponent {
     if (!this.validateForm()) return;
     const editing = this.selectedWarehouse();
     if (editing) {
-      const updated: Warehouse = {
-        ...editing,
-        name: this.modalForm.warehouseName,
-        code: this.modalForm.warehouseCode,
-        location: this.modalForm.location,
-        capacity: this.modalForm.capacity,
-        managerName: this.modalForm.managerName,
-        contactNumber: this.modalForm.contactNumber,
-        status: this.modalForm.isActive ? 'Active' : 'Inactive',
-        occupancy: this.modalForm.isActive ? Math.max(10, editing.occupancy) : Math.min(10, editing.occupancy),
-      };
-      this.warehouses.update(whs => whs.map(w => w.id === editing.id ? updated : w));
-      this.notification.set({ type: 'success', message: `Warehouse "${updated.name}" updated successfully.` });
+      this.warehousesService.update({
+        id: editing.id,
+        warehouseName: this.modalForm.warehouseName.trim(),
+        warehouseCode: this.modalForm.warehouseCode.trim(),
+        location: this.modalForm.location.trim(),
+        capacity: Number(this.modalForm.capacity) || 10000,
+        managerName: this.modalForm.managerName.trim() || undefined,
+        contactNumber: this.modalForm.contactNumber.trim() || undefined,
+        isActive: this.modalForm.isActive,
+      }).subscribe({
+        next: (res) => {
+          if (res.success !== false) {
+            this.signalRService.notifyLocalChange('Warehouse', 'updated', editing.id);
+            this.notification.set({ type: 'success', message: `Warehouse "${this.modalForm.warehouseName}" updated successfully.` });
+            this.closeModal();
+            this.loadWarehouses();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to update warehouse.' });
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notification.set({ type: 'error', message: err.error?.message || 'Error updating warehouse.' });
+        }
+      });
     } else {
-      const newWh: Warehouse = {
-        id: 'wh-' + String(Date.now()).slice(-6),
-        name: this.modalForm.warehouseName,
-        code: this.modalForm.warehouseCode,
-        location: this.modalForm.location,
-        items: 0, value: 0,
-        capacity: this.modalForm.capacity,
-        occupancy: 0, shelfCount: 0,
-        status: this.modalForm.isActive ? 'Active' : 'Inactive',
-        managerName: this.modalForm.managerName,
-        contactNumber: this.modalForm.contactNumber,
-        createdAt: new Date().toISOString(),
-        description: '',
-      };
-      this.warehouses.update(whs => [...whs, newWh]);
-      this.notification.set({ type: 'success', message: `Warehouse "${newWh.name}" created successfully.` });
+      this.warehousesService.create({
+        warehouseName: this.modalForm.warehouseName.trim(),
+        warehouseCode: this.modalForm.warehouseCode.trim(),
+        location: this.modalForm.location.trim(),
+        capacity: Number(this.modalForm.capacity) || 10000,
+        managerName: this.modalForm.managerName.trim() || undefined,
+        contactNumber: this.modalForm.contactNumber.trim() || undefined,
+      }).subscribe({
+        next: (res) => {
+          if (res.success !== false) {
+            this.signalRService.notifyLocalChange('Warehouse', 'created', String(res.data ?? ''));
+            this.notification.set({ type: 'success', message: `Warehouse "${this.modalForm.warehouseName}" created successfully.` });
+            this.closeModal();
+            this.loadWarehouses();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to create warehouse.' });
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notification.set({ type: 'error', message: err.error?.message || 'Error creating warehouse.' });
+        }
+      });
     }
-    this.closeModal();
   }
 
   confirmDelete(): void {
     const wh = this.warehouseToDelete();
     if (!wh) return;
-    this.warehouses.update(whs => whs.filter(w => w.id !== wh.id));
-    this.notification.set({ type: 'success', message: `Warehouse "${wh.name}" deleted successfully.` });
-    this.closeModal();
-    this.page.set(1);
+    this.warehousesService.delete(wh.id).subscribe({
+      next: (res) => {
+        if (res.success !== false) {
+          this.signalRService.notifyLocalChange('Warehouse', 'deleted', wh.id);
+          this.notification.set({ type: 'success', message: `Warehouse "${wh.name}" deleted successfully.` });
+          this.closeModal();
+          this.loadWarehouses();
+        } else {
+          this.notification.set({ type: 'error', message: res.message || 'Failed to delete warehouse.' });
+          this.closeModal();
+        }
+      },
+      error: (err: HttpErrorResponse) => {
+        this.notification.set({ type: 'error', message: err.error?.message || 'Error deleting warehouse.' });
+        this.closeModal();
+      }
+    });
   }
 
   exportCSV(): void {

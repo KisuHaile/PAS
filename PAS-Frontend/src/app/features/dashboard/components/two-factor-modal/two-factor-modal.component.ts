@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode } from '../../../../core/utils/phone-number.util';
 
 @Component({
   selector: 'app-two-factor-modal',
@@ -16,15 +17,18 @@ export class TwoFactorModalComponent {
 
   step = signal<1 | 2>(1);
   method = signal<'sms' | 'email' | 'app'>('sms');
-  contactInfo = signal('');
+  contactInfo = signal(DEFAULT_COUNTRY_CODE);
   verificationCode = signal('');
   loading = signal(false);
   codeSent = signal(false);
 
   nextStep(): void {
-    if (this.method() === 'sms' && !this.contactInfo()) {
-      alert('Please enter your phone number');
-      return;
+    if (this.method() === 'sms') {
+      this.contactInfo.set(ensureCountryCode(this.contactInfo()));
+      if (!this.contactInfo() || this.contactInfo() === DEFAULT_COUNTRY_CODE) {
+        alert('Please enter your phone number');
+        return;
+      }
     }
     if (this.method() === 'email' && !this.contactInfo()) {
       alert('Please enter your email');

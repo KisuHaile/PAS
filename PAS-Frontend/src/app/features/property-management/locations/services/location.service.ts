@@ -6,10 +6,13 @@ import { ApiResponseModel } from '../../../../core/models/api-response.model';
 export interface LocationDto {
   id: string;
   name: string;
+  locationType?: string;
   address?: string;
   city?: string;
   country?: string;
   isActive: boolean;
+  propertiesCount?: number;
+  safetyBoxesCount?: number;
 }
 
 @Injectable({

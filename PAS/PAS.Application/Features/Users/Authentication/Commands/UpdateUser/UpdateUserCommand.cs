@@ -75,14 +75,33 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
             return Result.Failure(string.Join("; ", updateResult.Errors.Select(e => e.Description)));
 
         // Update corresponding employee record
+        var sanitizedCode = string.IsNullOrWhiteSpace(request.EmployeeCode) ||
+            string.Equals(request.EmployeeCode.Trim(), "N/A", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : request.EmployeeCode.Trim();
+
         var employee = await _context.Employees
-            .FirstOrDefaultAsync(e => (e.Email == user.Email || e.FullName == user.FullName) && !e.IsDeleted, cancellationToken);
+            .FirstOrDefaultAsync(e =>
+                !e.IsDeleted &&
+                (e.Email == user.Email ||
+                 e.FullName == user.FullName ||
+                 (sanitizedCode != null && e.EmployeeCode == sanitizedCode)),
+                cancellationToken);
 
         if (employee != null)
         {
             typeof(Domain.Users.Employee).GetProperty("FullName")?.SetValue(employee, request.FullName ?? user.FullName);
             typeof(Domain.Users.Employee).GetProperty("Department")?.SetValue(employee, request.Department ?? employee.Department);
-            typeof(Domain.Users.Employee).GetProperty("EmployeeCode")?.SetValue(employee, request.EmployeeCode ?? employee.EmployeeCode);
+            if (sanitizedCode != null && sanitizedCode != employee.EmployeeCode)
+            {
+                var codeTaken = await _context.Employees.AnyAsync(
+                    e => !e.IsDeleted && e.Id != employee.Id && e.EmployeeCode == sanitizedCode,
+                    cancellationToken);
+                if (!codeTaken)
+                {
+                    typeof(Domain.Users.Employee).GetProperty("EmployeeCode")?.SetValue(employee, sanitizedCode);
+                }
+            }
             typeof(Domain.Users.Employee).GetProperty("Position")?.SetValue(employee, request.Position ?? employee.Position);
             typeof(Domain.Users.Employee).GetProperty("Email")?.SetValue(employee, request.Email ?? user.Email);
             typeof(Domain.Users.Employee).GetProperty("Phone")?.SetValue(employee, request.PhoneNumber ?? user.PhoneNumber);
@@ -91,10 +110,16 @@ public class UpdateUserCommandHandler : IRequestHandler<UpdateUserCommand, Resul
         }
         else
         {
+            var generatedCode = $"EMP-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+            var codeToUse = sanitizedCode != null &&
+                !await _context.Employees.AnyAsync(e => !e.IsDeleted && e.EmployeeCode == sanitizedCode, cancellationToken)
+                ? sanitizedCode
+                : generatedCode;
+
             var newEmployee = new Domain.Users.Employee(
-                request.EmployeeCode ?? $"EMP-{DateTime.UtcNow.Ticks.ToString()[^10..]}",
+                codeToUse,
                 request.FullName ?? user.FullName,
-                request.Department ?? "General"
+                string.IsNullOrWhiteSpace(request.Department) ? "General" : request.Department.Trim()
             );
 
             typeof(Domain.Users.Employee).GetProperty("Position")?.SetValue(newEmployee, request.Position);

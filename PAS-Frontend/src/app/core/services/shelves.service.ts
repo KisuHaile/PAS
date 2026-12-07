@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { Observable, map, catchError, of } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ApiService } from './api.service';
 import { ApiResponse } from '../../types/api-response.type';
 import { normalizePasListResponse, toCamelCaseDeep, unwrapPasEnvelope } from '../utils/pas-api-json.util';
@@ -11,11 +11,19 @@ export interface ShelfLocationDto {
   shelfName: string;
   warehouseId: string;
   warehouseName: string;
-  aisle?: string;
+  aisle: string;
+  rack?: string;
+  shelfNumber?: string;
   section?: string;
   level?: string;
   position?: string;
-  capacity?: number;
+  zone?: string;
+  binType?: string;
+  fullAddress?: string;
+  qrCodeValue?: string;
+  capacity: number;
+  itemCount?: number;
+  totalQuantity?: number;
   currentUtilization?: number;
   isActive: boolean;
   description?: string;
@@ -25,99 +33,75 @@ export interface ShelfLocationDto {
 
 /** POST /api/ShelfLocations — CreateShelfLocationCommand */
 export interface CreateShelfLocationRequest {
-  shelfCode: string;
-  shelfName: string;
   warehouseId: string;
   aisle?: string;
+  rack?: string;
+  shelfNumber?: string;
+  zone?: string;
+  binType?: string;
+  capacity?: number;
+  shelfCode?: string;
+  shelfName?: string;
   section?: string;
   level?: string;
   position?: string;
-  capacity?: number;
   description?: string;
 }
 
 /** PUT /api/ShelfLocations/{id} — UpdateShelfLocationCommand */
 export interface UpdateShelfLocationRequest {
   id: string;
-  shelfCode?: string;
-  shelfName?: string;
   warehouseId?: string;
   aisle?: string;
+  rack?: string;
+  shelfNumber?: string;
+  zone?: string;
+  binType?: string;
+  capacity?: number;
+  isActive: boolean;
+  shelfCode?: string;
+  shelfName?: string;
   section?: string;
   level?: string;
   position?: string;
-  capacity?: number;
   description?: string;
-  isActive: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
 export class ShelvesService {
   constructor(private apiService: ApiService) {}
 
-  private createMockShelves(): ShelfLocationDto[] {
-    return [
-      {
-        id: 'shelf-001',
-        shelfCode: 'A-R1-S1',
-        shelfName: 'Aisle A, Rack 1, Shelf 1',
-        warehouseId: 'wh-001',
-        warehouseName: 'Main Warehouse',
-        aisle: 'A',
-        section: 'R1',
-        level: 'S1',
-        position: '1',
-        capacity: 100,
-        currentUtilization: 65,
-        isActive: true,
-        createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'shelf-002',
-        shelfCode: 'A-R1-S2',
-        shelfName: 'Aisle A, Rack 1, Shelf 2',
-        warehouseId: 'wh-001',
-        warehouseName: 'Main Warehouse',
-        aisle: 'A',
-        section: 'R1',
-        level: 'S2',
-        position: '2',
-        capacity: 100,
-        currentUtilization: 45,
-        isActive: true,
-        createdAt: new Date(Date.now() - 28 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'shelf-003',
-        shelfCode: 'B-R2-S1',
-        shelfName: 'Aisle B, Rack 2, Shelf 1',
-        warehouseId: 'wh-001',
-        warehouseName: 'Main Warehouse',
-        aisle: 'B',
-        section: 'R2',
-        level: 'S1',
-        position: '1',
-        capacity: 150,
-        currentUtilization: 80,
-        isActive: true,
-        createdAt: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'shelf-004',
-        shelfCode: 'A-R1-S1-BW',
-        shelfName: 'Aisle A, Rack 1, Shelf 1',
-        warehouseId: 'wh-002',
-        warehouseName: 'Branch Warehouse A',
-        aisle: 'A',
-        section: 'R1',
-        level: 'S1',
-        position: '1',
-        capacity: 75,
-        currentUtilization: 40,
-        isActive: true,
-        createdAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-    ];
+  private normalizeShelfItem(raw: any): ShelfLocationDto {
+    const aisle = String(raw?.aisle || '');
+    const rack = String(raw?.rack || raw?.section || '');
+    const shelfNumber = String(raw?.shelfNumber || raw?.level || '');
+    const fullAddress = String(raw?.fullAddress || [aisle, rack, shelfNumber].filter(Boolean).join('-'));
+    const shelfCode = String(raw?.binType || raw?.shelfCode || fullAddress || '');
+    const shelfName = String(raw?.zone || raw?.shelfName || fullAddress || shelfCode || '');
+    const totalQuantity = Number(raw?.totalQuantity ?? raw?.currentQuantity ?? raw?.currentUtilization ?? 0) || 0;
+    return {
+      ...raw,
+      id: String(raw?.id || ''),
+      warehouseId: String(raw?.warehouseId || ''),
+      warehouseName: String(raw?.warehouseName || ''),
+      aisle,
+      rack,
+      shelfNumber,
+      section: rack,
+      level: shelfNumber,
+      zone: String(raw?.zone || ''),
+      binType: String(raw?.binType || ''),
+      fullAddress,
+      shelfCode,
+      shelfName,
+      description: String(raw?.description || raw?.zone || ''),
+      capacity: Number(raw?.capacity ?? 0) || 0,
+      itemCount: Number(raw?.itemCount ?? raw?.currentItemCount ?? 0) || 0,
+      totalQuantity,
+      currentUtilization: totalQuantity,
+      isActive: raw?.isActive !== false,
+      createdAt: String(raw?.createdAt || ''),
+    };
   }
 
   getAll(params?: {
@@ -128,39 +112,55 @@ export class ShelvesService {
     pageSize?: number;
   }): Observable<ApiResponse<ShelfLocationDto[]>> {
     return this.apiService.get<unknown>('ShelfLocations', params).pipe(
-      map((raw) => normalizePasListResponse<ShelfLocationDto>(raw)),
-      catchError(() => {
-        console.warn('ShelfLocations API unavailable, using mock data');
-        const mockData = this.createMockShelves();
-        const filtered = params?.warehouseId
-          ? mockData.filter(s => s.warehouseId === params.warehouseId)
-          : mockData;
-        return of({
-          success: true,
-          message: 'Mock data (API unavailable)',
-          data: filtered,
-          statusCode: 200,
-        } as ApiResponse<ShelfLocationDto[]>);
+      map((raw) => {
+        const res = normalizePasListResponse<any>(raw);
+        return {
+          ...res,
+          data: (res.data || []).map((item) => this.normalizeShelfItem(item)),
+        };
       }),
     );
   }
 
   getById(id: string): Observable<ApiResponse<ShelfLocationDto>> {
     return this.apiService.get<unknown>(`ShelfLocations/${id}`).pipe(
-      map((raw) => this.normalizeEnvelope<ShelfLocationDto>(raw)),
+      map((raw) => {
+        const res = this.normalizeEnvelope<any>(raw);
+        return {
+          ...res,
+          data: res.data ? this.normalizeShelfItem(res.data) : (undefined as unknown as ShelfLocationDto),
+        };
+      }),
     );
   }
 
   create(data: CreateShelfLocationRequest): Observable<ApiResponse<string>> {
-    const body = { command: { ...data } };
-    return this.apiService.post<unknown>('ShelfLocations', body).pipe(
+    const payload = {
+      warehouseId: data.warehouseId,
+      aisle: (data.aisle || data.shelfCode || 'A1').trim(),
+      rack: (data.rack || data.section || 'R1').trim(),
+      shelfNumber: (data.shelfNumber || data.level || data.shelfCode || 'S1').trim(),
+      zone: (data.zone || data.shelfName || data.description || '').trim(),
+      binType: (data.binType || data.shelfCode || '').trim(),
+      capacity: Number(data.capacity ?? 100) || 100,
+    };
+    return this.apiService.post<unknown>('ShelfLocations', payload).pipe(
       map((raw) => this.normalizeEnvelope<string>(raw)),
     );
   }
 
   update(data: UpdateShelfLocationRequest): Observable<ApiResponse<unknown>> {
-    const body = { command: { ...data } };
-    return this.apiService.put<unknown>(`ShelfLocations/${data.id}`, body).pipe(
+    const payload = {
+      id: data.id,
+      aisle: (data.aisle || data.shelfCode || 'A1').trim(),
+      rack: (data.rack || data.section || 'R1').trim(),
+      shelfNumber: (data.shelfNumber || data.level || data.shelfCode || 'S1').trim(),
+      zone: (data.zone || data.shelfName || data.description || '').trim(),
+      binType: (data.binType || data.shelfCode || '').trim(),
+      capacity: Number(data.capacity ?? 100) || 100,
+      isActive: data.isActive,
+    };
+    return this.apiService.put<unknown>(`ShelfLocations/${data.id}`, payload).pipe(
       map((raw) => this.normalizeEnvelope(raw)),
     );
   }

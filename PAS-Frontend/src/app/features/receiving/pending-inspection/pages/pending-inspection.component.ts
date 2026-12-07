@@ -1,7 +1,12 @@
-import { Component, signal, computed, OnInit, inject } from '@angular/core';
+import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { forkJoin } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ReceivingNoteService } from '../../receiving-notes/services/receiving-note.service';
+import { InspectionsService } from '../../../../core/services/inspections.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 export interface InspectionChecklist {
   packaging: boolean;
@@ -12,6 +17,7 @@ export interface InspectionChecklist {
 }
 
 export interface InspectItem {
+  itemId?: string;
   itemName: string;
   quantity: number;
   batchNumber: string;
@@ -67,6 +73,10 @@ const MOCK_PENDING: PendingInspection[] = [
 })
 export class PendingInspectionComponent implements OnInit {
   private readonly router = inject(Router);
+  private readonly receivingNoteService = inject(ReceivingNoteService);
+  private readonly inspectionsService = inject(InspectionsService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   searchTerm = signal('');
   priorityFilter = signal('All');
@@ -134,19 +144,48 @@ export class PendingInspectionComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadData();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ReceivingNote', 'Inspection', 'InventoryStock'].includes(evt.entityType)) {
+          this.loadData();
+        }
+      });
   }
 
   loadData(): void {
     this.loading.set(true);
     this.error.set(null);
-    try {
-      this.pendingInspections.set(MOCK_PENDING);
-      this.totalItems.set(MOCK_PENDING.length);
-      this.loading.set(false);
-    } catch {
-      this.error.set('Failed to load pending inspections');
-      this.loading.set(false);
-    }
+    this.receivingNoteService.getAll({ status: 'PendingInspection', pageNumber: 1, pageSize: 200 }).subscribe({
+      next: (res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const mapped: PendingInspection[] = list.map((d: any) => ({
+          id: String(d.id),
+          grnNumber: d.grnNumber || d.noteNumber || `GRN-${String(d.id).slice(0, 8)}`,
+          supplierName: d.supplierName || 'Unknown',
+          receivedDate: d.receivedDate || d.receivingDate || '',
+          priority: 'Medium' as const,
+          itemsToInspect: Number(d.itemCount ?? d.totalItems ?? d.totalQuantity ?? 0),
+          items: Array.isArray(d.items) ? d.items.map((it: any) => ({
+            itemId: it.itemId,
+            itemName: it.itemName || 'Item',
+            quantity: Number(it.receivedQuantity ?? it.quantity ?? 1),
+            batchNumber: it.sku || '',
+            status: 'Pending',
+          })) : [],
+          status: 'Pending' as const,
+        }));
+        this.pendingInspections.set(mapped);
+        this.totalItems.set(mapped.length);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.pendingInspections.set([]);
+        this.totalItems.set(0);
+        this.error.set('Could not load pending inspections from server.');
+        this.loading.set(false);
+      }
+    });
   }
 
   onSearch(e: Event): void {
@@ -215,37 +254,68 @@ export class PendingInspectionComponent implements OnInit {
   bulkRelease(): void {
     const ids = [...this.selectedIds()];
     if (!ids.length) return;
-    this.pendingInspections.update(list =>
-      list.map(p => ids.includes(p.id) ? { ...p, status: 'Pending' as const } : p)
-    );
-    this.notification.set({ type: 'success', message: `${ids.length} GRN(s) approved for release.` });
-    this.selectedIds.set(new Set());
-    this.autoDismissNotification();
+    forkJoin(ids.map(id => this.receivingNoteService.approve(id))).subscribe({
+      next: () => {
+        this.signalRService.notifyLocalChange('ReceivingNote', 'updated');
+        this.signalRService.notifyLocalChange('InventoryStock', 'updated');
+        this.notification.set({ type: 'success', message: `${ids.length} GRN(s) approved for release.` });
+        this.selectedIds.set(new Set());
+        this.autoDismissNotification();
+        this.loadData();
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to release selected GRNs.' });
+        this.autoDismissNotification();
+      }
+    });
   }
 
   startInspection(inspection: PendingInspection): void {
-    this.selectedInspection.set(inspection);
-    const today = new Date().toISOString().split('T')[0];
-    const formItems: InspectFormItem[] = inspection.items.map(item => ({
-      ...item,
-      result: 'Pass',
-      comments: '',
-      checklist: {
-        packaging: true,
-        physicalCondition: true,
-        serialNumbers: true,
-        accessories: true,
-        powerOnTest: true,
+    const openModalWithItems = (items: InspectItem[]) => {
+      const updated = { ...inspection, items };
+      this.selectedInspection.set(updated);
+      const today = new Date().toISOString().split('T')[0];
+      const formItems: InspectFormItem[] = items.map(item => ({
+        ...item,
+        result: 'Pass' as const,
+        comments: '',
+        checklist: {
+          packaging: true,
+          physicalCondition: true,
+          serialNumbers: true,
+          accessories: true,
+          powerOnTest: true,
+        },
+      }));
+      this.inspectForm.set({
+        inspectorName: '',
+        inspectionDate: today,
+        items: formItems,
+        disposition: 'Released to stock',
+        generalComments: '',
+      });
+      this.showInspectModal.set(true);
+    };
+
+    if (inspection.items.length > 0 && inspection.items.every(i => i.itemId)) {
+      openModalWithItems(inspection.items);
+      return;
+    }
+
+    this.receivingNoteService.getById(inspection.id).subscribe({
+      next: (res: any) => {
+        const rawItems = Array.isArray(res?.data?.items) ? res.data.items : [];
+        const detailed: InspectItem[] = rawItems.map((it: any) => ({
+          itemId: it.itemId,
+          itemName: it.itemName || 'Item',
+          quantity: Number(it.receivedQuantity ?? it.quantity ?? 1),
+          batchNumber: it.sku || '',
+          status: 'Pending',
+        }));
+        openModalWithItems(detailed);
       },
-    }));
-    this.inspectForm.set({
-      inspectorName: '',
-      inspectionDate: today,
-      items: formItems,
-      disposition: 'Return to Supplier',
-      generalComments: '',
+      error: () => openModalWithItems(inspection.items),
     });
-    this.showInspectModal.set(true);
   }
 
   closeInspectModal(): void {
@@ -310,15 +380,54 @@ export class PendingInspectionComponent implements OnInit {
     const form = this.inspectForm();
     if (!inspection || !form) return;
 
-    this.pendingInspections.update(list =>
-      list.map(p => p.id === inspection.id
-        ? { ...p, status: 'In Progress' as const }
-        : p
-      )
-    );
-    this.notification.set({ type: 'success', message: `Inspection saved for ${inspection.grnNumber}` });
-    this.closeInspectModal();
-    this.autoDismissNotification();
+    const validItems = form.items.filter(i => i.itemId);
+    if (validItems.length > 0) {
+      this.inspectionsService.create({
+        receivingNoteId: inspection.id,
+        deviationNotes: form.generalComments || form.disposition || '',
+        items: validItems.map(i => ({
+          itemId: i.itemId!,
+          receivedQuantity: i.quantity,
+          acceptedQuantity: i.result === 'Fail' ? 0 : i.quantity,
+          rejectedQuantity: i.result === 'Fail' ? i.quantity : 0,
+          remarks: i.comments || form.disposition || '',
+        })),
+      }).subscribe({
+        next: (res) => {
+          if (res.success !== false) {
+            this.signalRService.notifyLocalChange('Inspection', 'created', String(res.data ?? ''));
+            this.signalRService.notifyLocalChange('ReceivingNote', 'updated', inspection.id);
+            this.signalRService.notifyLocalChange('InventoryStock', 'updated');
+            this.notification.set({ type: 'success', message: `Inspection saved for ${inspection.grnNumber}` });
+            this.closeInspectModal();
+            this.autoDismissNotification();
+            this.loadData();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Inspection submission failed.' });
+            this.autoDismissNotification();
+          }
+        },
+        error: (err: any) => {
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to save inspection on server.' });
+          this.autoDismissNotification();
+        }
+      });
+    } else {
+      this.receivingNoteService.approve(inspection.id).subscribe({
+        next: () => {
+          this.signalRService.notifyLocalChange('ReceivingNote', 'updated', inspection.id);
+          this.signalRService.notifyLocalChange('InventoryStock', 'updated');
+          this.notification.set({ type: 'success', message: `${inspection.grnNumber} approved.` });
+          this.closeInspectModal();
+          this.autoDismissNotification();
+          this.loadData();
+        },
+        error: (err: any) => {
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to save inspection on server.' });
+          this.autoDismissNotification();
+        }
+      });
+    }
   }
 
   viewGrn(id: string): void {
@@ -338,10 +447,20 @@ export class PendingInspectionComponent implements OnInit {
   executeReturnToSupplier(): void {
     const target = this.deleteTarget();
     if (!target) return;
-    this.pendingInspections.update(list => list.filter(p => p.id !== target.id));
-    this.notification.set({ type: 'success', message: `${target.grnNumber} marked as Return to Supplier` });
-    this.cancelReturnToSupplier();
-    this.autoDismissNotification();
+    this.receivingNoteService.returnToSupplier(target.id).subscribe({
+      next: () => {
+        this.signalRService.notifyLocalChange('ReceivingNote', 'updated', target.id);
+        this.notification.set({ type: 'success', message: `${target.grnNumber} marked as Return to Supplier` });
+        this.cancelReturnToSupplier();
+        this.autoDismissNotification();
+        this.loadData();
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to mark return to supplier.' });
+        this.cancelReturnToSupplier();
+        this.autoDismissNotification();
+      }
+    });
   }
 
   private autoDismissNotification(): void {

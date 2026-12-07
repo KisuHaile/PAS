@@ -37,7 +37,16 @@ public class CreateSafetyBoxCommandHandler : IRequestHandler<CreateSafetyBoxComm
             return Result<Guid>.Failure($"Safety box with number '{request.BoxNumber}' already exists.");
         }
 
-        var safetyBox = new SafetyBox(request.BoxNumber, request.TotalShelves, request.LocationId);
+        var safetyBox = new SafetyBox(
+            request.BoxNumber,
+            request.TotalShelves,
+            request.LocationId,
+            request.Description,
+            request.KeyCardRequired,
+            request.BiometricAccess,
+            request.CctvMonitored,
+            request.Access247,
+            request.AccessCode);
 
         _context.SafetyBoxes.Add(safetyBox);
 

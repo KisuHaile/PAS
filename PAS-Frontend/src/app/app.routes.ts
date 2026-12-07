@@ -43,6 +43,10 @@ export const routes: Routes = [
         loadComponent: () => import('./features/property-management/properties/pages/property-form/property-form.component').then(m => m.PropertyFormComponent),
       },
       {
+        path: 'properties/edit/:id',
+        loadComponent: () => import('./features/property-management/properties/pages/property-form/property-form.component').then(m => m.PropertyFormComponent),
+      },
+      {
         path: 'properties/types',
         loadComponent: () => import('./features/property-management/property-types/pages/property-type-list/property-type-list.component').then(m => m.PropertyTypeListComponent),
       },
@@ -237,6 +241,11 @@ export const routes: Routes = [
       {
         path: 'reports',
         loadComponent: () => import('./features/reports/reports-dashboard/reports-dashboard.component').then(m => m.ReportsDashboardComponent),
+      },
+      {
+        path: 'reports/valuation',
+        redirectTo: '/admin/reports',
+        pathMatch: 'full',
       },
       {
         path: 'reports/receiving',

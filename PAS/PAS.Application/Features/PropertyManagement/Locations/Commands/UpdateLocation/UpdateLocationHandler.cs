@@ -37,10 +37,9 @@ public class UpdateLocationCommandHandler : IRequestHandler<UpdateLocationComman
             return Result.Failure($"Location with name '{request.Name}' already exists.");
         }
 
-        var oldLocation = new PropertyLocation(location.Name, location.LocationType);
+        var oldLocation = new PropertyLocation(location.Name, location.LocationType, location.IsActive);
 
-        typeof(PropertyLocation).GetProperty(nameof(PropertyLocation.Name))?.SetValue(location, request.Name);
-        typeof(PropertyLocation).GetProperty(nameof(PropertyLocation.LocationType))?.SetValue(location, request.LocationType);
+        location.Update(request.Name, request.LocationType, request.IsActive);
 
         location.MarkUpdated();
 

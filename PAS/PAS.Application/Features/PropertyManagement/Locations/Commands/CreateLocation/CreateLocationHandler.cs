@@ -29,7 +29,7 @@ public class CreateLocationCommandHandler : IRequestHandler<CreateLocationComman
             return Result<Guid>.Failure($"Location with name '{request.Name}' already exists.");
         }
 
-        var location = new PropertyLocation(request.Name, request.LocationType);
+        var location = new PropertyLocation(request.Name, request.LocationType, request.IsActive);
 
         _context.PropertyLocations.Add(location);
         await _context.SaveChangesAsync(cancellationToken);

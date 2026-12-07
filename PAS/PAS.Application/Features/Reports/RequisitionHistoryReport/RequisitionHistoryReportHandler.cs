@@ -46,6 +46,21 @@ public class RequisitionHistoryReportQueryHandler : IRequestHandler<RequisitionH
 
         var requisitions = await query.ToListAsync(cancellationToken);
 
+        var employees = await _context.Employees
+            .Where(e => !e.IsDeleted)
+            .Select(e => new { e.Id, e.FullName, e.Department })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        var empLookup = employees.ToDictionary(e => e.Id);
+
+        if (!string.IsNullOrWhiteSpace(request.Department))
+        {
+            requisitions = requisitions
+                .Where(r => empLookup.TryGetValue(r.RequesterId, out var emp) &&
+                            string.Equals(emp.Department, request.Department, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
         // Calculate summary
         var summary = new RequisitionSummary
         {
@@ -53,7 +68,7 @@ public class RequisitionHistoryReportQueryHandler : IRequestHandler<RequisitionH
             TotalItems = requisitions.Sum(r => r.Details?.Count ?? 0),
             TotalQuantity = requisitions.Sum(r => r.Details?.Sum(d => d.RequestedQty) ?? 0),
             IssuedQuantity = requisitions.Sum(r => r.Details?.Sum(d => d.IssuedQty) ?? 0),
-            TotalValue = 0, // Would need item prices
+            TotalValue = requisitions.Sum(r => r.Details?.Sum(d => d.RequestedQty * (d.Item?.UnitPrice ?? 0m)) ?? 0m),
             PendingCount = requisitions.Count(r => r.Status == "Pending"),
             ApprovedCount = requisitions.Count(r => r.Status == "Approved"),
             RejectedCount = requisitions.Count(r => r.Status == "Rejected"),
@@ -77,7 +92,9 @@ public class RequisitionHistoryReportQueryHandler : IRequestHandler<RequisitionH
 
         // Group by department
         var byDepartment = requisitions
-            .GroupBy(r => string.Empty)
+            .GroupBy(r => empLookup.TryGetValue(r.RequesterId, out var emp) && !string.IsNullOrWhiteSpace(emp.Department)
+                ? emp.Department
+                : "General")
             .Select(g => new RequisitionByDepartmentDto
             {
                 Department = g.Key,
@@ -105,29 +122,33 @@ public class RequisitionHistoryReportQueryHandler : IRequestHandler<RequisitionH
             .ToList();
 
         // Create detail list
-        var details = requisitions.Select(r => new RequisitionDetailDto
+        var details = requisitions.Select(r =>
         {
-            Id = r.Id,
-            SRNumber = r.SRNumber,
-            RequestDate = r.RequestDate,
-            RequesterName = string.Empty,
-            Department = string.Empty,
-            Status = r.Status,
-            ItemCount = r.Details?.Count ?? 0,
-            TotalQuantity = r.Details?.Sum(d => d.RequestedQty) ?? 0,
-            IssuedQuantity = r.Details?.Sum(d => d.IssuedQty) ?? 0,
-            ApproverName = string.Empty,
-            ApprovedDate = null, // Would need to track approval date
-            SIVNumber = r.StoreIssueVoucher?.SIVNumber,
-            IssueDate = r.StoreIssueVoucher?.IssueDate,
-            Items = r.Details?.Select(d => new RequisitionItemDto
+            empLookup.TryGetValue(r.RequesterId, out var emp);
+            return new RequisitionDetailDto
             {
-                ItemName = d.Item?.ItemName ?? "Unknown",
-                SKU = d.Item?.SKU ?? "Unknown",
-                RequestedQty = d.RequestedQty,
-                IssuedQty = d.IssuedQty,
-                UnitOfMeasure = d.Item?.UnitOfMeasure ?? string.Empty
-            }).ToList() ?? new()
+                Id = r.Id,
+                SRNumber = r.SRNumber,
+                RequestDate = r.RequestDate,
+                RequesterName = emp?.FullName ?? "—",
+                Department = !string.IsNullOrWhiteSpace(emp?.Department) ? emp.Department : "General",
+                Status = r.Status,
+                ItemCount = r.Details?.Count ?? 0,
+                TotalQuantity = r.Details?.Sum(d => d.RequestedQty) ?? 0,
+                IssuedQuantity = r.Details?.Sum(d => d.IssuedQty) ?? 0,
+                ApproverName = string.Empty,
+                ApprovedDate = null,
+                SIVNumber = r.StoreIssueVoucher?.SIVNumber,
+                IssueDate = r.StoreIssueVoucher?.IssueDate,
+                Items = r.Details?.Select(d => new RequisitionItemDto
+                {
+                    ItemName = d.Item?.ItemName ?? "Unknown",
+                    SKU = d.Item?.SKU ?? "Unknown",
+                    RequestedQty = d.RequestedQty,
+                    IssuedQty = d.IssuedQty,
+                    UnitOfMeasure = d.Item?.UnitOfMeasure ?? string.Empty
+                }).ToList() ?? new()
+            };
         }).ToList();
 
         var report = new RequisitionHistoryReportDto

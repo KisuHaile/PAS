@@ -128,4 +128,18 @@ public class InventoryStockController : BaseApiController
         var result = await Mediator.Send(command);
         return HandleResult(result);
     }
+
+    /// <summary>
+    /// Assign or add an item to a shelf location
+    /// </summary>
+    [HttpPost("assign")]
+    [SwaggerOperation(Summary = "Add item quantity to a shelf location")]
+    [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<Guid>>> AssignStockToShelf(AssignStockToShelfCommand command)
+    {
+        _logger.LogInformation("Assigning item {ItemId} qty {Qty} to shelf {ShelfId}", command.ItemId, command.Quantity, command.ShelfId);
+        var result = await Mediator.Send(command);
+        return HandleResult(result);
+    }
 }

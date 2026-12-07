@@ -85,6 +85,7 @@
                 </td>
                 <td class="text-right">
                   <div class="row-actions">
+                    <button class="icon-btn" (click)="onViewItemQr(item)" title="View / Generate QR Code"><i class="bi bi-qr-code"></i></button>
                     <button class="icon-btn" title="Edit Item"><i class="bi bi-pencil"></i></button>
                     <button class="icon-btn delete" (click)="removeItem(item)" title="Delete Item"><i class="bi bi-trash"></i></button>
                   </div>
@@ -96,6 +97,42 @@
       </div>
     }
   </section>
+
+  <!-- QR Code Modal -->
+  @if (qrModalEntries().length > 0) {
+    <div class="qr-modal-backdrop" (click)="closeQrModal()">
+      <div class="qr-modal-card glass-effect" (click)="$event.stopPropagation()">
+        <div class="qr-modal-header">
+          <div>
+            <h2><i class="bi bi-qr-code-scan"></i> Item QR Codes</h2>
+            <p class="dashboard-subtitle">{{ qrModalEntries().length }} item(s) ready to scan or download</p>
+          </div>
+          <button class="icon-btn" (click)="closeQrModal()" title="Close">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+
+        <div class="qr-modal-grid">
+          @for (entry of qrModalEntries(); track entry.id) {
+            <div class="qr-item-card">
+              <img [src]="entry.dataUrl" [alt]="'QR for ' + entry.itemName" class="qr-modal-img" />
+              <div class="qr-item-meta">
+                <strong>{{ entry.itemName }}</strong>
+                <span class="sku-badge">{{ entry.sku }}</span>
+                <span class="qr-source-badge" [class.system]="entry.isSystemGenerated">
+                  {{ entry.isSystemGenerated ? 'System Generated' : 'Company QR' }}
+                </span>
+                <code class="qr-code-value">{{ entry.payload }}</code>
+                <button class="btn btn-primary qr-dl-btn" (click)="downloadQrEntry(entry)">
+                  <i class="bi bi-download"></i> Download PNG
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  }
 </div>
 
 

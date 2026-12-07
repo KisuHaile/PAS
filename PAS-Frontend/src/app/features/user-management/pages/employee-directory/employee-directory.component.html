@@ -68,7 +68,7 @@
     <div class="filter-bar">
       <div class="filter-group">
         <div class="filter-field"><i class="bi bi-search"></i><input type="text" placeholder="Search by name, code, position..." [value]="searchQuery()" (input)="onSearch($event)"></div>
-        <div class="filter-field"><i class="bi bi-building"></i><select [value]="departmentFilter()" (change)="onDepartmentFilter($event)"><option value="All">All Departments</option><option>IT</option><option>HR</option><option>Finance</option><option>Operations</option><option>Warehouse</option><option>Compliance</option><option>Property</option><option>Sales</option></select></div>
+        <div class="filter-field"><i class="bi bi-building"></i><select [value]="departmentFilter()" (change)="onDepartmentFilter($event)">@for (dept of availableDepartments(); track dept) { <option [value]="dept">{{ dept === 'All' ? 'All Departments' : dept }}</option> }</select></div>
         <div class="filter-field"><i class="bi bi-shield-check"></i><select [value]="statusFilter()" (change)="onStatusFilter($event)"><option value="All">All Status</option><option>Active</option><option>Inactive</option></select></div>
         <div class="filter-field"><i class="bi bi-person-badge"></i><select [value]="positionFilter()" (change)="onPositionFilter($event)"><option value="All">All Positions</option><option>Manager</option><option>Officer</option><option>Staff</option><option>Assistant</option><option>Head</option><option>Analyst</option><option>Developer</option></select></div>
       </div>

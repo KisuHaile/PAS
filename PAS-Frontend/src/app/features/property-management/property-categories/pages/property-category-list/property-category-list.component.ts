@@ -1,11 +1,13 @@
-import { Component, signal, computed, inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, signal, computed, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { FormBuilder, Validators } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
-import { CategoriesService } from '../../../../../core/services/categories.service';
+import { PropertyCategoriesService } from '../../../../../core/services/property-categories.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 
 interface Category {
   id: string;
@@ -55,7 +57,9 @@ const BAR_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4
 export class PropertyCategoryListComponent implements OnInit {
   private router = inject(Router);
   private readonly formBuilder = inject(FormBuilder);
-  private readonly categoriesService = inject(CategoriesService);
+  private readonly propertyCategoriesService = inject(PropertyCategoriesService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   selectedCategory = signal<Category | null>(null);
   showModal = signal(false);
@@ -222,24 +226,31 @@ export class PropertyCategoryListComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadCategories();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt.entityType === 'PropertyCategory' || evt.entityType === 'Property') {
+          this.loadCategories();
+        }
+      });
   }
 
   loadCategories(): void {
     this.loading.set(true);
-    this.categoriesService.getAll()
+    this.propertyCategoriesService.getAll()
       .pipe(finalize(() => this.loading.set(false)))
       .subscribe({
         next: (response) => {
           if (response.success && response.data) {
             const items = (response.data as any).items ?? response.data as any;
             const transformedCategories = (Array.isArray(items) ? items : []).map((cat: any) => ({
-              id: cat.id,
+              id: String(cat.id),
               name: cat.name ?? '',
               icon: '💻',
-              parentId: cat.parentCategoryId ?? null,
+              parentId: null,
               subcategories: [] as Category[],
-              propertiesCount: 0,
-              status: (cat.isActive !== false ? 'Active' : 'Inactive') as 'Active' | 'Inactive',
+              propertiesCount: Number(cat.propertiesCount ?? 0),
+              status: 'Active' as 'Active' | 'Inactive',
               color: 'blue',
               displayOrder: 1
             }));
@@ -247,7 +258,7 @@ export class PropertyCategoryListComponent implements OnInit {
           }
         },
         error: () => {
-          this.showNotification('Failed to load categories from server, using mock data', 'info');
+          this.showNotification('Failed to load property categories from server', 'info');
         }
       });
   }
@@ -327,41 +338,45 @@ export class PropertyCategoryListComponent implements OnInit {
   saveCategory(): void {
     const data = this.modalFormData();
     const editing = this.editingCategory();
+    if (!data.name?.trim()) {
+      this.showNotification('Category name is required', 'error');
+      return;
+    }
     this.loading.set(true);
 
     if (editing) {
-      this.categoriesService.update(Number(editing.id), {
-        name: data.name,
-        description: data.description,
-        parentCategoryId: data.parentId ? Number(data.parentId) : undefined
+      this.propertyCategoriesService.update({
+        id: editing.id,
+        name: data.name.trim(),
+        description: data.description || ''
       }).pipe(finalize(() => this.loading.set(false)))
       .subscribe({
         next: (response) => {
           if (response.success) {
-            this.updateCategoryRecursive(this.categories(), editing.id, data);
+            this.signalRService.notifyLocalChange('PropertyCategory', 'updated', editing.id);
             this.closeModal();
             this.loadCategories();
-            this.showNotification('Category updated successfully', 'success');
+            this.showNotification('Property category updated successfully', 'success');
           } else {
             this.showNotification('Failed to update category: ' + response.message, 'error');
           }
         },
-        error: (error) => {
+        error: () => {
           this.showNotification('Error updating category', 'error');
         }
       });
     } else {
-      this.categoriesService.createCategory({
-        name: data.name,
-        description: data.description,
-        parentCategoryId: data.parentId ? Number(data.parentId) : undefined
+      this.propertyCategoriesService.create({
+        name: data.name.trim(),
+        description: data.description || ''
       }).pipe(finalize(() => this.loading.set(false)))
       .subscribe({
         next: (response) => {
           if (response.success) {
+            this.signalRService.notifyLocalChange('PropertyCategory', 'created', String(response.data || ''));
             this.closeModal();
             this.loadCategories();
-            this.showNotification('Category created successfully', 'success');
+            this.showNotification('Property category created successfully', 'success');
           } else {
             this.showNotification('Failed to create category: ' + response.message, 'error');
           }
@@ -419,8 +434,14 @@ export class PropertyCategoryListComponent implements OnInit {
   confirmDelete(): void {
     const id = this.categoryToDelete();
     if (id) {
-      this.deleteCategoryRecursive(this.categories(), id);
-      this.showNotification('Category deleted', 'success');
+      this.propertyCategoriesService.delete(id).subscribe({
+        next: () => {
+          this.deleteCategoryRecursive(this.categories(), id);
+          this.signalRService.notifyLocalChange('PropertyCategory', 'deleted', id);
+          this.showNotification('Property category deleted', 'success');
+        },
+        error: () => this.showNotification('Failed to delete property category', 'error')
+      });
     }
     this.cancelDelete();
   }

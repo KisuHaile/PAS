@@ -1,7 +1,12 @@
-﻿import { Component, signal, computed, inject } from '@angular/core';
+﻿import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { PropertiesService } from '../../../../../core/services/properties.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
+import { QrCodeService, DecodedQrPayload } from '../../../../../core/services/qr-code.service';
+import { QrScannerModalComponent } from '../../../../../shared/components/qr-scanner-modal/qr-scanner-modal.component';
 
 interface Property {
   id: string;
@@ -9,6 +14,7 @@ interface Property {
   name: string;
   type: string;
   location: string;
+  locationType?: string;
   value: number;
   status: 'Active' | 'Maintenance' | 'Disposed';
   serialNumber?: string;
@@ -17,6 +23,7 @@ interface Property {
   supplier?: string;
   assignedTo?: string | null;
   warrantyEnd?: string;
+  qrCode?: string;
 }
 
 interface StatCard {
@@ -43,36 +50,28 @@ interface BarItem {
   color: string;
 }
 
-const MOCK_PROPERTIES: Property[] = [
-  { id: '1', tagNumber: 'TAG-001', name: 'Dell XPS Laptop', type: 'Computer', location: 'IT Dept', value: 2499, status: 'Active', serialNumber: 'C02XK2L8Q6PJ', purchaseDate: '2024-11-15T00:00:00.000Z', poNumber: 'PO-2024-1234', supplier: 'Tech Supplies PLC', assignedTo: 'John Doe', warrantyEnd: '2026-11-14T00:00:00.000Z' },
-  { id: '2', tagNumber: 'TAG-002', name: 'HP Monitor 27"', type: 'Monitor', location: 'IT Dept', value: 350, status: 'Active', serialNumber: 'HP27-MN-8932', purchaseDate: '2024-10-01T00:00:00.000Z', poNumber: 'PO-2024-0892', supplier: 'OfficeTech Trading', assignedTo: 'Sarah Smith', warrantyEnd: '2026-10-01T00:00:00.000Z' },
-  { id: '3', tagNumber: 'TAG-003', name: 'Executive Office Chair', type: 'Furniture', location: 'HR Dept', value: 450, status: 'Maintenance', serialNumber: 'CHR-EXEC-4521', purchaseDate: '2023-06-20T00:00:00.000Z', poNumber: 'PO-2023-0456', supplier: 'Furniture World PLC', assignedTo: 'HR Team', warrantyEnd: '2025-06-20T00:00:00.000Z' },
-  { id: '4', tagNumber: 'TAG-004', name: 'Dell PowerEdge R740', type: 'Equipment', location: 'ServerRm', value: 2800, status: 'Active', serialNumber: 'R740-SRV-001', purchaseDate: '2024-08-15T00:00:00.000Z', poNumber: 'PO-2024-0567', supplier: 'Server Solutions Inc', assignedTo: 'IT Admin', warrantyEnd: '2027-08-15T00:00:00.000Z' },
-  { id: '5', tagNumber: 'TAG-005', name: 'Ford Transit Van', type: 'Vehicle', location: 'Parking', value: 35000, status: 'Active', serialNumber: 'FTV-2024-789', purchaseDate: '2024-03-10T00:00:00.000Z', poNumber: 'PO-2024-0123', supplier: 'EthioMotors PLC', assignedTo: 'Logistics Team', warrantyEnd: '2028-03-10T00:00:00.000Z' },
-  { id: '6', tagNumber: 'TAG-006', name: 'Cisco Catalyst 9300', type: 'Network', location: 'IT Dept', value: 1200, status: 'Disposed', serialNumber: 'C9300-NET-456', purchaseDate: '2020-01-15T00:00:00.000Z', poNumber: 'PO-2020-0011', supplier: 'Network Systems Ltd', assignedTo: null, warrantyEnd: '2023-01-15T00:00:00.000Z' },
-  { id: '7', tagNumber: 'TAG-007', name: 'MacBook Pro 16"', type: 'Computer', location: 'Finance', value: 3200, status: 'Active', serialNumber: 'MBP16-2024-001', purchaseDate: '2024-09-01T00:00:00.000Z', poNumber: 'PO-2024-0789', supplier: 'Tech Supplies PLC', assignedTo: 'Finance Director', warrantyEnd: '2026-09-01T00:00:00.000Z' },
-  { id: '8', tagNumber: 'TAG-008', name: 'L-Shaped Desk', type: 'Furniture', location: 'Admin', value: 680, status: 'Active', serialNumber: 'DSK-LSH-012', purchaseDate: '2024-07-15T00:00:00.000Z', poNumber: 'PO-2024-0450', supplier: 'Furniture World PLC', assignedTo: 'Admin Team', warrantyEnd: '2027-07-15T00:00:00.000Z' },
-  { id: '9', tagNumber: 'TAG-009', name: 'Epson L15150 Printer', type: 'Equipment', location: 'HR Dept', value: 890, status: 'Maintenance', serialNumber: 'L15150-PRN-003', purchaseDate: '2023-11-20T00:00:00.000Z', poNumber: 'PO-2023-0891', supplier: 'OfficeTech Trading', assignedTo: 'HR Admin', warrantyEnd: '2025-11-20T00:00:00.000Z' },
-  { id: '10', tagNumber: 'TAG-010', name: 'Toyota Hilux', type: 'Vehicle', location: 'Parking', value: 45000, status: 'Active', serialNumber: 'HLX-2024-456', purchaseDate: '2024-05-10T00:00:00.000Z', poNumber: 'PO-2024-0345', supplier: 'EthioMotors PLC', assignedTo: 'Field Team', warrantyEnd: '2029-05-10T00:00:00.000Z' },
-  { id: '11', tagNumber: 'TAG-011', name: 'Ubiquiti Access Points', type: 'Network', location: 'ServerRm', value: 560, status: 'Active', serialNumber: 'UAP-AC-789', purchaseDate: '2024-10-01T00:00:00.000Z', poNumber: 'PO-2024-0912', supplier: 'Network Systems Ltd', assignedTo: 'IT Admin', warrantyEnd: '2026-10-01T00:00:00.000Z' },
-  { id: '12', tagNumber: 'TAG-012', name: 'Samsung 49" Monitor', type: 'Monitor', location: 'IT Dept', value: 1200, status: 'Active', serialNumber: 'S49-CR-001', purchaseDate: '2024-12-01T00:00:00.000Z', poNumber: 'PO-2024-1123', supplier: 'Tech Supplies PLC', assignedTo: 'John Doe', warrantyEnd: '2027-12-01T00:00:00.000Z' },
-  { id: '13', tagNumber: 'TAG-013', name: 'Conference Table', type: 'Furniture', location: 'Admin', value: 2100, status: 'Active', serialNumber: 'CNF-TBL-002', purchaseDate: '2024-04-20T00:00:00.000Z', poNumber: 'PO-2024-0290', supplier: 'Furniture World PLC', assignedTo: null, warrantyEnd: '2027-04-20T00:00:00.000Z' },
-  { id: '14', tagNumber: 'TAG-014', name: 'HP LaserJet M404', type: 'Equipment', location: 'Finance', value: 420, status: 'Disposed', serialNumber: 'M404-PRN-007', purchaseDate: '2019-08-15T00:00:00.000Z', poNumber: 'PO-2019-0056', supplier: 'OfficeTech Trading', assignedTo: null, warrantyEnd: '2022-08-15T00:00:00.000Z' },
-  { id: '15', tagNumber: 'TAG-015', name: 'UPS Backup System', type: 'Equipment', location: 'ServerRm', value: 1800, status: 'Active', serialNumber: 'UPS-SRV-002', purchaseDate: '2024-11-01T00:00:00.000Z', poNumber: 'PO-2024-1011', supplier: 'Server Solutions Inc', assignedTo: 'IT Admin', warrantyEnd: '2027-11-01T00:00:00.000Z' }
-];
-
 const BAR_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
 
 @Component({
   selector: 'app-property-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, QrScannerModalComponent],
   templateUrl: './property-list.component.html',
   styleUrls: ['./property-list.component.scss']
 })
-export class PropertyListComponent {
+export class PropertyListComponent implements OnInit {
   readonly router = inject(Router);
   readonly Math = Math;
+  private readonly propertiesService = inject(PropertiesService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly qrCodeService = inject(QrCodeService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  showQrScanner = signal(false);
+  qrModalInfo = signal<{ title: string; subtitle: string; payload: string; dataUrl: string; decoded: DecodedQrPayload } | null>(null);
+  detailQrDataUrl = signal<string | null>(null);
+  detailQrPayload = signal<string>('');
+  detailQrDecoded = signal<DecodedQrPayload | null>(null);
 
   searchTerm = signal('');
   typeFilter = signal('All Types');
@@ -85,7 +84,52 @@ export class PropertyListComponent {
   statuses = ['All Status', 'Active', 'Maintenance', 'Disposed'];
   purchaseDates = ['All Dates', 'This Week', 'This Month', 'This Year'];
 
-  allProperties = signal<Property[]>(MOCK_PROPERTIES);
+  allProperties = signal<Property[]>([]);
+  isLoading = signal(false);
+
+  ngOnInit(): void {
+    this.loadProperties();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt.entityType === 'Property' || evt.entityType === 'Location' || evt.entityType === 'SafetyBox') {
+          this.loadProperties();
+        }
+      });
+  }
+
+  loadProperties(): void {
+    this.isLoading.set(true);
+    this.propertiesService.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
+      next: (res: any) => {
+        this.isLoading.set(false);
+        const rawList = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        const mapped: Property[] = rawList.map((p: any) => ({
+          id: String(p.id),
+          tagNumber: p.tagNumber || 'N/A',
+          name: p.name || 'Unnamed Property',
+          type: p.propertyTypeName || p.propertyCategoryName || 'Asset',
+          location: p.locationName || 'Unassigned',
+          locationType: p.locationType || '',
+          value: Number(p.totalValue ?? p.unitPrice ?? 0),
+          status: p.isActive === false ? 'Disposed' : 'Active',
+          serialNumber: p.serialNumber,
+          purchaseDate: p.purchaseDate,
+          assignedTo: null,
+          qrCode: p.qrCode || '',
+        }));
+        this.allProperties.set(mapped);
+        const uniqueTypes = Array.from(new Set(mapped.map(m => m.type).filter(Boolean)));
+        const uniqueLocs = Array.from(new Set(mapped.map(m => m.location).filter(Boolean)));
+        this.propertyTypes = ['All Types', ...uniqueTypes];
+        this.locations = ['All Locations', ...uniqueLocs];
+      },
+      error: () => {
+        this.isLoading.set(false);
+        this.showNotification('Failed to load properties from the system.', 'error');
+      }
+    });
+  }
 
   filteredProperties = computed(() => {
     const search = this.searchTerm().toLowerCase();
@@ -217,6 +261,18 @@ export class PropertyListComponent {
   openDetailsModal(property: Property): void {
     this.selectedProperty.set(property);
     this.showModal.set(true);
+
+    const payload = property.qrCode?.trim() || `PAS-PROP:${property.tagNumber}:${property.id}`;
+    this.detailQrPayload.set(payload);
+    this.detailQrDecoded.set(this.qrCodeService.decodePayload(payload));
+    this.detailQrDataUrl.set(null);
+    void this.qrCodeService.toDataUrl(payload, 180).then((url) => this.detailQrDataUrl.set(url));
+  }
+
+  async downloadDetailQr(property: Property): Promise<void> {
+    const payload = this.detailQrPayload();
+    if (!payload) return;
+    await this.qrCodeService.download(payload, property.name?.trim() || property.tagNumber || 'property');
   }
 
   closeModal(): void {
@@ -237,8 +293,16 @@ export class PropertyListComponent {
   confirmDelete(): void {
     const prop = this.propertyToDelete();
     if (prop) {
-      this.allProperties.update(list => list.filter(p => p.id !== prop.id));
-      this.showNotification(`Property ${prop.tagNumber} has been removed`, 'success');
+      this.propertiesService.delete(prop.id).subscribe({
+        next: () => {
+          this.allProperties.update(list => list.filter(p => p.id !== prop.id));
+          this.signalRService.notifyLocalChange('Property', 'deleted', prop.id);
+          this.showNotification(`Property ${prop.tagNumber} has been removed`, 'success');
+        },
+        error: () => {
+          this.showNotification(`Failed to delete ${prop.tagNumber}`, 'error');
+        }
+      });
     }
     this.cancelDelete();
   }
@@ -330,8 +394,89 @@ export class PropertyListComponent {
     this.showNotification(`Printing label for ${property.tagNumber}`, 'info');
   }
 
-  viewQR(property: Property): void {
-    this.showNotification(`QR code for ${property.tagNumber}`, 'info');
+  openScanLookup(): void {
+    this.showQrScanner.set(true);
+  }
+
+  onListQrScanned(code: string): void {
+    this.showQrScanner.set(false);
+    const cleaned = (code || '').trim();
+    if (!cleaned) return;
+
+    const decoded = this.qrCodeService.decodePayload(cleaned);
+
+    // Query backend for matching property first; fall back to decoded tag/serial
+    const lookupCode = cleaned;
+    this.propertiesService.getByQr(lookupCode).subscribe({
+      next: (res: any) => {
+        if (res?.success && res.data) {
+          const matched = this.allProperties().find((p) => p.id === String(res.data.id)) || {
+            id: String(res.data.id),
+            tagNumber: res.data.tagNumber || 'N/A',
+            name: res.data.name || 'Unnamed Property',
+            type: res.data.propertyTypeName || 'Asset',
+            location: res.data.locationName || 'Unassigned',
+            value: Number(res.data.totalValue ?? res.data.unitPrice ?? 0),
+            status: 'Active' as const,
+            serialNumber: res.data.serialNumber,
+            purchaseDate: res.data.purchaseDate,
+            qrCode: res.data.qrCode || cleaned,
+          };
+          this.openDetailsModal(matched);
+          this.showNotification(`Matched property: ${matched.name} (${matched.tagNumber})`, 'success');
+        } else {
+          void this.showDecodedQrModal(cleaned, decoded);
+        }
+      },
+      error: () => {
+        // Also try matching decoded tagNumber/serial locally before showing decoded info
+        const localMatch = this.allProperties().find(
+          (p) =>
+            p.qrCode === cleaned ||
+            p.tagNumber === cleaned ||
+            p.serialNumber === cleaned ||
+            (decoded.tagNumber && p.tagNumber === decoded.tagNumber) ||
+            (decoded.serialNumber && p.serialNumber === decoded.serialNumber)
+        );
+        if (localMatch) {
+          this.openDetailsModal(localMatch);
+          this.showNotification(`Matched property: ${localMatch.name} (${localMatch.tagNumber})`, 'success');
+        } else {
+          void this.showDecodedQrModal(cleaned, decoded);
+        }
+      },
+    });
+  }
+
+  private async showDecodedQrModal(raw: string, decoded: DecodedQrPayload): Promise<void> {
+    const dataUrl = await this.qrCodeService.toDataUrl(raw, 200);
+    this.qrModalInfo.set({
+      title: 'Decoded Company QR / Barcode',
+      subtitle: 'No existing property matched this code yet — decoded contents:',
+      payload: raw,
+      dataUrl,
+      decoded,
+    });
+  }
+
+  async viewQR(property: Property): Promise<void> {
+    const payload = property.qrCode?.trim() || `PAS-PROP:${property.tagNumber}:${property.id}`;
+    const decoded = this.qrCodeService.decodePayload(payload);
+    const dataUrl = await this.qrCodeService.toDataUrl(payload, 200);
+    this.qrModalInfo.set({
+      title: `${property.name} (${property.tagNumber})`,
+      subtitle: property.qrCode?.trim() ? 'Company / Registered QR Code' : 'System-Generated QR Code',
+      payload,
+      dataUrl,
+      decoded,
+    });
+  }
+
+  async downloadCurrentQr(): Promise<void> {
+    const info = this.qrModalInfo();
+    if (!info) return;
+    const productName = info.decoded?.name?.trim() || info.title.split('(')[0].trim() || 'property';
+    await this.qrCodeService.download(info.payload, productName);
   }
 
   disposeProperty(property: Property): void {

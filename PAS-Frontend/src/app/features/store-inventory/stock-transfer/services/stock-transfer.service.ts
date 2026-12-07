@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
-import { Observable, map, catchError, of } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { ApiService } from '../../../../core/services/api.service';
 import { ApiResponseModel } from '../../../../core/models/api-response.model';
+import { normalizePasListResponse, unwrapPasEnvelope } from '../../../../core/utils/pas-api-json.util';
 
 export interface TransferItem {
   sku: string;
@@ -15,6 +16,7 @@ export interface TransferItem {
 export interface StockTransferRequest {
   fromWarehouseId: string;
   toWarehouseId: string;
+  toWarehouseName?: string;
   items: Array<{
     itemId: string;
     quantity: number;
@@ -35,11 +37,14 @@ export interface StockTransferResponse {
 export interface TransferHistory {
   id: string;
   date: string;
+  rawDate?: string;
   fromTo: string;
   items: number;
   qty: number;
   status: 'completed' | 'in-progress' | 'pending';
   transferNumber?: string;
+  itemName?: string;
+  estimatedValue?: number;
 }
 
 @Injectable({
@@ -48,67 +53,10 @@ export interface TransferHistory {
 export class StockTransferService {
   constructor(private apiService: ApiService) {}
 
-  private createMockWarehouses() {
-    return [
-      { id: 'wh-001', warehouseName: 'Main Warehouse' },
-      { id: 'wh-002', warehouseName: 'Secondary Warehouse' },
-      { id: 'wh-003', warehouseName: 'Distribution Center' }
-    ];
-  }
-
-  private createMockItems() {
-    return [
-      { sku: 'SKU-001', itemId: 'item-001', itemName: 'Office Chair', currentStock: 45, unitPrice: 250 },
-      { sku: 'SKU-002', itemId: 'item-002', itemName: 'Desk Lamp', currentStock: 120, unitPrice: 85 },
-      { sku: 'SKU-003', itemId: 'item-003', itemName: 'Monitor Stand', currentStock: 32, unitPrice: 120 },
-      { sku: 'SKU-004', itemId: 'item-004', itemName: 'Keyboard', currentStock: 78, unitPrice: 95 },
-      { sku: 'SKU-005', itemId: 'item-005', itemName: 'Mouse Pad', currentStock: 200, unitPrice: 15 }
-    ];
-  }
-
-  private createMockTransferHistory(): TransferHistory[] {
-    return [
-      {
-        id: 'tr-001',
-        date: new Date(Date.now() - 86400000).toLocaleDateString(),
-        fromTo: 'Main Warehouse → Secondary Warehouse',
-        items: 3,
-        qty: 45,
-        status: 'completed',
-        transferNumber: 'TR-2024-001'
-      },
-      {
-        id: 'tr-002',
-        date: new Date(Date.now() - 172800000).toLocaleDateString(),
-        fromTo: 'Secondary Warehouse → Distribution Center',
-        items: 2,
-        qty: 28,
-        status: 'in-progress',
-        transferNumber: 'TR-2024-002'
-      },
-      {
-        id: 'tr-003',
-        date: new Date(Date.now() - 259200000).toLocaleDateString(),
-        fromTo: 'Distribution Center → Main Warehouse',
-        items: 1,
-        qty: 15,
-        status: 'pending',
-        transferNumber: 'TR-2024-003'
-      }
-    ];
-  }
-
   // Get warehouses
   getWarehouses(): Observable<ApiResponseModel<any[]>> {
-    return this.apiService.get<any[]>('Warehouses', { isActive: true }).pipe(
-      catchError(() => {
-        return of({
-          success: true,
-          message: 'Using mock warehouse data',
-          data: this.createMockWarehouses(),
-          statusCode: 200
-        } as ApiResponseModel<any[]>);
-      })
+    return this.apiService.get<unknown>('Warehouses', { isActive: true, pageSize: 200 }).pipe(
+      map((raw) => normalizePasListResponse<any>(raw) as unknown as ApiResponseModel<any[]>),
     );
   }
 
@@ -116,98 +64,172 @@ export class StockTransferService {
   getItemsInWarehouse(warehouseId: string): Observable<ApiResponseModel<TransferItem[]>> {
     return this.apiService.get<unknown>('InventoryStock', {
       warehouseId,
-      pageSize: 100
+      pageSize: 200
     }).pipe(
-      map((res: any) => {
-        if (res.success !== false && Array.isArray(res.data)) {
-          const items = (res.data as any[]).map(item => ({
+      map((raw) => {
+        const res = normalizePasListResponse<any>(raw);
+        const items: TransferItem[] = (res.data ?? []).map((item) => {
+          const available = Number(
+            item.availableStock ?? item.availableQuantity ?? item.currentStock ?? item.currentQuantity ?? 0,
+          ) || 0;
+          return {
             sku: item.sku || '',
             itemId: item.itemId || '',
             name: item.itemName || '',
-            available: item.currentStock || 0,
+            available,
             toTransfer: 0,
-            price: item.unitPrice || 0
-          }));
-          return { ...res, data: items } as ApiResponseModel<TransferItem[]>;
-        }
-        return { ...res, data: [] } as ApiResponseModel<TransferItem[]>;
+            price: Number(item.unitPrice ?? 0) || 0,
+          };
+        });
+        return {
+          success: res.success,
+          message: res.message,
+          data: items,
+          statusCode: res.statusCode ?? 200,
+        } as ApiResponseModel<TransferItem[]>;
       }),
-      catchError(() => {
-        const mockItems = this.createMockItems().map(item => ({
-          sku: item.sku,
-          itemId: item.itemId,
-          name: item.itemName,
-          available: item.currentStock,
-          toTransfer: 0,
-          price: item.unitPrice
-        }));
-        return of({
-          success: true,
-          message: 'Using mock inventory data',
-          data: mockItems,
-          statusCode: 200
-        } as ApiResponseModel<TransferItem[]>);
-      })
     );
   }
 
-  // Create stock transfer
+  private resolveDestinationLocationId(toWarehouseId: string, toWarehouseName?: string): Observable<string> {
+    return this.apiService.get<unknown>('Locations').pipe(
+      map((raw) => normalizePasListResponse<any>(raw).data ?? []),
+      switchMap((locations) => {
+        const idLower = (toWarehouseId || '').toLowerCase();
+        const nameLower = (toWarehouseName || '').trim().toLowerCase();
+        const existing = locations.find(
+          (l: any) =>
+            String(l.id || '').toLowerCase() === idLower ||
+            (nameLower.length > 0 && String(l.name || '').trim().toLowerCase() === nameLower),
+        );
+        if (existing?.id) {
+          return of(String(existing.id));
+        }
+        return this.apiService
+          .post<unknown>('Locations', {
+            name: toWarehouseName || toWarehouseId,
+            locationType: 'Warehouse',
+            isActive: true,
+          })
+          .pipe(
+            map((createdRaw) => {
+              const unwrapped = unwrapPasEnvelope<string>(createdRaw);
+              return String(unwrapped.data || '');
+            }),
+          );
+      }),
+    );
+  }
+
+  // Create stock transfer via POST /api/TransferRecords
   createTransfer(request: StockTransferRequest): Observable<ApiResponseModel<StockTransferResponse>> {
-    return this.apiService.post<StockTransferResponse>('StockTransfers', request).pipe(
+    if (!request.items || request.items.length === 0) {
+      return of({
+        success: false,
+        message: 'No items selected for transfer.',
+        data: {} as StockTransferResponse,
+        statusCode: 400,
+      } as ApiResponseModel<StockTransferResponse>);
+    }
+
+    return this.resolveDestinationLocationId(request.toWarehouseId, request.toWarehouseName).pipe(
+      switchMap((toLocationId) => {
+        if (!toLocationId) {
+          return of({
+            success: false,
+            message: 'Unable to resolve destination location.',
+            data: {} as StockTransferResponse,
+            statusCode: 400,
+          } as ApiResponseModel<StockTransferResponse>);
+        }
+
+        const calls = request.items.map((item) =>
+          this.apiService.post<unknown>('TransferRecords', {
+            itemId: item.itemId,
+            quantity: item.quantity,
+            toLocationId,
+            reason: request.reason,
+            remarks: request.notes || `Required by ${request.requiredByDate}`,
+          }),
+        );
+
+        return forkJoin(calls).pipe(
+          map((responses) => {
+            const first = unwrapPasEnvelope<string>(responses[0]);
+            const allOk = responses.every((r) => unwrapPasEnvelope(r).success !== false);
+            return {
+              success: allOk,
+              message: first.message || (allOk ? 'Transfer created successfully' : 'Some items failed to transfer'),
+              data: {
+                id: String(first.data || ''),
+                transferNumber: '',
+                status: 'pending',
+                createdAt: new Date().toISOString(),
+                estimatedDate: request.requiredByDate,
+              } as StockTransferResponse,
+              statusCode: first.statusCode ?? 200,
+            } as ApiResponseModel<StockTransferResponse>;
+          }),
+        );
+      }),
       catchError((error: any) => {
-        console.error('Transfer creation failed:', error);
         return of({
           success: false,
-          message: error?.error?.message || 'Failed to create transfer',
+          message: error?.error?.message || error?.message || 'Failed to create transfer',
           data: {} as StockTransferResponse,
-          statusCode: error?.status || 500
+          statusCode: error?.status || 500,
         } as ApiResponseModel<StockTransferResponse>);
-      })
+      }),
     );
   }
 
-  // Get transfer history
+  // Get transfer history via GET /api/TransferRecords
   getTransferHistory(filters?: {
-    fromWarehouseId?: string;
-    toWarehouseId?: string;
-    status?: string;
-    dateFrom?: string;
-    dateTo?: string;
+    fromLocationId?: string;
+    toLocationId?: string;
+    fromDate?: string;
+    toDate?: string;
   }): Observable<ApiResponseModel<TransferHistory[]>> {
-    return this.apiService.get<unknown>('StockTransfers', filters).pipe(
-      map((res: any) => {
-        if (res.success !== false && Array.isArray(res.data)) {
-          const history = (res.data as any[]).map(transfer => ({
-            id: transfer.id || '',
-            date: new Date(transfer.createdAt).toLocaleDateString() || '',
-            fromTo: `${transfer.fromWarehouse?.warehouseName || 'WH'} → ${transfer.toWarehouse?.warehouseName || 'WH'}`,
-            items: transfer.items?.length || 0,
-            qty: transfer.items?.reduce((sum: number, item: any) => sum + (item.quantity || 0), 0) || 0,
-            status: transfer.status || 'pending',
-            transferNumber: transfer.transferNumber || ''
-          }));
-          return { ...res, data: history } as ApiResponseModel<TransferHistory[]>;
-        }
-        return { ...res, data: [] } as ApiResponseModel<TransferHistory[]>;
+    return this.apiService.get<unknown>('TransferRecords', { pageSize: 200, ...filters }).pipe(
+      map((raw) => {
+        const res = normalizePasListResponse<any>(raw);
+        const history: TransferHistory[] = (res.data ?? []).map((transfer) => {
+          const rawStatus = String(transfer.status || 'Pending').toLowerCase();
+          const status: TransferHistory['status'] =
+            rawStatus.includes('complet') || rawStatus.includes('approv') || rawStatus.includes('receiv')
+              ? 'completed'
+              : rawStatus.includes('progress') || rawStatus.includes('transit')
+                ? 'in-progress'
+                : 'pending';
+
+          const rawDate = String(transfer.transferDate || transfer.createdAt || '');
+          const fromLoc = transfer.fromLocation || transfer.fromLocationName || 'Source';
+          const toLoc = transfer.toLocation || transfer.toLocationName || 'Destination';
+
+          return {
+            id: String(transfer.id || ''),
+            date: rawDate ? new Date(rawDate).toLocaleDateString() : '\u2014',
+            rawDate,
+            fromTo: `${fromLoc} → ${toLoc}`,
+            items: 1,
+            qty: Number(transfer.quantity) || 0,
+            status,
+            transferNumber: String(transfer.transferNumber || ''),
+            itemName: String(transfer.itemName || ''),
+          };
+        });
+        return {
+          success: res.success,
+          message: res.message,
+          data: history,
+          statusCode: res.statusCode ?? 200,
+        } as ApiResponseModel<TransferHistory[]>;
       }),
-      catchError(() => {
-        return of({
-          success: true,
-          message: 'Using mock transfer history',
-          data: this.createMockTransferHistory(),
-          statusCode: 200
-        } as ApiResponseModel<TransferHistory[]>);
-      })
     );
   }
 
   // Get transfer by ID
   getTransferById(id: string): Observable<ApiResponseModel<any>> {
-    return this.apiService.get<any>(`StockTransfers/${id}`);
-  }
-
-  // Cancel transfer
-  cancelTransfer(id: string): Observable<ApiResponseModel<any>> {
-    return this.apiService.put<any>(`StockTransfers/${id}`, { status: 'cancelled' });
+    return this.apiService.get<any>(`TransferRecords/${id}`);
   }
 }

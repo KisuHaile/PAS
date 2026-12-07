@@ -253,8 +253,13 @@
             <input class="form-input" type="date" [value]="createForm().grnDate" (input)="updateCreateFormGrnDate($any($event.target).value)">
           </div>
           <div class="form-group">
-            <label>Supplier Name *</label>
-            <input class="form-input" placeholder="Enter supplier name" [value]="createForm().supplierName" (input)="updateCreateFormSupplierName($any($event.target).value)">
+            <label>Supplier *</label>
+            <select class="form-input" [value]="createForm().supplierId" (change)="updateCreateFormSupplierName($any($event.target).value)">
+              <option value="">Select supplier...</option>
+              @for (sup of suppliersList(); track sup.id) {
+                <option [value]="sup.id">{{ sup.name }}</option>
+              }
+            </select>
           </div>
           <div class="form-group">
             <label>PO Number</label>
@@ -286,7 +291,14 @@
               <tbody>
                 @for (item of createForm().items; track $index) {
                   <tr>
-                    <td><input class="form-input" placeholder="Item name" [value]="item.itemName" (input)="updateCreateFormItemName($index, $any($event.target).value)"></td>
+                    <td>
+                      <select class="form-input" [value]="item.itemId || ''" (change)="updateCreateFormItemName($index, $any($event.target).value)">
+                        <option value="">Select item...</option>
+                        @for (cat of catalogItems(); track cat.id) {
+                          <option [value]="cat.id">{{ cat.name }}</option>
+                        }
+                      </select>
+                    </td>
                     <td>
                       <select class="form-input" [value]="item.unit" (change)="updateCreateFormItemUnit($index, $any($event.target).value)">
                         <option>pcs</option><option>boxes</option><option>kg</option><option>bags</option><option>bottles</option><option>liters</option>

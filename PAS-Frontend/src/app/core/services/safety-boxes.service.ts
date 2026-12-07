@@ -9,6 +9,12 @@ export interface SafetyBoxDto {
   totalShelves: number;
   locationId: string;
   locationName?: string;
+  description?: string;
+  keyCardRequired: boolean;
+  biometricAccess: boolean;
+  cctvMonitored: boolean;
+  access247: boolean;
+  accessCode?: string;
   occupiedShelves: number;
   propertiesCount: number;
 }
@@ -37,6 +43,12 @@ export interface CreateSafetyBoxCommand {
   boxNumber: string;
   totalShelves: number;
   locationId: string;
+  description?: string;
+  keyCardRequired: boolean;
+  biometricAccess: boolean;
+  cctvMonitored: boolean;
+  access247: boolean;
+  accessCode?: string;
 }
 
 export interface UpdateSafetyBoxCommand {
@@ -44,6 +56,12 @@ export interface UpdateSafetyBoxCommand {
   boxNumber?: string;
   totalShelves: number;
   locationId: string;
+  description?: string;
+  keyCardRequired: boolean;
+  biometricAccess: boolean;
+  cctvMonitored: boolean;
+  access247: boolean;
+  accessCode?: string;
 }
 
 export interface AddShelfCommand {

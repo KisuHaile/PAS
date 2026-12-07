@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -6,8 +6,12 @@ import { AuthService } from '../../core/services/auth.service';
 import { CurrentUserService } from '../../core/services/current-user.service';
 import { ProfileService } from '../../core/services/profile.service';
 import { SignalRService } from '../../core/services/signalr.service';
-import { filter, map } from 'rxjs';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { filter, map, skip } from 'rxjs';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import {
+  NotificationFeatureService,
+  Notification as FeatureNotification,
+} from '../../features/common/notifications/services/notification-feature.service';
 import { getMenuConfigByRole as getMenuConfigForRole, MenuItem } from '../../config/menu.config';
 import { User } from '../../core/services/auth.service';
 import { DEFAULT_AVATAR_PATH } from '../../core/models/stored-user.model';
@@ -49,6 +53,8 @@ export class MainLayoutComponent implements OnInit {
   private readonly currentUserService = inject(CurrentUserService);
   private readonly profileService = inject(ProfileService);
   private readonly signalRService = inject(SignalRService);
+  private readonly notificationsApi = inject(NotificationFeatureService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly router = inject(Router);
   private readonly workflowService = inject(WorkflowService);
@@ -57,6 +63,7 @@ export class MainLayoutComponent implements OnInit {
 
   protected menuItems: MenuItem[] = [];
   private readonly workflowNotificationTick = signal(0);
+  private readonly dbNotifications = signal<FeatureNotification[]>([]);
   private readonly currentRoute = signal('');
   protected user: User | null = null;
   protected readonly defaultAvatar = DEFAULT_AVATAR_PATH;
@@ -112,120 +119,29 @@ export class MainLayoutComponent implements OnInit {
 
   protected readonly quickNotifications = computed<PopoverNotificationItem[]>(() => {
     const workflowItems = this.getWorkflowPopoverItems();
-    if (workflowItems.length > 0) {
-      return workflowItems;
+    const liveItems = this.notifications();
+    const persistedUnread: PopoverNotificationItem[] = this.dbNotifications()
+      .filter((item) => !item.isRead)
+      .map((item) => ({
+        id: item.id,
+        type: item.type || 'info',
+        title: item.type === 'error' ? 'Error' : item.type === 'success' ? 'Success' : 'System Notification',
+        message: item.message,
+        time: this.formatNotificationTime(
+          typeof item.sentDate === 'string' ? new Date(item.sentDate) : item.sentDate,
+        ),
+      }));
+
+    const seen = new Set<string>();
+    const combined: PopoverNotificationItem[] = [];
+    for (const item of [...workflowItems, ...liveItems, ...persistedUnread]) {
+      const key = item.id || `${item.title}:${item.message}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(item);
+      }
     }
-
-    const notifications = this.notifications();
-
-    if (notifications.length > 0) {
-      return notifications;
-    }
-
-    // Admin-specific notifications
-    if (this.router.url.startsWith('/admin')) {
-      return [
-        {
-          id: 'admin_1',
-          type: 'success',
-          title: 'New Property Added',
-          message: 'Property "Sunset Villas" has been successfully added to the system.',
-          time: '5m ago',
-        },
-        {
-          id: 'admin_2',
-          type: 'info',
-          title: 'User Approval Request',
-          message: '3 new users awaiting approval for admin access.',
-          time: '30m ago',
-        },
-        {
-          id: 'admin_3',
-          type: 'success',
-          title: 'System Backup Completed',
-          message: 'Daily backup completed successfully. Database size: 2.4GB',
-          time: '2h ago',
-        },
-        {
-          id: 'admin_4',
-          type: 'error',
-          title: 'Security Alert',
-          message: 'Multiple failed login attempts detected from unknown IP address.',
-          time: '4h ago',
-        },
-      ];
-    }
-
-    // Storekeeper-specific notifications
-    if (this.router.url.startsWith('/storekeeper')) {
-      return [
-        {
-          id: 'sk_1',
-          type: 'error',
-          title: 'Urgent: Stock Issuance Pending',
-          message: '3 urgent stock issuance requests need immediate attention.',
-          time: '5m ago',
-        },
-        {
-          id: 'sk_2',
-          type: 'success',
-          title: 'New GRN Received',
-          message: 'GRN-2024-0456 received from Tech Supplies Ltd. Ready for inspection.',
-          time: '15m ago',
-        },
-        {
-          id: 'sk_3',
-          type: 'error',
-          title: 'Low Stock Alert',
-          message: 'Laptop stock is critically low (5 units). Minimum threshold: 20 units.',
-          time: '45m ago',
-        },
-        {
-          id: 'sk_4',
-          type: 'success',
-          title: 'Warehouse Transfer Completed',
-          message: 'Transfer of 50 monitors from Warehouse A to Warehouse B completed.',
-          time: '2h ago',
-        },
-      ];
-    }
-
-    if (this.isManagerRoute()) {
-      return [];
-    }
-
-    if (this.isComplianceOfficerRoute()) {
-      return [];
-    }
-
-    if (this.isEmployeeRoute()) {
-      return [];
-    }
-
-    // Default notifications for other roles
-    return [
-      {
-        id: 'def_1',
-        type: 'approved',
-        title: 'Requisition updated',
-        message: 'REQ-1034 changed status to Approved.',
-        time: '2m ago',
-      },
-      {
-        id: 'def_2',
-        type: 'rejected',
-        title: 'Low stock alert',
-        message: 'Central warehouse: printer paper is below threshold.',
-        time: '14m ago',
-      },
-      {
-        id: 'def_3',
-        type: 'info',
-        title: 'Transfer received',
-        message: 'TRF-228 was received at North store.',
-        time: '1h ago',
-      },
-    ];
+    return combined;
   });
 
   protected readonly primaryOptions: ThemeOption[] = [
@@ -253,6 +169,17 @@ export class MainLayoutComponent implements OnInit {
     this.user = this.authService.getCurrentUser();
     this.updateMenuItems();
     this.signalRService.startConnection();
+    this.loadDbNotifications();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.loadDbNotifications();
+      });
+    this.signalRService.notifications$
+      .pipe(skip(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.loadDbNotifications();
+      });
     this.restoreTheme();
     this.applyTheme();
 
@@ -332,18 +259,47 @@ export class MainLayoutComponent implements OnInit {
     this.notificationsOpen = false;
   }
 
+  private isGuid(id: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id?.trim() ?? '');
+  }
+
+  private loadDbNotifications(): void {
+    this.notificationsApi.getNotifications({ showOnlyUnread: true, pageNumber: 1, pageSize: 50 }).subscribe({
+      next: (res) => {
+        if (res.success !== false && res.data?.notifications) {
+          this.dbNotifications.set(res.data.notifications);
+        }
+      },
+      error: () => {},
+    });
+  }
+
   protected markWorkflowNotificationAsRead(id: string): void {
     if (!id) return;
     this.workflowService.markNotificationAsRead(id);
     this.signalRService.markNotificationAsRead(id);
+    this.dbNotifications.update((list) => list.filter((n) => n.id !== id));
     this.workflowNotificationTick.update((v) => v + 1);
+    if (this.isGuid(id)) {
+      this.notificationsApi.markAsRead(id).subscribe({
+        next: () => this.signalRService.notifyLocalChange('Notification', 'updated', id),
+        error: () => {},
+      });
+    }
   }
 
   protected dismissWorkflowNotification(id: string): void {
     if (!id) return;
     this.workflowService.dismissNotification(id);
     this.signalRService.dismissNotification(id);
+    this.dbNotifications.update((list) => list.filter((n) => n.id !== id));
     this.workflowNotificationTick.update((v) => v + 1);
+    if (this.isGuid(id)) {
+      this.notificationsApi.deleteNotification(id).subscribe({
+        next: () => this.signalRService.notifyLocalChange('Notification', 'deleted', id),
+        error: () => {},
+      });
+    }
   }
 
   protected markAllWorkflowNotificationsAsRead(): void {
@@ -354,6 +310,11 @@ export class MainLayoutComponent implements OnInit {
       this.workflowNotificationTick.update((v) => v + 1);
     }
     this.signalRService.markAllNotificationsAsRead();
+    this.dbNotifications.set([]);
+    this.notificationsApi.markAllAsRead().subscribe({
+      next: () => this.signalRService.notifyLocalChange('Notification', 'updated'),
+      error: () => {},
+    });
   }
 
   protected toggleDarkMode(): void {

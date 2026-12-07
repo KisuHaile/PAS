@@ -16,6 +16,7 @@ export interface Property {
   safetyBoxId?: string;
   safetyBoxNumber?: string;
   shelfNumber?: number;
+  qrCode?: string;
 }
 
 export interface PropertyDetail extends Property {

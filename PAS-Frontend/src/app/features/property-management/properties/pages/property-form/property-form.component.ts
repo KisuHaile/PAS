@@ -1,7 +1,16 @@
-import { Component, signal, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { PropertiesService } from '../../../../../core/services/properties.service';
+import { PropertyTypesService } from '../../../../../core/services/property-types.service';
+import { PropertyCategoriesService } from '../../../../../core/services/property-categories.service';
+import { LocationsService } from '../../../../../core/services/locations.service';
+import { SafetyBoxesService } from '../../../../../core/services/safety-boxes.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
+import { QrCodeService, DecodedQrPayload } from '../../../../../core/services/qr-code.service';
+import { QrScannerModalComponent } from '../../../../../shared/components/qr-scanner-modal/qr-scanner-modal.component';
 
 interface FormData {
   tagNumber: string;
@@ -9,6 +18,7 @@ interface FormData {
   serialNumber: string;
   modelNumber: string;
   description: string;
+  qrCode: string;
   propertyType: string;
   category: string;
   unitPrice: number;
@@ -31,13 +41,28 @@ interface FormData {
 @Component({
   selector: 'app-property-form',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, QrScannerModalComponent],
   templateUrl: './property-form.component.html',
   styleUrls: ['./property-form.component.scss']
 })
-export class PropertyFormComponent {
+export class PropertyFormComponent implements OnInit {
   private router = inject(Router);
+  private route = inject(ActivatedRoute);
+  private propertiesService = inject(PropertiesService);
+  private propertyTypesService = inject(PropertyTypesService);
+  private propertyCategoriesService = inject(PropertyCategoriesService);
+  private locationsService = inject(LocationsService);
+  private safetyBoxesService = inject(SafetyBoxesService);
+  private signalRService = inject(SignalRService);
+  private qrCodeService = inject(QrCodeService);
+  private destroyRef = inject(DestroyRef);
 
+  editingId = signal<string | null>(null);
+  isEditMode = computed(() => !!this.editingId());
+  isSubmitting = signal(false);
+  showQrScanner = signal(false);
+  qrPreviewUrl = signal<string | null>(null);
+  decodedQr = signal<DecodedQrPayload | null>(null);
   currentStep = signal(1);
   readonly totalSteps = 4;
 
@@ -47,13 +72,14 @@ export class PropertyFormComponent {
     serialNumber: '',
     modelNumber: '',
     description: '',
+    qrCode: '',
     propertyType: '',
     category: '',
     unitPrice: 0,
     quantity: 1,
     totalValue: 0,
     currency: 'ETB',
-    purchaseDate: '',
+    purchaseDate: new Date().toISOString().split('T')[0],
     poNumber: '',
     supplier: '',
     location: '',
@@ -66,43 +92,225 @@ export class PropertyFormComponent {
     notes: ''
   });
 
-  propertyTypes = [
-    { value: 'electronics', label: 'Electronics', icon: '💻' },
-    { value: 'furniture', label: 'Furniture', icon: '🪑' },
-    { value: 'vehicles', label: 'Vehicles', icon: '🚗' },
-    { value: 'machinery', label: 'Machinery', icon: '⚙️' }
-  ];
-
-  categories = [
-    { value: 'computers', label: 'Computers' },
-    { value: 'printers', label: 'Printers' },
-    { value: 'servers', label: 'Servers' },
-    { value: 'networking', label: 'Networking' }
-  ];
-
+  propertyTypes = signal<{ value: string; label: string; icon: string }[]>([]);
+  categories = signal<{ value: string; label: string }[]>([]);
   suppliers = [
     { value: 'tech-solutions', label: 'Tech Solutions PLC' },
     { value: 'office-depot', label: 'Office Depot Trading' },
     { value: 'global-suppliers', label: 'Global Suppliers Inc' }
   ];
+  locations = signal<{ value: string; label: string; locationType: string; isActive: boolean }[]>([]);
+  selectedLocationType = signal<string>('');
+  availableLocationTypes = computed(() => {
+    const types = Array.from(
+      new Set(
+        this.locations()
+          .filter((l) => l.isActive !== false || l.value === this.formData().location)
+          .map((l) => l.locationType)
+          .filter(Boolean),
+      ),
+    );
+    return types;
+  });
+  filteredLocations = computed(() => {
+    const typeFilter = this.selectedLocationType();
+    const currentLocId = this.formData().location;
+    return this.locations().filter((l) => {
+      const isSelectable = l.isActive !== false || l.value === currentLocId;
+      const matchesType = !typeFilter || l.locationType === typeFilter;
+      return isSelectable && matchesType;
+    });
+  });
+  safetyBoxes = signal<{ value: string; label: string; locationId?: string; totalShelves?: number }[]>([]);
+  filteredSafetyBoxes = computed(() => {
+    const selectedLoc = this.formData().location;
+    const currentBox = this.formData().safetyBox;
+    return this.safetyBoxes().filter(
+      (b) => b.value === 'none' || !selectedLoc || b.locationId === selectedLoc || b.value === currentBox,
+    );
+  });
+  shelves = signal<{ value: string; label: string }[]>([]);
 
-  locations = [
-    { value: 'hq-floor1-it', label: 'Headquarters - Floor 1 - IT' },
-    { value: 'warehouse-aisle5', label: 'Warehouse A - Aisle 5' },
-    { value: 'branch-manager', label: 'Branch Office - Manager' }
-  ];
+  ngOnInit(): void {
+    this.loadLookupData();
+    this.route.paramMap
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        const id = params.get('id');
+        this.editingId.set(id);
+        if (id) {
+          this.loadPropertyForEdit(id);
+        }
+      });
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (
+          evt.entityType === 'PropertyType' ||
+          evt.entityType === 'PropertyCategory' ||
+          evt.entityType === 'Location' ||
+          evt.entityType === 'SafetyBox'
+        ) {
+          this.loadLookupData();
+        }
+      });
+  }
 
-  safetyBoxes = [
-    { value: 'safe-001', label: 'Safe-001 (HQ - Floor 2)' },
-    { value: 'safe-002', label: 'Safe-002 (Warehouse)' },
-    { value: 'none', label: 'None' }
-  ];
+  private loadPropertyForEdit(id: string): void {
+    this.propertiesService.getById(id).subscribe({
+      next: (res: any) => {
+        const p = res?.data;
+        if (!p) {
+          this.showNotification('Property not found.', 'error');
+          return;
+        }
+        const purchaseDate = p.purchaseDate ? String(p.purchaseDate).split('T')[0] : '';
+        const unitPrice = Number(p.unitPrice ?? 0);
+        const quantity = Number(p.quantity ?? 1);
+        this.formData.update((d) => ({
+          ...d,
+          tagNumber: p.tagNumber || '',
+          propertyName: p.name || '',
+          serialNumber: p.serialNumber || '',
+          description: p.description || '',
+          qrCode: p.qrCode || '',
+          propertyType: p.propertyTypeId ? String(p.propertyTypeId) : '',
+          category: p.propertyCategoryId ? String(p.propertyCategoryId) : '',
+          unitPrice,
+          quantity,
+          totalValue: Number(p.totalValue ?? unitPrice * quantity),
+          purchaseDate,
+          location: p.locationId ? String(p.locationId) : '',
+          safetyBox: p.safetyBoxId ? String(p.safetyBoxId) : '',
+          shelf: p.shelfNumber != null ? String(p.shelfNumber) : '',
+        }));
+        if (p.locationType) {
+          this.selectedLocationType.set(String(p.locationType));
+        } else if (p.locationId) {
+          const matchedLoc = this.locations().find((l) => l.value === String(p.locationId));
+          if (matchedLoc?.locationType) {
+            this.selectedLocationType.set(matchedLoc.locationType);
+          }
+        }
+        if (p.qrCode) {
+          void this.refreshQrPreview(p.qrCode);
+        } else if (p.tagNumber) {
+          void this.generateSystemQr();
+        }
+        if (p.safetyBoxId) {
+          this.onSafetyBoxChange();
+        }
+      },
+      error: () => {
+        this.showNotification('Failed to load property details.', 'error');
+      }
+    });
+  }
 
-  shelves = [
-    { value: 'shelf-a1', label: 'Shelf A-1' },
-    { value: 'shelf-b3', label: 'Shelf B-3' },
-    { value: 'shelf-c2', label: 'Shelf C-2' }
-  ];
+  private loadLookupData(): void {
+    this.propertyTypesService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        this.propertyTypes.set(list.map((t: any) => ({
+          value: String(t.id),
+          label: t.name || 'Type',
+          icon: '🏷️'
+        })));
+      }
+    });
+
+    this.propertyCategoriesService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        this.categories.set(list.map((c: any) => ({
+          value: String(c.id),
+          label: c.name || 'Category'
+        })));
+      }
+    });
+
+    this.locationsService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        const mapped = list.map((l: any) => ({
+          value: String(l.id),
+          label: l.name || 'Location',
+          locationType: String(l.locationType || 'Department'),
+          isActive: l.isActive !== false,
+        }));
+        this.locations.set(mapped);
+        const currentLocId = this.formData().location;
+        if (currentLocId && !this.selectedLocationType()) {
+          const matched = mapped.find((l: any) => l.value === currentLocId);
+          if (matched?.locationType) {
+            this.selectedLocationType.set(matched.locationType);
+          }
+        }
+      }
+    });
+
+    this.safetyBoxesService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        this.safetyBoxes.set([
+          ...list.map((b: any) => ({
+            value: String(b.id),
+            label: `${b.boxNumber || 'Box'} (${b.locationName || 'Location'})`,
+            locationId: String(b.locationId || ''),
+            totalShelves: Number(b.totalShelves || 5)
+          })),
+          { value: 'none', label: 'None' }
+        ]);
+      }
+    });
+  }
+
+  onLocationTypeChange(type: string): void {
+    this.selectedLocationType.set(type);
+    const currentLocId = this.formData().location;
+    const currentLoc = this.locations().find((l) => l.value === currentLocId);
+    if (type && currentLoc && currentLoc.locationType !== type) {
+      this.formData.update((d) => ({ ...d, location: '', safetyBox: '', shelf: '' }));
+      this.shelves.set([]);
+    } else if (type && !currentLocId) {
+      const matching = this.filteredLocations();
+      if (matching.length === 1) {
+        this.onLocationChange(matching[0].value);
+      }
+    }
+  }
+
+  onLocationChange(locationId: string): void {
+    const loc = this.locations().find((l) => l.value === locationId);
+    if (loc?.locationType && !this.selectedLocationType()) {
+      this.selectedLocationType.set(loc.locationType);
+    }
+    const currentBoxId = this.formData().safetyBox;
+    const currentBox = this.safetyBoxes().find((b) => b.value === currentBoxId);
+    const keepBox = !currentBoxId || currentBoxId === 'none' || currentBox?.locationId === locationId;
+    this.formData.update((d) => ({
+      ...d,
+      location: locationId,
+      safetyBox: keepBox ? d.safetyBox : '',
+      shelf: keepBox ? d.shelf : '',
+    }));
+    if (!keepBox) {
+      this.shelves.set([]);
+    }
+  }
+
+  onSafetyBoxChange(): void {
+    const selectedId = this.formData().safetyBox;
+    const box = this.safetyBoxes().find(b => b.value === selectedId);
+    if (box && box.totalShelves) {
+      this.shelves.set(Array.from({ length: box.totalShelves }, (_, i) => ({
+        value: String(i + 1),
+        label: `Shelf ${i + 1}`
+      })));
+    } else {
+      this.shelves.set([]);
+    }
+  }
 
   employees = [
     { value: 'john-doe', label: 'John Doe (IT Manager)' },
@@ -156,6 +364,70 @@ export class PropertyFormComponent {
     this.formData.update(d => ({ ...d, tagNumber: tag }));
   }
 
+  openQrScanner(): void {
+    this.showQrScanner.set(true);
+  }
+
+  onQrScanned(code: string): void {
+    this.showQrScanner.set(false);
+    const cleaned = (code || '').trim();
+    if (!cleaned) return;
+
+    const decoded = this.qrCodeService.decodePayload(cleaned);
+    this.decodedQr.set(decoded);
+
+    this.formData.update(d => ({
+      ...d,
+      qrCode: cleaned,
+      tagNumber: d.tagNumber?.trim() ? d.tagNumber : (decoded.tagNumber || d.tagNumber),
+      propertyName: d.propertyName?.trim() ? d.propertyName : (decoded.name || d.propertyName),
+      serialNumber: d.serialNumber?.trim() ? d.serialNumber : (decoded.serialNumber || d.serialNumber),
+      modelNumber: d.modelNumber?.trim() ? d.modelNumber : (decoded.modelNumber || d.modelNumber),
+      description: d.description?.trim() ? d.description : (decoded.description || d.description),
+      unitPrice: d.unitPrice > 0 ? d.unitPrice : (decoded.unitPrice ?? d.unitPrice),
+      totalValue: (d.unitPrice > 0 ? d.unitPrice : (decoded.unitPrice ?? d.unitPrice)) * (d.quantity || 1),
+    }));
+
+    void this.refreshQrPreview(cleaned);
+    const filledCount = decoded.fields.length;
+    this.showNotification(
+      filledCount > 1
+        ? `Decoded ${decoded.format} company QR and auto-filled asset fields!`
+        : `Decoded ${decoded.format} code: ${cleaned}`,
+      'success'
+    );
+  }
+
+  async generateSystemQr(): Promise<void> {
+    const d = this.formData();
+    const tag = d.tagNumber?.trim() || ('TAG-' + Date.now().toString(36).toUpperCase());
+    if (!d.tagNumber?.trim()) {
+      this.formData.update(curr => ({ ...curr, tagNumber: tag }));
+    }
+    const generated = `PAS-PROP:${tag}:${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    this.formData.update(curr => ({ ...curr, qrCode: generated }));
+    await this.refreshQrPreview(generated);
+  }
+
+  async refreshQrPreview(payload?: string): Promise<void> {
+    const code = (payload ?? this.formData().qrCode)?.trim();
+    if (!code) {
+      this.qrPreviewUrl.set(null);
+      this.decodedQr.set(null);
+      return;
+    }
+    this.decodedQr.set(this.qrCodeService.decodePayload(code));
+    const url = await this.qrCodeService.toDataUrl(code, 160);
+    this.qrPreviewUrl.set(url);
+  }
+
+  async downloadPropertyQr(): Promise<void> {
+    const code = this.formData().qrCode?.trim();
+    if (!code) return;
+    const productName = this.formData().propertyName?.trim() || this.formData().tagNumber?.trim() || 'property';
+    await this.qrCodeService.download(code, productName);
+  }
+
   handleFileUpload(event: Event): void {
     const input = event.target as HTMLInputElement;
     const files = input.files;
@@ -183,12 +455,73 @@ export class PropertyFormComponent {
   }
 
   submitForm(): void {
-    this.showSuccessModal.set(true);
+    const d = this.formData();
+    const missing: string[] = [];
+    if (!d.tagNumber?.trim()) missing.push('Tag Number (Step 1)');
+    if (!d.propertyName?.trim()) missing.push('Property Name (Step 1)');
+    if (!d.serialNumber?.trim()) missing.push('Serial Number (Step 1)');
+    if (!d.propertyType) missing.push('Property Type (Step 1)');
+    if (!d.location) missing.push('Location (Step 3)');
+
+    if (missing.length > 0) {
+      if (!d.tagNumber?.trim() || !d.propertyName?.trim() || !d.serialNumber?.trim() || !d.propertyType) {
+        this.currentStep.set(1);
+      } else if (!d.location) {
+        this.currentStep.set(3);
+      }
+      this.showNotification(`Missing required field(s): ${missing.join(', ')}`, 'error');
+      return;
+    }
+
+    // Auto-generate system QR code if company QR code was not scanned/entered
+    let finalQrCode = d.qrCode?.trim() || '';
+    if (!finalQrCode) {
+      finalQrCode = `PAS-PROP:${d.tagNumber.trim()}:${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      this.formData.update(curr => ({ ...curr, qrCode: finalQrCode }));
+      void this.refreshQrPreview(finalQrCode);
+    }
+
+    const payload: Record<string, unknown> = {
+      tagNumber: d.tagNumber.trim(),
+      name: d.propertyName.trim(),
+      serialNumber: d.serialNumber.trim(),
+      propertyTypeId: d.propertyType,
+      propertyCategoryId: d.category || null,
+      unitPrice: Number(d.unitPrice) || 0,
+      quantity: Math.max(1, Number(d.quantity) || 1),
+      purchaseDate: d.purchaseDate ? new Date(d.purchaseDate).toISOString() : new Date().toISOString(),
+      locationId: d.location,
+      safetyBoxId: d.safetyBox && d.safetyBox !== 'none' ? d.safetyBox : null,
+      shelfNumber: d.safetyBox && d.safetyBox !== 'none' && d.shelf ? Number(d.shelf) : null,
+      qrCode: finalQrCode,
+    };
+
+    this.isSubmitting.set(true);
+    const editId = this.editingId();
+    const request$ = editId
+      ? this.propertiesService.update(editId, { ...payload, id: editId })
+      : this.propertiesService.create(payload);
+
+    request$.subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        if (res.success) {
+          this.signalRService.notifyLocalChange('Property', editId ? 'updated' : 'created', editId || String(res.data || ''));
+          this.showSuccessModal.set(true);
+        } else {
+          this.showNotification(res.message || `Failed to ${editId ? 'update' : 'register'} property.`, 'error');
+        }
+      },
+      error: (err) => {
+        this.isSubmitting.set(false);
+        this.showNotification(err?.error?.message || `Error ${editId ? 'updating' : 'creating'} property. Please verify all fields.`, 'error');
+      }
+    });
   }
 
   closeSuccessModal(): void {
     this.showSuccessModal.set(false);
-    this.router.navigate(['/admin/properties']);
+    this.router.navigate([`${this.getRolePrefix()}/properties`]);
   }
 
   requestCancel(): void {

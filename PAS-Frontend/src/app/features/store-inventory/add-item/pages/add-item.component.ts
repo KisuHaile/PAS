@@ -1,6 +1,9 @@
-import { Component, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ItemMasterService } from '../../../../core/services/item-master.service';
+import { CategoriesService } from '../../../../core/services/categories.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 @Component({
   selector: 'app-add-item',
@@ -9,10 +12,25 @@ import { FormsModule } from '@angular/forms';
   templateUrl: './add-item.component.html',
   styleUrls: ['./add-item.component.scss']
 })
-export class AddItemComponent {
+export class AddItemComponent implements OnInit {
+  private readonly itemService = inject(ItemMasterService);
+  private readonly categoriesService = inject(CategoriesService);
+  private readonly signalRService = inject(SignalRService);
+
   showModal = signal(false);
   currentStep = signal(1);
   totalSteps = 3;
+  isSaving = signal(false);
+  categoryList = signal<{ id: string; name: string }[]>([]);
+
+  ngOnInit(): void {
+    this.categoriesService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items || []);
+        this.categoryList.set(list.map((c: any) => ({ id: String(c.id), name: c.categoryName || c.name || '' })));
+      }
+    });
+  }
 
   // Step 1: Basic Information
   sku = signal('');
@@ -107,15 +125,55 @@ export class AddItemComponent {
     this.closeModal();
   }
 
+  private buildPayload(): Record<string, unknown> {
+    const matchedCat = this.categoryList().find(c => c.name.toLowerCase() === this.category().toLowerCase()) || this.categoryList()[0];
+    return {
+      sku: this.sku() || `SKU-${Date.now().toString(36).toUpperCase()}`,
+      itemName: this.itemName(),
+      categoryId: matchedCat?.id || '00000000-0000-0000-0000-000000000000',
+      unitOfMeasure: this.uom() || 'PCS',
+      requiresInspection: this.requiresInspection(),
+      minStockLevel: Number(this.minStock()) || 0,
+      unitPrice: Number(this.unitPrice()) || 0,
+      status: 'Active',
+    };
+  }
+
   saveAndAddNew(): void {
-    console.log('Saving and adding new...');
-    this.resetForm();
-    this.currentStep.set(1);
+    if (!this.itemName().trim()) return;
+    this.isSaving.set(true);
+    this.itemService.createItemMaster(this.buildPayload()).subscribe({
+      next: (res) => {
+        this.isSaving.set(false);
+        if (res.success) {
+          this.signalRService.notifyLocalChange('ItemMaster', 'created', String(res.data || ''));
+          this.resetForm();
+          this.currentStep.set(1);
+        }
+      },
+      error: () => this.isSaving.set(false),
+    });
   }
 
   save(): void {
-    console.log('Saving item...');
-    this.closeModal();
+    if (!this.itemName().trim()) {
+      this.closeModal();
+      return;
+    }
+    this.isSaving.set(true);
+    this.itemService.createItemMaster(this.buildPayload()).subscribe({
+      next: (res) => {
+        this.isSaving.set(false);
+        if (res.success) {
+          this.signalRService.notifyLocalChange('ItemMaster', 'created', String(res.data || ''));
+        }
+        this.closeModal();
+      },
+      error: () => {
+        this.isSaving.set(false);
+        this.closeModal();
+      }
+    });
   }
 
   generateSku(): void {

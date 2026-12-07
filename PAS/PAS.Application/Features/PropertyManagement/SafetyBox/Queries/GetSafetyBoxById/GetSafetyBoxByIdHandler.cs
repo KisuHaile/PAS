@@ -30,10 +30,27 @@ public class GetSafetyBoxByIdHandler : IRequestHandler<GetSafetyBoxByIdQuery, Re
             throw new NotFoundException(nameof(SafetyBox), request.Id);
         }
 
-        var safetyBoxDto = _mapper.Map<SafetyBoxDetailDto>(safetyBox);
+        var propsCount = safetyBox.Properties?.Count(p => !p.IsDeleted) ?? 0;
+        var shelfOccupied = safetyBox.Shelves?.Count(sh => sh.Properties?.Any(p => !p.IsDeleted) == true) ?? 0;
 
-        safetyBoxDto.OccupiedShelves = safetyBox.Shelves?.Count(sh => sh.Properties?.Any() == true) ?? 0;
-        safetyBoxDto.PropertiesCount = safetyBox.Properties?.Count ?? 0;
+        var safetyBoxDto = new SafetyBoxDetailDto
+        {
+            Id = safetyBox.Id,
+            BoxNumber = safetyBox.BoxNumber,
+            TotalShelves = safetyBox.TotalShelves,
+            LocationId = safetyBox.LocationId,
+            LocationName = safetyBox.Location?.Name ?? string.Empty,
+            Description = safetyBox.Description,
+            KeyCardRequired = safetyBox.KeyCardRequired,
+            BiometricAccess = safetyBox.BiometricAccess,
+            CctvMonitored = safetyBox.CctvMonitored,
+            Access247 = safetyBox.Access247,
+            AccessCode = safetyBox.AccessCode,
+            OccupiedShelves = shelfOccupied > 0 ? shelfOccupied : Math.Min(safetyBox.TotalShelves, propsCount),
+            PropertiesCount = propsCount,
+            CreatedAt = safetyBox.CreatedAt,
+            UpdatedAt = safetyBox.UpdatedAt
+        };
 
         safetyBoxDto.Shelves = safetyBox.Shelves?
             .OrderBy(sh => sh.ShelfNumber)

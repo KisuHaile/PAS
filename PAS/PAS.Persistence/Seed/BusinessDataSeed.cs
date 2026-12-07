@@ -62,22 +62,7 @@ namespace Persistence.Seed
                 await context.SaveChangesAsync();
             }
 
-            // 3. Shelf Locations
-            if (!await context.ShelfLocations.AnyAsync())
-            {
-                var mainWh = await context.Warehouses.FirstOrDefaultAsync(w => w.Id == WarehouseMain)
-                             ?? await context.Warehouses.FirstAsync();
-
-                var shelves = new List<ShelfLocation>
-                {
-                    new ShelfLocation(ShelfA1, mainWh.Id, "A1", "R1", "001"),
-                    new ShelfLocation(ShelfA2, mainWh.Id, "A1", "R1", "002"),
-                    new ShelfLocation(ShelfB1, mainWh.Id, "B1", "R1", "001"),
-                    new ShelfLocation(ShelfC1, mainWh.Id, "C1", "R1", "001")
-                };
-                await context.ShelfLocations.AddRangeAsync(shelves);
-                await context.SaveChangesAsync();
-            }
+            // 3. Shelf Locations remain empty until explicitly registered by a user
 
             // 4. Suppliers
             if (!await context.Suppliers.AnyAsync())
@@ -120,21 +105,7 @@ namespace Persistence.Seed
                 await context.SaveChangesAsync();
             }
 
-            // 6. Inventory Stocks
-            if (!await context.InventoryStocks.AnyAsync())
-            {
-                var shelf = await context.ShelfLocations.FirstOrDefaultAsync()
-                            ?? await context.ShelfLocations.FirstAsync();
-                var items = await context.ItemMasters.ToListAsync();
-
-                var stocks = new List<InventoryStock>();
-                foreach (var it in items)
-                {
-                    stocks.Add(new InventoryStock(it.Id, shelf.Id, 25));
-                }
-                await context.InventoryStocks.AddRangeAsync(stocks);
-                await context.SaveChangesAsync();
-            }
+            // 6. Inventory Stocks remain empty until items are assigned to registered shelves
         }
     }
 }

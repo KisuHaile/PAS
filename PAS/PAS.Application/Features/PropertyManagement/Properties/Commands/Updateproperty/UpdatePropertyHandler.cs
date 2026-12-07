@@ -103,6 +103,11 @@ public class UpdatePropertyCommandHandler : IRequestHandler<UpdatePropertyComman
         typeof(Domain.PropertyManagement.Property).GetProperty(nameof(Domain.PropertyManagement.Property.LocationId))?.SetValue(property, request.LocationId);
         typeof(Domain.PropertyManagement.Property).GetProperty(nameof(Domain.PropertyManagement.Property.SafetyBoxId))?.SetValue(property, request.SafetyBoxId);
 
+        if (request.QrCode != null || string.IsNullOrWhiteSpace(property.QrCode))
+        {
+            property.SetQrCode(request.QrCode);
+        }
+
         property.MarkUpdated();
 
         var auditTrail = new AuditTrail(

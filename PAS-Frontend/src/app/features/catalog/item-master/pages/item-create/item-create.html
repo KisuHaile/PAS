@@ -139,6 +139,23 @@
           ></textarea>
           <span class="help-text">Optional. Helps with item identification.</span>
         </label>
+
+        <!-- Company QR Code (optional) -->
+        <label class="form-field">
+          <span class="field-label">
+            <i class="bi bi-qr-code"></i> Company QR / Barcode Value
+          </span>
+          <input
+            type="text"
+            formControlName="companyQrCode"
+            placeholder="Paste company barcode or QR code text (leave blank to auto-generate)"
+            class="form-input"
+          />
+          <span class="help-text">
+            If your company already has a QR code or barcode for this item, paste its value here.
+            If left blank, the system will <strong>automatically generate</strong> a unique QR code.
+          </span>
+        </label>
       </div>
 
       <!-- Checkboxes -->
@@ -172,4 +189,34 @@
       </div>
     </form>
   </div>
+
+  <!-- QR Code Preview Panel (shown after successful item creation) -->
+  <div *ngIf="qrDataUrl()" class="qr-preview-panel glass-effect animate-slide-down">
+    <div class="qr-preview-header">
+      <div>
+        <h2><i class="bi bi-qr-code-scan"></i> QR Code Generated</h2>
+        <p class="page-subtitle">
+          {{ lastItemName() }} &mdash;
+          <code class="qr-payload-text">{{ qrPayload() }}</code>
+        </p>
+      </div>
+      <button class="icon-close-btn" (click)="dismissQr()" title="Dismiss">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+    <div class="qr-preview-body">
+      <img [src]="qrDataUrl()!" alt="QR Code for {{ lastItemName() }}" class="qr-image" />
+      <div class="qr-actions">
+        <p class="qr-info-text">
+          <i class="bi bi-info-circle"></i>
+          Scan this QR code to quickly identify the item in the warehouse.
+          Print and attach it to the shelf or storage location.
+        </p>
+        <button class="primary-pill" (click)="downloadQr()">
+          <i class="bi bi-download"></i> Download QR PNG
+        </button>
+      </div>
+    </div>
+  </div>
+
 </section>

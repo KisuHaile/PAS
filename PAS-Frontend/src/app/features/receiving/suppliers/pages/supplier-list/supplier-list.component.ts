@@ -1,7 +1,11 @@
-import { Component, signal, computed, OnInit } from '@angular/core';
+import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { SupplierModel } from '../../models/supplier.model';
+import { SuppliersService } from '../../../../../core/services/suppliers.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../../core/utils/phone-number.util';
 
 const MOCK_SUPPLIERS: SupplierModel[] = [
   { id: 'SUP-001', name: 'Ethio Cement PLC', contactPerson: 'Abebe Kebede', email: 'abebe@ethiociment.com', phone: '+251-911-123456', address: 'Addis Ababa, Bole Sub-city', tin: 'TIN-00012345', isActive: true },
@@ -29,6 +33,10 @@ const MOCK_SUPPLIERS: SupplierModel[] = [
   styleUrls: ['./supplier-list.component.scss']
 })
 export class SupplierListComponent implements OnInit {
+  private readonly suppliersService = inject(SuppliersService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
+
   suppliers = signal<SupplierModel[]>([]);
   useMockData = signal(false);
   loading = signal(false);
@@ -115,12 +123,43 @@ export class SupplierListComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.fallbackToMock();
+    this.loadSuppliers();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt.entityType === 'Supplier') {
+          this.loadSuppliers();
+        }
+      });
   }
 
-  private fallbackToMock(): void {
-    this.suppliers.set(MOCK_SUPPLIERS);
-    this.useMockData.set(true);
+  loadSuppliers(): void {
+    this.loading.set(true);
+    this.error.set(null);
+    this.suppliersService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items ?? []);
+        const mapped: SupplierModel[] = list.map((s: any) => ({
+          id: String(s.id),
+          name: s.supplierName || s.name || 'Unnamed Supplier',
+          contactPerson: s.contactPerson,
+          email: s.email,
+          phone: s.phone || s.phoneNumber,
+          address: s.address,
+          tin: s.tinNumber || s.tin || s.taxId,
+          isActive: s.isActive !== false
+        }));
+        this.suppliers.set(mapped);
+        this.useMockData.set(false);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.suppliers.set([]);
+        this.useMockData.set(false);
+        this.error.set('Could not load suppliers from server.');
+        this.loading.set(false);
+      }
+    });
   }
 
   getInitials(name: string): string {
@@ -185,13 +224,13 @@ export class SupplierListComponent implements OnInit {
 
   openAddModal(): void {
     this.formMode.set('add');
-    this.formData.set({ id: '', name: '', contactPerson: '', email: '', phone: '', address: '', tin: '', isActive: true });
+    this.formData.set({ id: '', name: '', contactPerson: '', email: '', phone: DEFAULT_COUNTRY_CODE, address: '', tin: '', isActive: true });
     this.showFormModal.set(true);
   }
 
   openEditModal(supplier: SupplierModel): void {
     this.formMode.set('edit');
-    this.formData.set({ ...supplier });
+    this.formData.set({ ...supplier, phone: ensureCountryCode(supplier.phone) });
     this.showFormModal.set(true);
   }
 
@@ -207,28 +246,44 @@ export class SupplierListComponent implements OnInit {
       this.autoDismissNotification();
       return;
     }
+    const payload = {
+      supplierName: data.name.trim(),
+      contactPerson: data.contactPerson?.trim() || undefined,
+      email: data.email?.trim() || undefined,
+      phone: normalizePhoneForSubmit(data.phone) || undefined,
+      address: data.address?.trim() || undefined,
+      tinNumber: data.tin?.trim() || `PAS-TIN-${Date.now()}`,
+      isActive: data.isActive ?? true,
+    };
     if (this.formMode() === 'add') {
-      const newId = `SUP-${String(this.suppliers().length + 1).padStart(3, '0')}`;
-      const newSupplier: SupplierModel = {
-        id: newId,
-        name: data.name!.trim(),
-        contactPerson: data.contactPerson?.trim() || undefined,
-        email: data.email?.trim() || undefined,
-        phone: data.phone?.trim() || undefined,
-        address: data.address?.trim() || undefined,
-        tin: data.tin?.trim() || undefined,
-        isActive: data.isActive ?? true,
-      };
-      this.suppliers.update(list => [...list, newSupplier]);
-      this.notification.set({ type: 'success', message: `Supplier "${newSupplier.name}" created successfully!` });
-    } else {
-      this.suppliers.update(list =>
-        list.map(s => s.id === data.id ? { ...s, ...data } as SupplierModel : s)
-      );
-      this.notification.set({ type: 'success', message: `Supplier "${data.name}" updated successfully!` });
+      this.suppliersService.create(payload).subscribe({
+        next: (res: any) => {
+          this.signalRService.notifyLocalChange('Supplier', 'created', String(res?.data ?? ''));
+          this.notification.set({ type: 'success', message: `Supplier "${payload.supplierName}" created successfully!` });
+          this.closeFormModal();
+          this.autoDismissNotification();
+          this.loadSuppliers();
+        },
+        error: (err: any) => {
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to create supplier.' });
+          this.autoDismissNotification();
+        }
+      });
+    } else if (data.id) {
+      this.suppliersService.update({ id: String(data.id), ...payload }).subscribe({
+        next: () => {
+          this.signalRService.notifyLocalChange('Supplier', 'updated', String(data.id));
+          this.notification.set({ type: 'success', message: `Supplier "${payload.supplierName}" updated successfully!` });
+          this.closeFormModal();
+          this.autoDismissNotification();
+          this.loadSuppliers();
+        },
+        error: (err: any) => {
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to update supplier.' });
+          this.autoDismissNotification();
+        }
+      });
     }
-    this.closeFormModal();
-    this.autoDismissNotification();
   }
 
   updateFormName(e: Event): void {
@@ -272,10 +327,20 @@ export class SupplierListComponent implements OnInit {
   executeDelete(): void {
     const target = this.deleteTarget();
     if (!target) return;
-    this.suppliers.update(list => list.filter(s => s.id !== target.id));
-    this.notification.set({ type: 'success', message: `Supplier "${target.name}" deleted successfully!` });
-    this.cancelDelete();
-    this.autoDismissNotification();
+    this.suppliersService.delete(target.id).subscribe({
+      next: () => {
+        this.signalRService.notifyLocalChange('Supplier', 'deleted', target.id);
+        this.notification.set({ type: 'success', message: `Supplier "${target.name}" deleted successfully!` });
+        this.cancelDelete();
+        this.autoDismissNotification();
+        this.loadSuppliers();
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to delete supplier.' });
+        this.cancelDelete();
+        this.autoDismissNotification();
+      }
+    });
   }
 
   exportCsv(): void {

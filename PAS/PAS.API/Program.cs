@@ -85,6 +85,7 @@ if (!string.IsNullOrWhiteSpace(jwtKey))
 }
 
 builder.Services.AddAuthorization();
+builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -164,5 +165,6 @@ app.UseMiddleware<JwtMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<PAS.API.Hubs.NotificationHub>("/hubs/notifications");
 
 app.Run();

@@ -39,6 +39,9 @@ namespace Persistence.Configurations.Catalog
             builder.HasIndex(i => i.SKU).IsUnique();
             builder.HasIndex(i => i.ItemName);
             builder.HasIndex(i => i.CategoryId);
+
+            builder.Property(i => i.QrCode)
+                .HasMaxLength(500);
         }
     }
 }

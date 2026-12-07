@@ -1,10 +1,12 @@
-import { Component, signal, computed, inject, effect } from '@angular/core';
+import { Component, DestroyRef, signal, computed, inject, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { timeout, catchError } from 'rxjs/operators';
 import { of } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ItemMasterService, ItemMasterPaginatedResponse } from '../../../../core/services/item-master.service';
 import { InventoryService } from '../../../../core/services/inventory.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
@@ -167,6 +169,8 @@ export class ItemCatalogComponent {
 
   private readonly itemService = inject(ItemMasterService);
   private readonly inventoryService = inject(InventoryService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   bulkEditDraft = signal<{ category?: string; uom?: string; minStock?: number }>({ category: undefined, uom: undefined, minStock: undefined });
   bulkAdjustDraft = signal<{ adjustmentType?: 'increase'|'decrease'|'set'; quantity?: number; reason?: string }>({ adjustmentType: 'increase', quantity: 0, reason: '' });
@@ -233,6 +237,13 @@ export class ItemCatalogComponent {
 
   constructor() {
     this.loadItems();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (evt.entityType === 'ItemMaster' || evt.entityType === 'InventoryStock') {
+          this.loadItems();
+        }
+      });
   }
 
   loadItems(page = 1, pageSize = 50): void {

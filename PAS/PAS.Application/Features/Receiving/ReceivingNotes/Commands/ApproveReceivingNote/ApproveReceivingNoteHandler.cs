@@ -34,7 +34,8 @@ public class ApproveReceivingNoteCommandHandler : IRequestHandler<ApproveReceivi
             throw new NotFoundException(nameof(Domain.Receiving.ReceivingNote), request.Id);
         }
 
-        if (receivingNote.Status != "PENDING_INSPECTION")
+        if (!string.Equals(receivingNote.Status, "PendingInspection", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(receivingNote.Status, "PENDING_INSPECTION", StringComparison.OrdinalIgnoreCase))
         {
             return Result.Failure($"Receiving note is already {receivingNote.Status.ToLower()}.");
         }
@@ -44,12 +45,17 @@ public class ApproveReceivingNoteCommandHandler : IRequestHandler<ApproveReceivi
             receivingNote.Id,
             _currentUser.UserGuid.Value,
             request.IsApproved,
-            request.Remarks);
+            request.Remarks ?? string.Empty);
 
         _context.InspectionLogs.Add(inspection);
 
+        var oldNote = new Domain.Receiving.ReceivingNote(
+            receivingNote.GRNNumber,
+            receivingNote.SupplierId,
+            receivingNote.ReceivedById);
+
         // Update receiving note status
-        var newStatus = request.IsApproved ? "APPROVED" : "REJECTED";
+        var newStatus = request.IsApproved ? "Approved" : "Rejected";
         typeof(Domain.Receiving.ReceivingNote).GetProperty(nameof(Domain.Receiving.ReceivingNote.Status))
             ?.SetValue(receivingNote, newStatus);
         receivingNote.MarkUpdated();
@@ -69,6 +75,9 @@ public class ApproveReceivingNoteCommandHandler : IRequestHandler<ApproveReceivi
         _context.AuditTrails.Add(auditTrail);
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await _mediator.Publish(new EntityCreatedEvent<Domain.Receiving.InspectionLog>(inspection, _currentUser.UserGuid), cancellationToken);
+        await _mediator.Publish(new EntityUpdatedEvent<Domain.Receiving.ReceivingNote>(receivingNote, oldNote, _currentUser.UserGuid), cancellationToken);
 
         return Result.Success();
     }

@@ -1,13 +1,20 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReceivingNoteService, ReceivingNoteDto } from '../../receiving-notes/services/receiving-note.service';
+import { SuppliersService } from '../../../../core/services/suppliers.service';
+import { ApiService } from '../../../../core/services/api.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
+import { normalizePasListResponse } from '../../../../core/utils/pas-api-json.util';
 
 interface GrnItem {
+  itemId?: string;
   itemName: string;
   quantity: number;
   unit: string;
   received: number;
+  unitPrice?: number;
 }
 
 interface GrnRecord {
@@ -65,6 +72,13 @@ const MOCK_GRNS: GrnRecord[] = [
 })
 export class GrnComponent implements OnInit {
   private readonly receivingNotes = inject(ReceivingNoteService);
+  private readonly suppliersService = inject(SuppliersService);
+  private readonly apiService = inject(ApiService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  suppliersList = signal<{ id: string; name: string }[]>([]);
+  catalogItems = signal<{ id: string; name: string; unit: string; unitPrice: number }[]>([]);
 
   searchTerm = signal('');
   statusFilter = signal('All');
@@ -160,54 +174,87 @@ export class GrnComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadGrns();
+    this.loadSuppliersAndItems();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ReceivingNote', 'Inspection', 'InventoryStock', 'Supplier', 'ItemMaster'].includes(evt.entityType)) {
+          this.loadGrns();
+          if (evt.entityType === 'Supplier' || evt.entityType === 'ItemMaster') {
+            this.loadSuppliersAndItems();
+          }
+        }
+      });
+  }
+
+  private loadSuppliersAndItems(): void {
+    this.suppliersService.getAll().subscribe({
+      next: (res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : (res?.data?.items ?? []);
+        this.suppliersList.set(list.map((s: any) => ({ id: String(s.id), name: s.supplierName || s.name || 'Supplier' })));
+      },
+      error: () => {}
+    });
+    this.apiService.get<unknown>('ItemMasters', { pageNumber: 1, pageSize: 500 }).subscribe({
+      next: (raw) => {
+        const norm = normalizePasListResponse<any>(raw);
+        this.catalogItems.set((norm.data ?? []).map((i: any) => ({
+          id: String(i.id),
+          name: i.itemName || i.name || 'Item',
+          unit: i.unitOfMeasure || 'pcs',
+          unitPrice: Number(i.unitPrice || i.standardCost || 0)
+        })));
+      },
+      error: () => {}
+    });
   }
 
   loadGrns(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.receivingNotes.getAll().subscribe({
+    this.receivingNotes.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
       next: (res) => {
-        if (res.success !== false && Array.isArray(res.data) && res.data.length > 0) {
-          const mapped = this.mapDtoToRecords(res.data);
-          this.allNotes.set(mapped);
+        if (res.success !== false) {
+          const rows = Array.isArray(res.data) ? res.data : [];
+          this.allNotes.set(this.mapDtoToRecords(rows));
           this.useMockData.set(false);
         } else {
-          this.fallbackToMock();
+          this.allNotes.set([]);
+          this.useMockData.set(false);
+          this.error.set(res.message || 'Failed to load GRNs.');
         }
         this.loading.set(false);
       },
       error: () => {
-        this.fallbackToMock();
+        this.allNotes.set([]);
+        this.useMockData.set(false);
+        this.error.set('Could not load receiving notes from server.');
         this.loading.set(false);
       },
     });
   }
 
-  private fallbackToMock(): void {
-    this.allNotes.set(MOCK_GRNS);
-    this.useMockData.set(true);
-  }
-
   private mapDtoToRecords(dtos: ReceivingNoteDto[]): GrnRecord[] {
-    return dtos.map((d, i) => ({
+    return dtos.map((d: any) => ({
       id: d.id,
-      grnNumber: d.noteNumber || d.grnNumber || `GRN-${d.id.slice(0, 8)}`,
-      grnDate: d.receivingDate || new Date().toISOString(),
+      grnNumber: d.grnNumber || d.noteNumber || `GRN-${String(d.id).slice(0, 8)}`,
+      grnDate: d.receivedDate || d.receivingDate || new Date().toISOString(),
       supplierName: d.supplierName || 'Unknown',
-      supplierId: d.supplierId,
-      poNumber: '',
-      deliveryNoteNumber: '',
-      receivedBy: d.receivedBy || '—',
-      items: Array.isArray(d.items) ? d.items.map((it: any) => ({
+      supplierId: d.supplierId || '',
+      poNumber: d.poNumber || '',
+      deliveryNoteNumber: d.deliveryNoteNumber || '',
+      receivedBy: d.receivedBy || d.receivedByName || '—',
+      items: Array.isArray(d.items) && d.items.length > 0 ? d.items.map((it: any) => ({
+        itemId: it.itemId,
         itemName: it.itemName || it.name || 'Item',
-        quantity: it.quantity || it.quantityReceived || 1,
-        unit: it.unit || 'pcs',
-        received: it.received || it.quantityReceived || 0,
-      })) : [{ itemName: 'Item', quantity: d.totalQuantity || 1, unit: 'pcs', received: d.totalQuantity || 1 }],
+        quantity: it.receivedQuantity ?? it.quantity ?? 1,
+        unit: it.unitOfMeasure || it.unit || 'pcs',
+        received: it.receivedQuantity ?? it.received ?? 0,
+      })) : [{ itemName: `${d.itemCount ?? d.totalItems ?? 0} item(s)`, quantity: d.totalQuantity || 0, unit: 'pcs', received: d.totalQuantity || 0 }],
       status: this.mapStatus(d.status),
       totalValue: 0,
-      notes: '',
-      createdAt: d.receivingDate || new Date().toISOString(),
+      notes: d.remarks || '',
+      createdAt: d.receivedDate || d.receivingDate || new Date().toISOString(),
     }));
   }
 
@@ -265,30 +312,54 @@ export class GrnComponent implements OnInit {
 
   createGrn(): void {
     const form = this.createForm();
-    if (!form.grnNumber || !form.supplierName) {
-      this.notification.set({ type: 'error', message: 'Please fill in all required fields.' });
+    const matchedSup = this.suppliersList().find(s => s.id === form.supplierId || s.name.toLowerCase() === (form.supplierName || '').toLowerCase());
+    const supplierId = form.supplierId || matchedSup?.id || '';
+    const lineItems = form.items
+      .filter(i => i.itemId || i.itemName.trim())
+      .map(i => {
+        const cat = this.catalogItems().find(c => c.id === i.itemId || c.name.toLowerCase() === i.itemName.toLowerCase());
+        return {
+          itemId: i.itemId || cat?.id || '',
+          quantity: Number(i.received || i.quantity || 1),
+          unitPrice: Number(i.unitPrice ?? cat?.unitPrice ?? 0),
+        };
+      })
+      .filter(i => i.itemId);
+
+    if (!form.grnNumber || !supplierId || lineItems.length === 0) {
+      this.notification.set({ type: 'error', message: 'Please select a valid Supplier and at least one catalog Item.' });
       this.autoDismissNotification();
       return;
     }
-    const newGrn: GrnRecord = {
-      id: `GRN-${Date.now()}`,
+
+    this.receivingNotes.create({
       grnNumber: form.grnNumber,
-      grnDate: form.grnDate ? new Date(form.grnDate).toISOString() : new Date().toISOString(),
-      supplierName: form.supplierName,
-      supplierId: form.supplierId || `SUP-${Date.now()}`,
-      poNumber: form.poNumber,
-      deliveryNoteNumber: form.deliveryNoteNumber,
-      receivedBy: form.receivedBy || 'Receiving',
-      items: form.items.filter(i => i.itemName.trim()),
-      status: 'Pending Inspection',
-      totalValue: 0,
-      notes: form.notes,
-      createdAt: new Date().toISOString(),
-    };
-    this.allNotes.update(list => [newGrn, ...list]);
-    this.showCreateModal.set(false);
-    this.notification.set({ type: 'success', message: `GRN ${newGrn.grnNumber} created successfully.` });
-    this.autoDismissNotification();
+      supplierId,
+      poNumber: form.poNumber || '',
+      invoiceNumber: '',
+      deliveryNoteNumber: form.deliveryNoteNumber || '',
+      vehicleNumber: '',
+      driverName: '',
+      remarks: form.notes || '',
+      items: lineItems,
+    }).subscribe({
+      next: (res) => {
+        if (res.success !== false) {
+          this.signalRService.notifyLocalChange('ReceivingNote', 'created', String(res.data ?? ''));
+          this.showCreateModal.set(false);
+          this.notification.set({ type: 'success', message: `GRN ${form.grnNumber} created successfully.` });
+          this.autoDismissNotification();
+          this.loadGrns();
+        } else {
+          this.notification.set({ type: 'error', message: res.message || 'Failed to create GRN.' });
+          this.autoDismissNotification();
+        }
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to create GRN on server.' });
+        this.autoDismissNotification();
+      }
+    });
   }
 
   confirmDelete(grn: GrnRecord): void {
@@ -304,23 +375,43 @@ export class GrnComponent implements OnInit {
   executeDelete(): void {
     const target = this.deleteTargetGrn();
     if (!target) return;
-    this.allNotes.update(list => list.filter(g => g.id !== target.id));
-    this.notification.set({ type: 'success', message: `GRN ${target.grnNumber} deleted.` });
-    this.autoDismissNotification();
-    this.cancelDelete();
+    this.receivingNotes.delete(target.id).subscribe({
+      next: () => {
+        this.signalRService.notifyLocalChange('ReceivingNote', 'deleted', target.id);
+        this.notification.set({ type: 'success', message: `GRN ${target.grnNumber} deleted.` });
+        this.autoDismissNotification();
+        this.cancelDelete();
+        this.loadGrns();
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to delete GRN.' });
+        this.autoDismissNotification();
+        this.cancelDelete();
+      }
+    });
   }
 
   updateCreateFormGrnNumber(value: string): void { this.createForm.update(f => ({ ...f, grnNumber: value })); }
   updateCreateFormGrnDate(value: string): void { this.createForm.update(f => ({ ...f, grnDate: value })); }
-  updateCreateFormSupplierName(value: string): void { this.createForm.update(f => ({ ...f, supplierName: value })); }
+  updateCreateFormSupplierName(value: string): void {
+    const sup = this.suppliersList().find(s => s.id === value || s.name === value);
+    this.createForm.update(f => ({ ...f, supplierId: sup?.id || '', supplierName: sup?.name || value }));
+  }
   updateCreateFormPoNumber(value: string): void { this.createForm.update(f => ({ ...f, poNumber: value })); }
   updateCreateFormDeliveryNote(value: string): void { this.createForm.update(f => ({ ...f, deliveryNoteNumber: value })); }
   updateCreateFormReceivedBy(value: string): void { this.createForm.update(f => ({ ...f, receivedBy: value })); }
   updateCreateFormNotes(value: string): void { this.createForm.update(f => ({ ...f, notes: value })); }
   updateCreateFormItemName(index: number, value: string): void {
+    const cat = this.catalogItems().find(c => c.id === value || c.name === value);
     this.createForm.update(f => {
       const items = [...f.items];
-      items[index] = { ...items[index], itemName: value };
+      items[index] = {
+        ...items[index],
+        itemId: cat?.id || '',
+        itemName: cat?.name || value,
+        unit: cat?.unit || items[index].unit,
+        unitPrice: cat?.unitPrice ?? items[index].unitPrice,
+      };
       return { ...f, items };
     });
   }

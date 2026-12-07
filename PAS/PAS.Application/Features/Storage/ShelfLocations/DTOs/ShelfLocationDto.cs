@@ -71,11 +71,18 @@ public class ShelfMovementDto
 public class ShelfLocationListDto
 {
     public Guid Id { get; set; }
+    public Guid WarehouseId { get; set; }
     public string WarehouseName { get; set; } = string.Empty;
+    public string Aisle { get; set; } = string.Empty;
+    public string Rack { get; set; } = string.Empty;
+    public string ShelfNumber { get; set; } = string.Empty;
+    public string Zone { get; set; } = string.Empty;
+    public string BinType { get; set; } = string.Empty;
     public string FullAddress { get; set; } = string.Empty;
     public string QRCodeValue { get; set; } = string.Empty;
     public bool IsActive { get; set; }
     public int ItemCount { get; set; }
     public int TotalQuantity { get; set; }
     public int Capacity { get; set; }
+    public DateTime CreatedAt { get; set; }
 }

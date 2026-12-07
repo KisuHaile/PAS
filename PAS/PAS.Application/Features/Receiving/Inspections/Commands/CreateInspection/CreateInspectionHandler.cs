@@ -82,6 +82,7 @@ public class CreateInspectionCommandHandler : IRequestHandler<CreateInspectionCo
         // Process each inspected item
         var totalAccepted = 0;
         var totalRejected = 0;
+        var touchedStocks = new List<InventoryStock>();
 
         foreach (var item in request.Items)
         {
@@ -111,6 +112,10 @@ public class CreateInspectionCommandHandler : IRequestHandler<CreateInspectionCo
                     typeof(InventoryStock).GetProperty(nameof(InventoryStock.CurrentQuantity))?
                         .SetValue(inventoryStock, inventoryStock.CurrentQuantity + addQuantity);
                     inventoryStock.MarkUpdated();
+                    if (!touchedStocks.Contains(inventoryStock))
+                    {
+                        touchedStocks.Add(inventoryStock);
+                    }
 
                     // Create stock ledger entry for accepted items
                     var stockLedger = new StockLedger(
@@ -181,6 +186,11 @@ public class CreateInspectionCommandHandler : IRequestHandler<CreateInspectionCo
         await CreateNotifications(receivingNote, inspection, totalAccepted, totalRejected, cancellationToken);
 
         await _mediator.Publish(new EntityCreatedEvent<Domain.Receiving.InspectionLog>(inspection, _currentUser.UserGuid), cancellationToken);
+        await _mediator.Publish(new EntityUpdatedEvent<Domain.Receiving.ReceivingNote>(receivingNote, receivingNote, _currentUser.UserGuid), cancellationToken);
+        foreach (var stock in touchedStocks)
+        {
+            await _mediator.Publish(new EntityUpdatedEvent<InventoryStock>(stock, stock, _currentUser.UserGuid), cancellationToken);
+        }
 
         return Result<Guid>.Success(inspection.Id);
     }

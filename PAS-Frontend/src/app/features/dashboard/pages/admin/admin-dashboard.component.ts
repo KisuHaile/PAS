@@ -4,9 +4,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { EMPTY, of } from 'rxjs';
 import { catchError, finalize } from 'rxjs/operators';
-import { DashboardService, DashboardStatistics } from '../../../../core/services/dashboard.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DashboardService, DashboardStatistics, RegisteredPropertySummary } from '../../../../core/services/dashboard.service';
 import { ServiceRequestService } from '../../../requisition/service-requests/services/service-request.service';
 import { NotificationService as ToastService } from '../../../../core/services/notification.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 import { pasApiUrlHint } from '../../../../core/config/api-base';
 
 type RequisitionStatus = 'Pending' | 'Approved' | 'Rejected' | 'Completed' | 'Issued';
@@ -84,6 +86,7 @@ export class AdminDashboardComponent implements OnInit {
   private readonly dashboardService = inject(DashboardService);
   private readonly serviceRequests = inject(ServiceRequestService);
   private readonly toast = inject(ToastService);
+  private readonly signalRService = inject(SignalRService);
 
   readonly currentDate = signal('');
   readonly currentTime = signal('');
@@ -112,6 +115,7 @@ export class AdminDashboardComponent implements OnInit {
 
   readonly recentRequisitions = signal<RequisitionRow[]>([]);
   readonly recentActivities = signal<ActivityItem[]>([]);
+  readonly registeredProperties = signal<RegisteredPropertySummary[]>([]);
 
   readonly monthlyTrend = signal<MonthlyTrend[]>([]);
   readonly categoryBreakdown = signal<CategoryItem[]>([]);
@@ -127,7 +131,10 @@ export class AdminDashboardComponent implements OnInit {
     Math.max(1, ...this.locationDistribution().map((l) => l.value)),
   );
 
-  readonly complianceScore = signal(94);
+  readonly complianceScore = signal(0);
+  readonly totalRegisteredPropertyPrice = computed(() =>
+    this.registeredProperties().reduce((sum, p) => sum + this.num(p.totalValue), 0),
+  );
   readonly monthlyMax = computed(() =>
     Math.max(1, ...this.monthlyTrend().flatMap(m => [m.requests, m.approved, m.completed]))
   );
@@ -151,33 +158,6 @@ export class AdminDashboardComponent implements OnInit {
     return 'stable';
   });
 
-  private mockMonthlyTrend: MonthlyTrend[] = [
-    { month: 'Jan', requests: 28, approved: 20, completed: 15 },
-    { month: 'Feb', requests: 35, approved: 25, completed: 18 },
-    { month: 'Mar', requests: 42, approved: 30, completed: 24 },
-    { month: 'Apr', requests: 38, approved: 28, completed: 22 },
-    { month: 'May', requests: 52, approved: 38, completed: 30 },
-    { month: 'Jun', requests: 48, approved: 35, completed: 28 },
-  ];
-
-  private mockCategoryBreakdown: CategoryItem[] = [
-    { name: 'Electronics', count: 62, color: '#3b82f6' },
-    { name: 'Furniture', count: 38, color: '#10b981' },
-    { name: 'Office Supplies', count: 28, color: '#f59e0b' },
-    { name: 'Vehicles', count: 12, color: '#8b5cf6' },
-    { name: 'Infrastructure', count: 16, color: '#ef4444' },
-  ];
-
-  private mockDepartmentActivity: DeptActivity[] = [
-    { department: 'IT Department', requests: 48, pct: 24 },
-    { department: 'Human Resources', requests: 32, pct: 16 },
-    { department: 'Finance', requests: 28, pct: 14 },
-    { department: 'Operations', requests: 36, pct: 18 },
-    { department: 'Marketing', requests: 20, pct: 10 },
-    { department: 'Administration', requests: 22, pct: 11 },
-    { department: 'Procurement', requests: 14, pct: 7 },
-  ];
-
   constructor() {
     this.updateDateTime();
     const interval = setInterval(() => this.updateDateTime(), 1000);
@@ -191,6 +171,12 @@ export class AdminDashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.signalRService.startConnection();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.refreshData();
+      });
     this.refreshData();
   }
 
@@ -203,9 +189,9 @@ export class AdminDashboardComponent implements OnInit {
     return Number.isFinite(n) ? n : 0;
   }
 
-  private formatMoney(value: number | undefined | null): string {
+  formatMoney(value: number | undefined | null): string {
     if (value == null || Number.isNaN(value)) return '—';
-    return '$' + Number(value).toLocaleString(undefined, { maximumFractionDigits: 0 });
+    return 'ETB ' + Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
   }
 
   private mapSeverity(severity: string | undefined | null): 'Critical' | 'Warning' | 'Attention' {
@@ -245,7 +231,7 @@ export class AdminDashboardComponent implements OnInit {
     const issued = this.num(d.issuedRequisitions);
     const rejected = this.num(d.rejectedRequisitions);
     const total = pending + approved + completed + issued + rejected;
-    if (total <= 0) return 94;
+    if (total <= 0) return 0;
     const openRatio = pending / total;
     const score = Math.round(Math.max(62, Math.min(99, 100 - openRatio * 55 - rejected * 0.8)));
     return score;
@@ -279,50 +265,10 @@ export class AdminDashboardComponent implements OnInit {
           this.isMockData.set(false);
         } else if (response && !response.success) {
           this.loadError.set(response.message || 'Dashboard statistics could not be loaded.');
-          this.useMockFallback();
-        } else if (!response) {
-          this.useMockFallback();
-        } else {
+        } else if (response) {
           this.loadError.set('Dashboard returned no statistics payload.');
-          this.useMockFallback();
         }
       });
-  }
-
-  private useMockFallback(): void {
-    this.isMockData.set(true);
-    const mock: DashboardStatistics = {
-      totalProperties: 156, totalLocations: 12, totalSafetyBoxes: 48, totalItems: 2847,
-      totalSuppliers: 23, totalEmployees: 89, pendingRequisitions: 12, approvedRequisitions: 34,
-      issuedRequisitions: 28, completedRequisitions: 156, rejectedRequisitions: 5,
-      pendingInspections: 8, approvedReceiving: 42, rejectedReceiving: 3,
-      totalStockValue: 450000, lowStockItemsCount: 7, outOfStockItemsCount: 2,
-      totalPropertyValue: 2500000, propertiesByLocation: 12, propertiesByType: 5,
-      requisitionsByStatus: [
-        { label: 'Pending', value: 12, color: '#f59e0b' },
-        { label: 'Approved', value: 34, color: '#10b981' },
-        { label: 'Rejected', value: 5, color: '#ef4444' },
-        { label: 'Completed', value: 156, color: '#3b82f6' },
-        { label: 'Issued', value: 28, color: '#8b5cf6' },
-      ],
-      propertiesByLocationChart: [
-        { label: 'Main Warehouse', value: 45, color: '#3b82f6' },
-        { label: 'Branch A', value: 32, color: '#10b981' },
-        { label: 'Branch B', value: 24, color: '#f59e0b' },
-        { label: 'Regional Hub', value: 55, color: '#8b5cf6' },
-      ],
-      stockMovementsByMonth: [],
-      receivingByStatus: [],
-      dailyCreatedProperties: [],
-      recentActivities: [],
-      lowStockAlerts: [],
-      pendingTasks: [],
-      quickActions: [],
-    };
-    this.applyStatistics(mock);
-    this.requisitionsFromApi.set(false);
-    this.recentRequisitions.set(this.fallbackSampleRequisitions());
-    this.loadError.set(null);
   }
 
   private describeHttpError(err: unknown): string {
@@ -347,24 +293,19 @@ export class AdminDashboardComponent implements OnInit {
       .pipe(
         catchError(() => {
           this.requisitionsFromApi.set(false);
-          this.recentRequisitions.set(this.fallbackSampleRequisitions());
+          this.recentRequisitions.set([]);
           return EMPTY;
         }),
         finalize(() => this.requisitionsLoading.set(false)),
       )
       .subscribe((res) => {
-        if (!res) return;
-        if (res.success === false) {
+        if (!res || res.success === false) {
           this.requisitionsFromApi.set(false);
-          this.recentRequisitions.set(this.fallbackSampleRequisitions());
+          this.recentRequisitions.set([]);
           return;
         }
         this.requisitionsFromApi.set(true);
         const list = res.data ?? [];
-        if (!list.length) {
-          this.recentRequisitions.set(this.fallbackSampleRequisitions());
-          return;
-        }
         const rows: RequisitionRow[] = list.map((sr) => ({
           id: sr.id,
           requestor: sr.requesterName || '—',
@@ -377,52 +318,9 @@ export class AdminDashboardComponent implements OnInit {
       });
   }
 
-  private fallbackSampleRequisitions(): RequisitionRow[] {
-    return [
-      { id: 'REQ-2024-042', requestor: 'Abebe Kebede', item: 'Dell Latitude Laptop', quantity: 2, date: '28 Apr 2024', status: 'Pending' },
-      { id: 'REQ-2024-041', requestor: 'Meron Alemu', item: 'Office Chairs (Ergonomic)', quantity: 5, date: '27 Apr 2024', status: 'Approved' },
-      { id: 'REQ-2024-040', requestor: 'Getachew Tadesse', item: 'HP LaserJet Printer', quantity: 1, date: '26 Apr 2024', status: 'Rejected' },
-      { id: 'REQ-2024-039', requestor: 'Sara Tilahun', item: 'A4 Printer Paper (10 boxes)', quantity: 10, date: '25 Apr 2024', status: 'Completed' },
-      { id: 'REQ-2024-038', requestor: 'Biruk Desta', item: 'Conference Table', quantity: 1, date: '24 Apr 2024', status: 'Issued' },
-      { id: 'REQ-2024-037', requestor: 'Tsion Girma', item: 'Network Switch Cisco', quantity: 3, date: '23 Apr 2024', status: 'Pending' },
-      { id: 'REQ-2024-036', requestor: 'Hanna Solomon', item: 'Projector Epson', quantity: 2, date: '22 Apr 2024', status: 'Approved' },
-      { id: 'REQ-2024-035', requestor: 'Elias Worku', item: 'Air Conditioner 2 Ton', quantity: 4, date: '21 Apr 2024', status: 'Completed' },
-    ];
-  }
-
   private applyStatistics(d: DashboardStatistics): void {
-    this.summaryCards.set([
-      {
-        title: 'Total Property Value', value: this.formatMoney(d.totalPropertyValue),
-        trend: 'Across all assets', icon: 'bi bi-currency-dollar', color: 'blue',
-        microPct: Math.min(100, Math.round((this.num(d.totalPropertyValue) / 5000000) * 100)),
-      },
-      {
-        title: 'Total Properties', value: this.num(d.totalProperties).toLocaleString(),
-        trend: `${this.num(d.propertiesByType)} types`, icon: 'bi bi-buildings', color: 'green',
-        microPct: Math.min(100, Math.round((this.num(d.totalProperties) / 300) * 100)),
-      },
-      {
-        title: 'Total Locations', value: this.num(d.totalLocations).toLocaleString(),
-        trend: 'Facilities managed', icon: 'bi bi-geo-alt', color: 'purple',
-        microPct: Math.min(100, Math.round((this.num(d.totalLocations) / 20) * 100)),
-      },
-      {
-        title: 'Total Safety Boxes', value: this.num(d.totalSafetyBoxes).toLocaleString(),
-        trend: 'Secure storage units', icon: 'bi bi-box-seam', color: 'orange',
-        microPct: Math.min(100, Math.round((this.num(d.totalSafetyBoxes) / 80) * 100)),
-      },
-      {
-        title: 'Pending Requisitions', value: this.num(d.pendingRequisitions).toLocaleString(),
-        trend: 'Awaiting action', icon: 'bi bi-clock', color: 'red',
-        microPct: this.totalRequisitions() > 0 ? Math.round((this.num(d.pendingRequisitions) / this.totalRequisitions()) * 100) : 0,
-      },
-      {
-        title: 'Employees', value: this.num(d.totalEmployees).toLocaleString(),
-        trend: 'Active staff', icon: 'bi bi-people', color: 'teal',
-        microPct: Math.min(100, Math.round((this.num(d.totalEmployees) / 150) * 100)),
-      },
-    ]);
+    const totalProps = this.num(d.totalProperties);
+    const totalPropValue = this.num(d.totalPropertyValue);
 
     const chart = d.requisitionsByStatus || [];
     this.requisitionStatus.set(
@@ -437,14 +335,54 @@ export class AdminDashboardComponent implements OnInit {
           ],
     );
 
+    const totalReqs = this.totalRequisitions();
+
+    this.summaryCards.set([
+      {
+        title: 'Total Property Value', value: this.formatMoney(totalPropValue),
+        trend: `${totalProps} registered ${totalProps === 1 ? 'property' : 'properties'}`, icon: 'bi bi-currency-dollar', color: 'blue',
+        microPct: totalProps > 0 ? 100 : 0,
+      },
+      {
+        title: 'Total Properties', value: totalProps.toLocaleString(),
+        trend: `${this.num(d.propertiesByType)} types`, icon: 'bi bi-buildings', color: 'green',
+        microPct: totalProps > 0 ? 100 : 0,
+      },
+      {
+        title: 'Total Locations', value: this.num(d.totalLocations).toLocaleString(),
+        trend: 'Facilities managed', icon: 'bi bi-geo-alt', color: 'purple',
+        microPct: this.num(d.totalLocations) > 0 ? 100 : 0,
+      },
+      {
+        title: 'Total Safety Boxes', value: this.num(d.totalSafetyBoxes).toLocaleString(),
+        trend: 'Secure storage units', icon: 'bi bi-box-seam', color: 'orange',
+        microPct: this.num(d.totalSafetyBoxes) > 0 ? 100 : 0,
+      },
+      {
+        title: 'Pending Requisitions', value: this.num(d.pendingRequisitions).toLocaleString(),
+        trend: 'Awaiting action', icon: 'bi bi-clock', color: 'red',
+        microPct: totalReqs > 0 ? Math.round((this.num(d.pendingRequisitions) / totalReqs) * 100) : 0,
+      },
+      {
+        title: 'Employees', value: this.num(d.totalEmployees).toLocaleString(),
+        trend: 'Active staff', icon: 'bi bi-people', color: 'teal',
+        microPct: this.num(d.totalEmployees) > 0 ? 100 : 0,
+      },
+    ]);
+
+    this.registeredProperties.set(
+      (d.registeredProperties || []).map((p) => ({
+        ...p,
+        unitPrice: this.num(p.unitPrice),
+        quantity: this.num(p.quantity),
+        totalValue: this.num(p.totalValue),
+      })),
+    );
+
     const locChart = d.propertiesByLocationChart || [];
-    if (locChart.length) {
-      this.locationDistribution.set(
-        locChart.map((c) => ({ name: c.label, value: this.num(c.value) })),
-      );
-    } else {
-      this.locationDistribution.set([]);
-    }
+    this.locationDistribution.set(
+      locChart.map((c) => ({ name: c.label, value: this.num(c.value) })),
+    );
 
     this.complianceScore.set(this.computeComplianceScore(d));
 
@@ -472,29 +410,41 @@ export class AdminDashboardComponent implements OnInit {
         })),
     );
 
-    if (!d.recentActivities?.length || this.isMockData()) {
-      this.recentActivities.set([
-        { id: 1, title: 'Property Added', description: 'Office Building B · John Admin', time: '2 hours ago', icon: 'bi bi-building-add' },
-        { id: 2, title: 'Requisition Approved', description: 'Laptop Request · Sarah Manager', time: '3 hours ago', icon: 'bi bi-check-circle' },
-        { id: 3, title: 'Inventory Adjusted', description: 'Stock Level Update · Mike Wilson', time: '5 hours ago', icon: 'bi bi-arrow-repeat' },
-        { id: 4, title: 'Transfer Completed', description: 'Dell Latitude Laptop · Abebe K.', time: '1 day ago', icon: 'bi bi-arrow-left-right' },
-        { id: 5, title: 'GRN Received', description: 'Electronics Shipment · Hanna S.', time: '1 day ago', icon: 'bi bi-truck' },
-        { id: 6, title: 'Safety Box Opened', description: 'SAB-BL-003 · Getachew T.', time: '2 days ago', icon: 'bi bi-box-seam' },
-      ]);
-    }
+    this.monthlyTrend.set(
+      (d.monthlyRequisitions || []).map((m) => ({
+        month: m.month,
+        requests: this.num(m.requests),
+        approved: this.num(m.approved),
+        completed: this.num(m.completed),
+      })),
+    );
 
-    this.monthlyTrend.set(this.mockMonthlyTrend);
-    this.categoryBreakdown.set(this.mockCategoryBreakdown);
-    this.departmentActivity.set(this.mockDepartmentActivity);
+    const palette = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899'];
+    this.categoryBreakdown.set(
+      (d.propertiesByCategoryChart || []).map((c, idx) => ({
+        name: c.label,
+        count: this.num(c.value),
+        color: c.color || palette[idx % palette.length],
+      })),
+    );
 
-    this.topRequestedItems.set([
-      { id: 1, name: 'Laptop', category: 'Electronics', quantity: 48, requests: 52 },
-      { id: 2, name: 'Office Chair', category: 'Furniture', quantity: 120, requests: 38 },
-      { id: 3, name: 'Printer Paper', category: 'Office Supplies', quantity: 500, requests: 32 },
-      { id: 4, name: 'Monitor', category: 'Electronics', quantity: 28, requests: 28 },
-      { id: 5, name: 'Desk Lamp', category: 'Furniture', quantity: 35, requests: 25 },
-      { id: 6, name: 'Air Conditioner', category: 'HVAC', quantity: 12, requests: 18 },
-    ]);
+    this.departmentActivity.set(
+      (d.departmentActivity || []).map((dept) => ({
+        department: dept.department,
+        requests: this.num(dept.requests),
+        pct: this.num(dept.pct),
+      })),
+    );
+
+    this.topRequestedItems.set(
+      (d.topRequestedItems || []).map((item, idx) => ({
+        id: idx + 1,
+        name: item.name,
+        category: item.category,
+        quantity: this.num(item.quantity),
+        requests: this.num(item.requests),
+      })),
+    );
   }
 
   updateDateTime(): void {

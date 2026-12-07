@@ -1,6 +1,10 @@
-import { Component, signal, computed, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ReportsService, PropertyValuationDetailDto } from '../../../../../core/services/reports.service';
+import { PropertiesService } from '../../../../../core/services/properties.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 
 interface ValuationAsset {
   id: string;
@@ -43,26 +47,7 @@ interface TrendItem {
   pct: number;
 }
 
-const MOCK_VALUATION_ASSETS: ValuationAsset[] = [
-  { id: '1', name: 'Dell XPS 15 Laptop', category: 'Electronics', location: 'IT Dept', cost: 2499, depreciationRate: 20, accumulatedDepreciation: 1250, bookValue: 1249 },
-  { id: '2', name: 'HP LaserJet Printer', category: 'Electronics', location: 'HR Dept', cost: 899, depreciationRate: 20, accumulatedDepreciation: 450, bookValue: 449 },
-  { id: '3', name: 'Executive Office Chair', category: 'Furniture', location: 'Admin', cost: 450, depreciationRate: 10, accumulatedDepreciation: 135, bookValue: 315 },
-  { id: '4', name: 'Ford Transit 350', category: 'Vehicles', location: 'Parking', cost: 35000, depreciationRate: 15, accumulatedDepreciation: 15750, bookValue: 19250 },
-  { id: '5', name: 'Dell PowerEdge R740', category: 'Electronics', location: 'ServerRm', cost: 2800, depreciationRate: 20, accumulatedDepreciation: 1120, bookValue: 1680 },
-  { id: '6', name: 'Conference Table', category: 'Furniture', location: 'Admin', cost: 2100, depreciationRate: 10, accumulatedDepreciation: 420, bookValue: 1680 },
-  { id: '7', name: 'Toyota Hilux Double Cab', category: 'Vehicles', location: 'Parking', cost: 45000, depreciationRate: 15, accumulatedDepreciation: 13500, bookValue: 31500 },
-  { id: '8', name: 'Cisco Catalyst Switch', category: 'Electronics', location: 'ServerRm', cost: 1200, depreciationRate: 20, accumulatedDepreciation: 840, bookValue: 360 },
-  { id: '9', name: 'L-Shaped Standing Desk', category: 'Furniture', location: 'Finance', cost: 680, depreciationRate: 10, accumulatedDepreciation: 136, bookValue: 544 },
-  { id: '10', name: 'MacBook Pro 16"', category: 'Electronics', location: 'Finance', cost: 3200, depreciationRate: 20, accumulatedDepreciation: 960, bookValue: 2240 },
-  { id: '11', name: 'Epson L15150 Printer', category: 'Electronics', location: 'HR Dept', cost: 890, depreciationRate: 20, accumulatedDepreciation: 356, bookValue: 534 },
-  { id: '12', name: 'Server UPS Backup', category: 'Electronics', location: 'ServerRm', cost: 1800, depreciationRate: 20, accumulatedDepreciation: 540, bookValue: 1260 },
-  { id: '13', name: 'Samsung 49" Monitor', category: 'Electronics', location: 'IT Dept', cost: 1200, depreciationRate: 20, accumulatedDepreciation: 360, bookValue: 840 },
-  { id: '14', name: 'Storage Shelving Unit', category: 'Furniture', location: 'Warehouse', cost: 320, depreciationRate: 10, accumulatedDepreciation: 128, bookValue: 192 },
-  { id: '15', name: 'Ubiquiti Access Points', category: 'Electronics', location: 'ServerRm', cost: 560, depreciationRate: 20, accumulatedDepreciation: 168, bookValue: 392 }
-];
-
 const BAR_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
-const TREND_MAX = 100000;
 
 @Component({
   selector: 'app-valuations-list',
@@ -71,17 +56,22 @@ const TREND_MAX = 100000;
   templateUrl: './valuations-list.component.html',
   styleUrls: ['./valuations-list.component.scss']
 })
-export class ValuationsListComponent {
+export class ValuationsListComponent implements OnInit {
+  private reportsService = inject(ReportsService);
+  private propertiesService = inject(PropertiesService);
+  private signalRService = inject(SignalRService);
+  private destroyRef = inject(DestroyRef);
+
   readonly Math = Math;
 
-  dateRange = { start: '2024-01-01', end: '2024-12-31' };
+  dateRange = { start: '', end: '' };
   categoryFilter = signal('All');
   locationFilter = signal('All');
 
-  categories = ['All', 'Electronics', 'Furniture', 'Vehicles'];
-  locations = ['All', 'IT Dept', 'HR Dept', 'ServerRm', 'Parking', 'Finance', 'Admin', 'Warehouse'];
+  categories: string[] = ['All'];
+  locations: string[] = ['All'];
 
-  allAssets = signal<ValuationAsset[]>(MOCK_VALUATION_ASSETS);
+  allAssets = signal<ValuationAsset[]>([]);
 
   filteredAssets = computed(() => {
     const cat = this.categoryFilter();
@@ -173,9 +163,10 @@ export class ValuationsListComponent {
   trendBars = computed((): TrendItem[] => {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const totalBook = this.filteredAssets().reduce((s, a) => s + a.bookValue, 0);
+    const maxScale = Math.max(1, totalBook);
     return months.map((m, i) => {
       const val = Math.round(totalBook * (0.5 + (i / 11) * 0.5));
-      return { month: m, value: val, pct: Math.round(val / TREND_MAX * 100) };
+      return { month: m, value: val, pct: totalBook > 0 ? Math.min(100, Math.round(val / maxScale * 100)) : 0 };
     });
   });
 
@@ -187,6 +178,90 @@ export class ValuationsListComponent {
   isLoading = signal(false);
   reportGenerated = signal(false);
   lastRunTime = signal<string | null>(null);
+
+  ngOnInit(): void {
+    this.loadValuationData(false);
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['Property', 'PropertyType', 'PropertyCategory', 'Location', 'SafetyBox'].includes(evt.entityType)) {
+          this.loadValuationData(false);
+        }
+      });
+  }
+
+  private loadValuationData(showToast: boolean): void {
+    this.isLoading.set(true);
+    this.reportsService.getPropertyValuation({
+      asOfDate: this.dateRange.end || undefined
+    }).subscribe({
+      next: (res) => {
+        const props: PropertyValuationDetailDto[] = res?.data?.properties ?? [];
+        const mapped: ValuationAsset[] = props.map((p) => {
+          const cost = Number(p.totalValue || (Number(p.unitPrice || 0) * Number(p.quantity || 1)));
+          const ageYears = Math.max(0, Number(p.ageInYears || 0));
+          const depRate = 10;
+          const accDep = Math.min(cost, Math.round(cost * (depRate / 100) * ageYears));
+          const bookVal = Math.max(0, cost - accDep);
+          return {
+            id: p.id,
+            name: p.name || p.tagNumber || 'Unnamed Asset',
+            category: p.category || p.propertyType || 'Uncategorized',
+            location: p.location || 'Unassigned',
+            cost,
+            depreciationRate: depRate,
+            accumulatedDepreciation: accDep,
+            bookValue: bookVal
+          };
+        });
+        this.applyLoadedAssets(mapped, showToast);
+      },
+      error: () => {
+        this.propertiesService.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
+          next: (propRes: any) => {
+            const raw = Array.isArray(propRes?.data) ? propRes.data : (propRes?.data?.items ?? []);
+            const mapped: ValuationAsset[] = raw.map((p: any) => {
+              const cost = Number(p.totalPrice || p.purchasePrice || (Number(p.unitPrice || 0) * Number(p.quantity || 1)) || 0);
+              const current = Number(p.currentValue ?? cost);
+              const accDep = Math.max(0, cost - current);
+              return {
+                id: String(p.id),
+                name: p.name || 'Unnamed Asset',
+                category: p.propertyCategoryName || p.propertyTypeName || 'Uncategorized',
+                location: p.locationName || 'Unassigned',
+                cost,
+                depreciationRate: cost > 0 ? Math.round((accDep / cost) * 100) : 0,
+                accumulatedDepreciation: accDep,
+                bookValue: current
+              };
+            });
+            this.applyLoadedAssets(mapped, showToast);
+          },
+          error: () => {
+            this.isLoading.set(false);
+            this.allAssets.set([]);
+            this.categories = ['All'];
+            this.locations = ['All'];
+            if (showToast) {
+              this.showNotification('Failed to load valuation data from server', 'error');
+            }
+          }
+        });
+      }
+    });
+  }
+
+  private applyLoadedAssets(mapped: ValuationAsset[], showToast: boolean): void {
+    this.allAssets.set(mapped);
+    this.categories = ['All', ...Array.from(new Set(mapped.map(a => a.category).filter(Boolean)))];
+    this.locations = ['All', ...Array.from(new Set(mapped.map(a => a.location).filter(Boolean)))];
+    this.reportGenerated.set(true);
+    this.lastRunTime.set(new Date().toISOString());
+    this.isLoading.set(false);
+    if (showToast) {
+      this.showNotification('Valuation report refreshed from live system data', 'success');
+    }
+  }
 
   onFilterChange(): void {
     this.currentPage.set(1);
@@ -220,14 +295,8 @@ export class ValuationsListComponent {
   }
 
   runReport(): void {
-    this.isLoading.set(true);
     this.reportGenerated.set(false);
-    setTimeout(() => {
-      this.reportGenerated.set(true);
-      this.lastRunTime.set(new Date().toISOString());
-      this.isLoading.set(false);
-      this.showNotification('Valuation report generated successfully', 'success');
-    }, 1500);
+    this.loadValuationData(true);
   }
 
   showNotification(message: string, type: 'success' | 'error' | 'info'): void {

@@ -1,8 +1,10 @@
-import { Component, signal, inject, computed, effect } from '@angular/core';
+import { Component, DestroyRef, signal, inject, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { StoreIssueVoucherService, StoreIssueVoucherDto } from '../../services/siv.service';
+import { SignalRService } from '../../../../../core/services/signalr.service';
 
 @Component({
   selector: 'app-siv-list',
@@ -13,6 +15,8 @@ import { StoreIssueVoucherService, StoreIssueVoucherDto } from '../../services/s
 })
 export class SivListComponent {
   private readonly sivService = inject(StoreIssueVoucherService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
 
   readonly currentYear = new Date().getFullYear();
@@ -66,6 +70,13 @@ export class SivListComponent {
       this.departmentFilter();
       this.loadSivs();
     });
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['StoreIssueVoucher', 'ServiceRequest', 'InventoryStock'].includes(evt.entityType)) {
+          this.loadSivs();
+        }
+      });
   }
 
   filteredSivs = computed(() => {
@@ -212,6 +223,7 @@ export class SivListComponent {
       this.sivService.delete(id).subscribe({
         next: (response) => {
           if (response.success) {
+            this.signalRService.notifyLocalChange('StoreIssueVoucher', 'deleted', id);
             alert('Store Issue Voucher deleted successfully');
             this.loadSivs();
           } else {

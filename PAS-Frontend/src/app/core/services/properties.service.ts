@@ -29,6 +29,10 @@ export class PropertiesService {
     return this.apiService.get<PropertyDto>(`Properties/${id}`);
   }
 
+  getByQr(code: string): Observable<ApiResponseModel<PropertyDto>> {
+    return this.apiService.get<PropertyDto>('Properties/by-qr', { code });
+  }
+
   getByLocation(locationId: string): Observable<ApiResponseModel<PropertyDto[]>> {
     return this.apiService.get<PropertyDto[]>(`Properties/by-location/${locationId}`);
   }

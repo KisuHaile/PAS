@@ -26,6 +26,12 @@ namespace Domain.PropertyManagement
 
         public Guid? SafetyBoxId { get; private set; }
 
+        /// <summary>
+        /// QR code / barcode value for the property. Stores a scanned/company QR if provided;
+        /// otherwise auto-generated as PAS-PROP:&lt;TagNumber&gt;:&lt;Guid&gt;.
+        /// </summary>
+        public string? QrCode { get; private set; }
+
         // Navigation properties
         public PropertyType PropertyType { get; private set; }
 
@@ -38,7 +44,7 @@ namespace Domain.PropertyManagement
         public ICollection<DocumentAttachment> Attachments { get; private set; } = new List<DocumentAttachment>();
 
         public Property(string tagNumber, string name, string serialNumber, Guid propertyTypeId,
-            decimal unitPrice, int quantity, DateTime purchaseDate, Guid locationId, Guid? safetyBoxId, Guid? propertyCategoryId = null)
+            decimal unitPrice, int quantity, DateTime purchaseDate, Guid locationId, Guid? safetyBoxId, Guid? propertyCategoryId = null, string? qrCode = null)
         {
             TagNumber = tagNumber;
             Name = name;
@@ -50,6 +56,16 @@ namespace Domain.PropertyManagement
             PurchaseDate = purchaseDate;
             LocationId = locationId;
             SafetyBoxId = safetyBoxId;
+            QrCode = string.IsNullOrWhiteSpace(qrCode)
+                ? $"PAS-PROP:{tagNumber}:{Guid.NewGuid():N}"
+                : qrCode.Trim();
+        }
+
+        public void SetQrCode(string? qrCode)
+        {
+            QrCode = string.IsNullOrWhiteSpace(qrCode)
+                ? $"PAS-PROP:{TagNumber}:{Guid.NewGuid():N}"
+                : qrCode.Trim();
         }
     }
 }

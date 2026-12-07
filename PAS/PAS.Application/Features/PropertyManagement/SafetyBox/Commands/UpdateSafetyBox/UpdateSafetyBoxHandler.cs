@@ -52,13 +52,27 @@ public class UpdateSafetyBoxCommandHandler : IRequestHandler<UpdateSafetyBoxComm
             return Result.Failure("Cannot reduce total shelves below number of occupied shelves.");
         }
 
-        var oldSafetyBox = new SafetyBox(safetyBox.BoxNumber, safetyBox.TotalShelves, safetyBox.LocationId);
+        var oldSafetyBox = new SafetyBox(
+            safetyBox.BoxNumber,
+            safetyBox.TotalShelves,
+            safetyBox.LocationId,
+            safetyBox.Description,
+            safetyBox.KeyCardRequired,
+            safetyBox.BiometricAccess,
+            safetyBox.CctvMonitored,
+            safetyBox.Access247,
+            safetyBox.AccessCode);
 
-        typeof(SafetyBox).GetProperty(nameof(SafetyBox.BoxNumber))?.SetValue(safetyBox, request.BoxNumber);
-        typeof(SafetyBox).GetProperty(nameof(SafetyBox.TotalShelves))?.SetValue(safetyBox, request.TotalShelves);
-        typeof(SafetyBox).GetProperty(nameof(SafetyBox.LocationId))?.SetValue(safetyBox, request.LocationId);
-
-        safetyBox.MarkUpdated();
+        safetyBox.Update(
+            request.BoxNumber,
+            request.TotalShelves,
+            request.LocationId,
+            request.Description,
+            request.KeyCardRequired,
+            request.BiometricAccess,
+            request.CctvMonitored,
+            request.Access247,
+            request.AccessCode);
 
         if (request.TotalShelves > safetyBox.Shelves?.Count)
         {

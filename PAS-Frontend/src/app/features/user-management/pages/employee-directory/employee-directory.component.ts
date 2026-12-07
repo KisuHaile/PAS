@@ -1,9 +1,10 @@
-import { Component, signal, computed, inject, OnInit, effect } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, DestroyRef, signal, computed, inject, OnInit, PLATFORM_ID } from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EmployeesService } from '../../../../core/services/employees.service';
-import type { Employee as EmployeeDto } from '../../../../core/services/employees.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface Employee {
   id: string;
@@ -46,6 +47,9 @@ const MOCK_EMPLOYEES: Employee[] = [
 })
 export class EmployeeDirectoryComponent implements OnInit {
   private readonly employeesService = inject(EmployeesService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
 
   searchQuery = signal('');
   departmentFilter = signal('All');
@@ -64,39 +68,66 @@ export class EmployeeDirectoryComponent implements OnInit {
   showExportDropdown = signal(false);
   selectedEmployee = signal<Employee | null>(null);
 
-  constructor() {
-    effect(() => {
-      this.searchQuery(); this.departmentFilter(); this.statusFilter();
-      if (!this.useMockData()) this.loadEmployees();
-    });
-  }
+  availableDepartments = computed(() => {
+    const depts = Array.from(new Set(this.employees().map(e => e.department).filter(Boolean))).sort();
+    return ['All', ...depts];
+  });
 
-  ngOnInit(): void { this.loadEmployees(); }
+  ngOnInit(): void {
+    if (isPlatformBrowser(this.platformId)) {
+      this.loadEmployees();
+      this.signalRService.entityChanged$
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((evt) => {
+          if (['Employee', 'User'].includes(evt.entityType)) {
+            this.loadEmployees();
+          }
+        });
+    }
+  }
 
   loadEmployees(): void {
     this.loading.set(true);
     this.error.set(null);
-    const params: any = {};
-    if (this.searchQuery()) params.searchTerm = this.searchQuery();
-    if (this.departmentFilter() !== 'All') params.department = this.departmentFilter();
-    (this.employeesService as any).getAll(params).subscribe({
+    this.employeesService.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
       next: (response: any) => {
-        if (response.success !== false && Array.isArray(response.data) && response.data.length) {
-          const mapped = response.data.map((emp: any) => ({
-            id: emp.id, name: emp.fullName || '', employeeCode: emp.employeeCode || '',
-            email: '', phone: '', department: emp.department || '', position: '',
-            hasUserAccount: false, status: 'Active' as const,
-            avatar: this.getInitials(emp.fullName || '?')
+        if (response?.success !== false) {
+          const rawData = response?.data;
+          const list = Array.isArray(rawData)
+            ? rawData
+            : (Array.isArray(rawData?.items) ? rawData.items : []);
+          const mapped: Employee[] = list.map((emp: any) => ({
+            id: String(emp.id),
+            name: emp.fullName || emp.employeeName || '',
+            employeeCode: emp.employeeCode || '',
+            email: emp.email || '',
+            phone: emp.phone || emp.phoneNumber || '',
+            department: emp.department || '',
+            position: emp.position || emp.designation || '',
+            hasUserAccount: Boolean(emp.hasUserAccount),
+            joinDate: emp.hireDate
+              ? new Date(emp.hireDate)
+              : (emp.createdAt ? new Date(emp.createdAt) : undefined),
+            status: emp.isActive === false ? ('Inactive' as const) : ('Active' as const),
+            avatar: this.getInitials(emp.fullName || emp.employeeName || '?')
           }));
           this.employees.set(mapped);
-          this.totalEmployees.set(mapped.length);
+          this.totalEmployees.set(Number(rawData?.totalCount ?? mapped.length));
           this.useMockData.set(false);
         } else {
-          this.fallback();
+          this.error.set(response?.message || 'Failed to load employees.');
+          this.employees.set([]);
+          this.totalEmployees.set(0);
         }
         this.loading.set(false);
       },
-      error: () => { this.fallback(); this.loading.set(false); }
+      error: (err) => {
+        console.error('Failed to load employees:', err);
+        this.error.set('Could not load employees from server.');
+        this.employees.set([]);
+        this.totalEmployees.set(0);
+        this.loading.set(false);
+      }
     });
   }
 
@@ -169,9 +200,14 @@ export class EmployeeDirectoryComponent implements OnInit {
 
   deleteEmployee(emp: Employee): void {
     if (!confirm(`Delete ${emp.name}? This cannot be undone.`)) return;
-    (this.employeesService as any).delete(emp.id).subscribe({
-      next: (response: any) => { if (response.success) this.useMockData() ? this.employees.set(this.employees().filter(e => e.id !== emp.id)) : this.loadEmployees(); },
-      error: () => this.employees.set(this.employees().filter(e => e.id !== emp.id))
+    this.employeesService.deleteEmployee(emp.id).subscribe({
+      next: (response: any) => {
+        if (response?.success !== false) {
+          this.signalRService.notifyLocalChange('Employee', 'deleted', emp.id);
+          this.loadEmployees();
+        }
+      },
+      error: () => this.error.set(`Failed to delete ${emp.name}.`)
     });
   }
 

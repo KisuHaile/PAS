@@ -1,7 +1,11 @@
-import { Component, signal, computed, OnInit } from '@angular/core';
+import { Component, DestroyRef, signal, computed, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ServiceRequestService, ServiceRequestDto } from '../../../requisition/service-requests/services/service-request.service';
+import { StoreIssueVoucherService, StoreIssueVoucherDto } from '../../../requisition/sivs/services/siv.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 interface RequisitionItem {
   name: string;
@@ -100,6 +104,11 @@ const MOCK_SIVS: SIV[] = [
   styleUrls: ['./requisition-dashboard.component.scss']
 })
 export class RequisitionDashboardComponent implements OnInit {
+  private readonly serviceRequestService = inject(ServiceRequestService);
+  private readonly sivService = inject(StoreIssueVoucherService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
+
   activeTab = signal<TabType>('all');
   searchQuery = signal('');
   statusFilter = signal('All');
@@ -237,8 +246,77 @@ export class RequisitionDashboardComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.requisitions.set(MOCK_REQUISITIONS);
-    this.sivs.set(MOCK_SIVS);
+    this.loadData();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ServiceRequest', 'StoreIssueVoucher', 'InventoryStock', 'ItemMaster'].includes(evt.entityType)) {
+          this.loadData();
+        }
+      });
+  }
+
+  loadData(): void {
+    this.serviceRequestService.getAll().subscribe({
+      next: (res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const mapped: Requisition[] = list.map((sr: ServiceRequestDto) => {
+          const rawUrgency = (sr.urgency || 'Medium').toLowerCase();
+          const urgency: Requisition['urgency'] =
+            rawUrgency === 'critical' ? 'Critical' :
+            rawUrgency === 'high' ? 'High' :
+            rawUrgency === 'low' ? 'Low' : 'Medium';
+          const rawStatus = (sr.status || 'Pending').toLowerCase();
+          const status: Requisition['status'] =
+            rawStatus === 'approved' ? 'Approved' :
+            rawStatus === 'rejected' ? 'Rejected' :
+            rawStatus === 'completed' || rawStatus === 'issued' ? 'Completed' :
+            rawStatus === 'cancelled' ? 'Cancelled' : 'Pending';
+          return {
+            id: sr.id,
+            requestNumber: sr.srNumber || sr.id.slice(0, 8),
+            requesterName: sr.requesterName || 'Unknown',
+            department: sr.department || 'General',
+            purpose: sr.purpose || '—',
+            urgency,
+            status,
+            totalItems: Number(sr.totalItems || 0),
+            totalQuantity: Number(sr.totalQuantity || 0),
+            requestDate: sr.requestDate || '',
+            notes: sr.notes
+          };
+        });
+        this.requisitions.set(mapped);
+      },
+      error: () => this.requisitions.set([])
+    });
+
+    this.sivService.getAll().subscribe({
+      next: (res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const mapped: SIV[] = list.map((s: StoreIssueVoucherDto) => {
+          const rawStatus = (s.status || 'Issued').toLowerCase();
+          const status: SIV['status'] =
+            rawStatus === 'pending' ? 'Pending' :
+            rawStatus === 'cancelled' ? 'Cancelled' : 'Issued';
+          return {
+            id: s.id,
+            sivNumber: s.sivNumber || s.id.slice(0, 8),
+            requestNumber: s.serviceRequestNumber || '—',
+            issuedTo: s.issuedToName || 'Unknown',
+            issuedBy: s.issuedByName || 'Store Officer',
+            department: s.department || 'General',
+            issueDate: s.issueDate || '',
+            status,
+            totalItems: Number(s.totalItems || 0),
+            totalQuantity: Number(s.totalQuantity || 0),
+            notes: s.notes
+          };
+        });
+        this.sivs.set(mapped);
+      },
+      error: () => this.sivs.set([])
+    });
   }
 
   switchTab(tab: TabType): void {
@@ -327,12 +405,24 @@ export class RequisitionDashboardComponent implements OnInit {
   executeApprove(): void {
     const target = this.approveTarget();
     if (!target) return;
-    this.requisitions.update(list =>
-      list.map(r => r.id === target.id ? { ...r, status: 'Approved' as const, approvedDate: new Date().toISOString() } as Requisition : r)
-    );
-    this.notification.set({ type: 'success', message: `${target.requestNumber} approved successfully.` });
-    this.autoDismissNotification();
-    this.closeApproveModal();
+    this.serviceRequestService.approve({ id: target.id, remarks: this.approveForm().remarks }).subscribe({
+      next: (res) => {
+        if (res.success !== false) {
+          this.signalRService.notifyLocalChange('ServiceRequest', 'updated', target.id);
+          this.notification.set({ type: 'success', message: `${target.requestNumber} approved successfully.` });
+          this.autoDismissNotification();
+          this.closeApproveModal();
+          this.loadData();
+        } else {
+          this.notification.set({ type: 'error', message: res.message || 'Failed to approve request.' });
+          this.autoDismissNotification();
+        }
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to approve request.' });
+        this.autoDismissNotification();
+      }
+    });
   }
 
   openRejectModal(item: UnifiedItem): void {
@@ -360,12 +450,24 @@ export class RequisitionDashboardComponent implements OnInit {
       this.autoDismissNotification();
       return;
     }
-    this.requisitions.update(list =>
-      list.map(r => r.id === target.id ? { ...r, status: 'Rejected' as const, notes: this.rejectReason() } as Requisition : r)
-    );
-    this.notification.set({ type: 'success', message: `${target.requestNumber} rejected.` });
-    this.autoDismissNotification();
-    this.closeRejectModal();
+    this.serviceRequestService.reject({ id: target.id, reason: this.rejectReason().trim() }).subscribe({
+      next: (res) => {
+        if (res.success !== false) {
+          this.signalRService.notifyLocalChange('ServiceRequest', 'updated', target.id);
+          this.notification.set({ type: 'success', message: `${target.requestNumber} rejected.` });
+          this.autoDismissNotification();
+          this.closeRejectModal();
+          this.loadData();
+        } else {
+          this.notification.set({ type: 'error', message: res.message || 'Failed to reject request.' });
+          this.autoDismissNotification();
+        }
+      },
+      error: (err: any) => {
+        this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to reject request.' });
+        this.autoDismissNotification();
+      }
+    });
   }
 
   confirmDelete(item: UnifiedItem): void {
@@ -383,15 +485,45 @@ export class RequisitionDashboardComponent implements OnInit {
     if (!target) return;
     if ('urgency' in target) {
       const req = target as Requisition;
-      this.requisitions.update(list => list.filter(r => r.id !== req.id));
-      this.notification.set({ type: 'success', message: `${req.requestNumber} deleted.` });
+      this.serviceRequestService.delete(req.id).subscribe({
+        next: (res) => {
+          if (res.success !== false) {
+            this.signalRService.notifyLocalChange('ServiceRequest', 'deleted', req.id);
+            this.notification.set({ type: 'success', message: `${req.requestNumber} deleted.` });
+            this.autoDismissNotification();
+            this.cancelDelete();
+            this.loadData();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to delete request.' });
+            this.autoDismissNotification();
+          }
+        },
+        error: (err: any) => {
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to delete request.' });
+          this.autoDismissNotification();
+        }
+      });
     } else {
       const siv = target as SIV;
-      this.sivs.update(list => list.filter(s => s.id !== siv.id));
-      this.notification.set({ type: 'success', message: `${siv.sivNumber} deleted.` });
+      this.sivService.delete(siv.id).subscribe({
+        next: (res) => {
+          if (res.success !== false) {
+            this.signalRService.notifyLocalChange('StoreIssueVoucher', 'deleted', siv.id);
+            this.notification.set({ type: 'success', message: `${siv.sivNumber} deleted.` });
+            this.autoDismissNotification();
+            this.cancelDelete();
+            this.loadData();
+          } else {
+            this.notification.set({ type: 'error', message: res.message || 'Failed to delete SIV.' });
+            this.autoDismissNotification();
+          }
+        },
+        error: (err: any) => {
+          this.notification.set({ type: 'error', message: err?.error?.message || 'Failed to delete SIV.' });
+          this.autoDismissNotification();
+        }
+      });
     }
-    this.autoDismissNotification();
-    this.cancelDelete();
   }
 
   exportCSV(): void {

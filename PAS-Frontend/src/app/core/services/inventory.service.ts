@@ -10,14 +10,19 @@ export interface InventoryStockDto {
   itemId: string;
   itemName: string;
   sku: string;
+  categoryName?: string;
   shelfId: string;
   shelfLocation: string;
   warehouseId: string;
   warehouseName: string;
   currentStock: number;
+  currentQuantity?: number;
   reservedStock: number;
+  reservedQuantity?: number;
   availableStock: number;
+  availableQuantity?: number;
   unitOfMeasure: string;
+  unitPrice?: number;
   lastUpdated: string;
   minimumThreshold: number;
   maximumThreshold: number;
@@ -31,25 +36,43 @@ export interface StockMovementDto {
   sku: string;
   shelfId: string;
   shelfLocation: string;
+  warehouseName?: string;
   movementType: string;
+  transactionType?: string;
   quantity: number;
+  quantityChange?: number;
   previousStock: number;
   newStock: number;
   referenceNumber: string;
   referenceType: string;
   movementDate: string;
+  createdDate?: string;
   performedBy: string;
   notes?: string;
+  reason?: string;
+  remarks?: string;
 }
 
 /** POST /api/InventoryStock/adjust — AdjustStockCommand */
 export interface AdjustStockRequest {
+  inventoryId?: string;
+  newQuantity?: number;
+  itemId?: string;
+  shelfId?: string;
+  adjustmentType?: 'increase' | 'decrease' | 'set';
+  quantity?: number;
+  reason: string;
+  remarks?: string;
+  notes?: string;
+}
+
+/** POST /api/InventoryStock/assign — AssignStockToShelfCommand */
+export interface AssignStockToShelfRequest {
   itemId: string;
   shelfId: string;
-  adjustmentType: 'increase' | 'decrease' | 'set';
   quantity: number;
-  reason: string;
-  notes?: string;
+  batchNumber?: string;
+  remarks?: string;
 }
 
 /** POST /api/InventoryStock/reserve — ReserveStockCommand */
@@ -159,19 +182,17 @@ export class InventoryService {
     pageSize?: number;
   }): Observable<ApiResponse<InventoryStockDto[]>> {
     return this.apiService.get<unknown>('InventoryStock', params).pipe(
-      map((raw) => normalizePasListResponse<InventoryStockDto>(raw)),
-      catchError(() => {
-        console.warn('InventoryStock API unavailable, using mock data');
-        let mockData = this.createMockInventoryStock();
-        if (params?.warehouseId) {
-          mockData = mockData.filter(s => s.warehouseId === params.warehouseId);
-        }
-        return of({
-          success: true,
-          message: 'Mock data (API unavailable)',
-          data: mockData,
-          statusCode: 200,
-        } as ApiResponse<InventoryStockDto[]>);
+      map((raw) => {
+        const res = normalizePasListResponse<InventoryStockDto>(raw);
+        return {
+          ...res,
+          data: (res.data ?? []).map((row) => ({
+            ...row,
+            currentStock: Number(row.currentStock ?? row.currentQuantity ?? 0),
+            reservedStock: Number(row.reservedStock ?? row.reservedQuantity ?? 0),
+            availableStock: Number(row.availableStock ?? row.availableQuantity ?? row.currentStock ?? row.currentQuantity ?? 0),
+          })),
+        };
       }),
     );
   }
@@ -202,7 +223,7 @@ export class InventoryService {
     pageSize?: number;
   }): Observable<ApiResponse<StockMovementDto[]>> {
     return this.apiService.get<unknown>('StockLedger', params).pipe(
-      map((raw) => normalizePasListResponse<StockMovementDto>(raw)),
+      map((raw) => this.normalizeMovementResponse(raw)),
     );
   }
 
@@ -214,7 +235,7 @@ export class InventoryService {
     pageSize?: number;
   }): Observable<ApiResponse<StockMovementDto[]>> {
     return this.apiService.get<unknown>(`StockLedger/by-item/${itemId}`, params).pipe(
-      map((raw) => normalizePasListResponse<StockMovementDto>(raw)),
+      map((raw) => this.normalizeMovementResponse(raw)),
     );
   }
 
@@ -227,14 +248,45 @@ export class InventoryService {
     pageSize?: number;
   }): Observable<ApiResponse<StockMovementDto[]>> {
     return this.apiService.get<unknown>('StockLedger/by-date', params).pipe(
-      map((raw) => normalizePasListResponse<StockMovementDto>(raw)),
+      map((raw) => this.normalizeMovementResponse(raw)),
     );
   }
 
   // Stock Adjustments
   adjustStock(data: AdjustStockRequest): Observable<ApiResponse<unknown>> {
-    return this.apiService.post<unknown>('InventoryStock/adjust', data).pipe(
+    const payload = data.inventoryId
+      ? {
+          inventoryId: data.inventoryId,
+          newQuantity: data.newQuantity ?? data.quantity ?? 0,
+          reason: data.reason,
+          remarks: data.remarks ?? data.notes,
+        }
+      : data;
+    return this.apiService.post<unknown>('InventoryStock/adjust', payload).pipe(
       map((raw) => this.normalizeEnvelope(raw)),
+    );
+  }
+
+  private normalizeMovementResponse(raw: unknown): ApiResponse<StockMovementDto[]> {
+    const res = normalizePasListResponse<StockMovementDto>(raw);
+    return {
+      ...res,
+      data: (res.data ?? []).map((m) => ({
+        ...m,
+        movementDate: m.movementDate || m.createdDate || new Date().toISOString(),
+        movementType: m.movementType || m.transactionType || 'ADJUSTMENT',
+        quantity: Number(m.quantity ?? m.quantityChange ?? 0),
+        notes: m.notes || m.reason || m.remarks || '',
+        referenceType: m.referenceType || m.transactionType || '',
+        performedBy: m.performedBy || 'System',
+      })),
+    };
+  }
+
+  // Assign / Add Item to Shelf
+  assignStockToShelf(data: AssignStockToShelfRequest): Observable<ApiResponse<string>> {
+    return this.apiService.post<unknown>('InventoryStock/assign', data).pipe(
+      map((raw) => this.normalizeEnvelope<string>(raw)),
     );
   }
 

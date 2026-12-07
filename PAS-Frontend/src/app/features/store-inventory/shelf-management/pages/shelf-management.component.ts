@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgxEchartsDirective, provideEchartsCore } from 'ngx-echarts';
 import * as echarts from 'echarts/core';
 import { BarChart, PieChart, LineChart, GaugeChart } from 'echarts/charts';
@@ -9,6 +10,8 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { ShelvesService, ShelfLocationDto, CreateShelfLocationRequest } from '../../../../core/services/shelves.service';
 import { WarehousesService, WarehouseDto } from '../../../../core/services/warehouses.service';
 import { InventoryService } from '../../../../core/services/inventory.service';
+import { ItemMasterService, ItemMaster } from '../../../../core/services/item-master.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
 
 echarts.use([PieChart, BarChart, LineChart, GaugeChart, TooltipComponent, GridComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
@@ -37,6 +40,9 @@ export class ShelfManagementComponent implements OnInit {
   private readonly shelvesService = inject(ShelvesService);
   private readonly warehousesService = inject(WarehousesService);
   private readonly inventoryService = inject(InventoryService);
+  private readonly itemMasterService = inject(ItemMasterService);
+  private readonly signalRService = inject(SignalRService);
+  private readonly destroyRef = inject(DestroyRef);
 
   warehouses = signal<WarehouseDto[]>([]);
   selectedWarehouseId = signal<string>('');
@@ -45,6 +51,7 @@ export class ShelfManagementComponent implements OnInit {
 
   shelfRows = signal<ShelfRow[]>([]);
   qtyByShelfId = signal<Record<string, number>>({});
+  catalogItems = signal<ItemMaster[]>([]);
 
   loading = signal(false);
   loadingWarehouses = signal(false);
@@ -54,8 +61,16 @@ export class ShelfManagementComponent implements OnInit {
   showShelfDetailsModal = signal(false);
   showRearrangeModal = signal(false);
   showMoveItemsModal = signal(false);
+  showAddItemModal = signal(false);
   selectedShelf = signal<ShelfRow | null>(null);
   saving = signal(false);
+
+  addItemForm = {
+    itemId: '',
+    quantity: 1,
+    batchNumber: '',
+    remarks: '',
+  };
 
   addForm = {
     shelfCode: '',
@@ -262,6 +277,13 @@ export class ShelfManagementComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadWarehouses();
+    this.signalRService.entityChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (['ShelfLocation', 'Warehouse', 'InventoryStock', 'ItemMaster', 'ReceivingNote', 'StoreIssueVoucher'].includes(evt.entityType)) {
+          this.reloadAll();
+        }
+      });
   }
 
   loadWarehouses(): void {
@@ -315,7 +337,7 @@ export class ShelfManagementComponent implements OnInit {
   private loadShelvesAndStock(warehouseId: string): void {
     this.loading.set(true);
     this.error.set(null);
-    this.shelvesService.getAll({ warehouseId }).subscribe({
+    this.shelvesService.getAll({ warehouseId, pageSize: 200 }).subscribe({
       next: (res) => {
         const dtoList = Array.isArray(res.data) ? res.data : [];
         if (res.success === false && dtoList.length === 0) {
@@ -325,24 +347,24 @@ export class ShelfManagementComponent implements OnInit {
         }
         const rows = dtoList.map((d) => this.toRow(d));
         this.shelfRows.set(rows);
-        this.inventoryService.getStockOverview({ warehouseId }).subscribe({
+        this.inventoryService.getStockOverview({ warehouseId, pageSize: 500 }).subscribe({
           next: (inv) => {
             const map: Record<string, number> = {};
             if (inv.success !== false && Array.isArray(inv.data)) {
               for (const line of inv.data) {
                 const sid = line.shelfId;
                 if (!sid) continue;
-                map[sid] = (map[sid] ?? 0) + (Number(line.currentStock) || 0);
+                const qty = Number((line as any).currentQuantity ?? line.currentStock) || 0;
+                map[sid] = (map[sid] ?? 0) + qty;
               }
             }
             this.qtyByShelfId.set(map);
             this.shelfRows.update((list) =>
               list.map((r) => {
-                const items = map[r.id] ?? 0;
+                const items = map[r.id] ?? (r.raw.totalQuantity ?? r.raw.currentUtilization ?? 0);
                 const cap = r.raw.capacity && r.raw.capacity > 0 ? r.raw.capacity : 0;
-                const util = r.raw.currentUtilization ?? 0;
                 const occupancy =
-                  cap > 0 ? Math.min(100, Math.round((items / cap) * 100)) : Math.min(100, util);
+                  cap > 0 ? Math.min(100, Math.round((items / cap) * 100)) : (items > 0 ? 100 : 0);
                 return { ...r, items, occupancy };
               }),
             );
@@ -365,13 +387,13 @@ export class ShelfManagementComponent implements OnInit {
     const parts = [d.aisle, d.section, d.level, d.position].filter(Boolean).join(' · ');
     const location = [d.warehouseName, parts || d.description || '—'].filter(Boolean).join(' — ');
     const cap = d.capacity && d.capacity > 0 ? d.capacity : 0;
-    const util = d.currentUtilization ?? 0;
-    const occupancy = cap ? Math.min(100, Math.round((util / cap) * 100)) : util;
+    const items = Number(d.totalQuantity ?? d.currentUtilization ?? 0) || 0;
+    const occupancy = cap > 0 ? Math.min(100, Math.round((items / cap) * 100)) : (items > 0 ? 100 : 0);
     return {
       id: d.id,
-      code: d.shelfCode || d.shelfName || d.id,
+      code: d.shelfCode || d.fullAddress || d.shelfName || d.id,
       location,
-      items: 0,
+      items,
       value: 0,
       occupancy,
       category: d.description?.slice(0, 40) || '—',
@@ -416,15 +438,13 @@ export class ShelfManagementComponent implements OnInit {
       return;
     }
     const payload: CreateShelfLocationRequest = {
-      shelfCode: code,
-      shelfName: name,
       warehouseId: wid,
-      aisle: this.addForm.aisle.trim() || undefined,
-      section: this.addForm.section.trim() || undefined,
-      level: this.addForm.level.trim() || undefined,
-      position: this.addForm.position.trim() || undefined,
-      capacity: this.addForm.capacity > 0 ? this.addForm.capacity : undefined,
-      description: this.addForm.description.trim() || undefined,
+      aisle: this.addForm.aisle.trim() || code,
+      rack: this.addForm.section.trim() || 'R1',
+      shelfNumber: this.addForm.level.trim() || code,
+      zone: this.addForm.description.trim() || name || undefined,
+      binType: code,
+      capacity: this.addForm.capacity > 0 ? this.addForm.capacity : 100,
     };
     this.saving.set(true);
     this.error.set(null);
@@ -432,6 +452,7 @@ export class ShelfManagementComponent implements OnInit {
       next: (res) => {
         this.saving.set(false);
         if (res.success !== false) {
+          this.signalRService.notifyLocalChange('ShelfLocation', 'created', String(res.data ?? ''));
           this.closeAddShelfModal();
           this.reloadAll();
         } else {
@@ -467,6 +488,67 @@ export class ShelfManagementComponent implements OnInit {
     this.showMoveItemsModal.set(true);
   }
 
+  openAddItemModal(shelf: ShelfRow): void {
+    this.selectedShelf.set(shelf);
+    this.addItemForm = {
+      itemId: '',
+      quantity: 1,
+      batchNumber: '',
+      remarks: '',
+    };
+    this.error.set(null);
+    this.showAddItemModal.set(true);
+    this.itemMasterService.getItemMasters(1, 200).subscribe({
+      next: (res) => {
+        const d = res.data as any;
+        const items: ItemMaster[] = Array.isArray(d) ? d : (d?.items || []);
+        this.catalogItems.set(items);
+        if (items.length > 0 && !this.addItemForm.itemId) {
+          this.addItemForm.itemId = String(items[0].id);
+        }
+      },
+      error: () => this.catalogItems.set([]),
+    });
+  }
+
+  closeAddItemModal(): void {
+    this.showAddItemModal.set(false);
+    this.selectedShelf.set(null);
+  }
+
+  assignItemToShelf(): void {
+    const shelf = this.selectedShelf();
+    if (!shelf) return;
+    if (!this.addItemForm.itemId || this.addItemForm.quantity < 1) {
+      this.error.set('Please select an item and enter a valid quantity.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set(null);
+    this.inventoryService.assignStockToShelf({
+      itemId: this.addItemForm.itemId,
+      shelfId: shelf.id,
+      quantity: Number(this.addItemForm.quantity),
+      batchNumber: this.addItemForm.batchNumber.trim() || undefined,
+      remarks: this.addItemForm.remarks.trim() || undefined,
+    }).subscribe({
+      next: (res) => {
+        this.saving.set(false);
+        if (res.success !== false) {
+          this.signalRService.notifyLocalChange('InventoryStock', 'updated', shelf.id);
+          this.closeAddItemModal();
+          this.reloadAll();
+        } else {
+          this.error.set(res.message || 'Failed to add item to shelf.');
+        }
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.error.set(this.errMsg(err, 'Failed to add item to shelf.'));
+      },
+    });
+  }
+
   closeMoveItemsModal(): void {
     this.showMoveItemsModal.set(false);
   }
@@ -492,6 +574,7 @@ export class ShelfManagementComponent implements OnInit {
     this.shelvesService.delete(shelf.id).subscribe({
       next: (res) => {
         if (res.success !== false) {
+          this.signalRService.notifyLocalChange('ShelfLocation', 'deleted', shelf.id);
           this.reloadAll();
         } else {
           this.error.set(res.message || 'Delete failed.');

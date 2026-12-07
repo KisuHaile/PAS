@@ -125,9 +125,10 @@
           id="register-phone"
           type="tel"
           formControlName="phoneNumber"
-          placeholder="Phone Number"
+          placeholder="+251 911 234567"
           autocomplete="tel"
-          maxlength="10"
+          maxlength="18"
+          (blur)="onPhoneBlur()"
         />
       </div>
       @if (
@@ -138,7 +139,7 @@
       @if (
         showControlError('phoneNumber') && registerForm.controls.phoneNumber.hasError('pattern')
       ) {
-        <p class="field-error">Please enter a valid phone number.</p>
+        <p class="field-error">Please enter a valid phone number starting with country code (e.g. +251911234567).</p>
       }
 
       <label class="auth-label" for="register-email">Email</label>

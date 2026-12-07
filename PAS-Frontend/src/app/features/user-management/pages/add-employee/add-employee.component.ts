@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { EmployeesService } from '../../../../core/services/employees.service';
 import { RolesService } from '../../../../core/services/roles.service';
+import { SignalRService } from '../../../../core/services/signalr.service';
+import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../core/utils/phone-number.util';
 
 @Component({
   selector: 'app-add-employee',
@@ -15,6 +17,7 @@ import { RolesService } from '../../../../core/services/roles.service';
 export class AddEmployeeComponent implements OnInit {
   private readonly employeesService = inject(EmployeesService);
   private readonly rolesService = inject(RolesService);
+  private readonly signalRService = inject(SignalRService);
   private readonly router = inject(Router);
 
   showCreateModal = signal(true);
@@ -45,7 +48,7 @@ export class AddEmployeeComponent implements OnInit {
     employeeCode: '',
     fullName: '',
     email: '',
-    phone: '',
+    phone: DEFAULT_COUNTRY_CODE,
     department: '',
     position: '',
     address: '',
@@ -110,11 +113,16 @@ export class AddEmployeeComponent implements OnInit {
     return `EMP${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
   }
 
+  onPhoneBlur(): void {
+    this.formData.phone = ensureCountryCode(this.formData.phone);
+  }
+
   saveEmployee(): void {
     if (!this.validateForm()) return;
 
     this.loading.set(true);
     const employeeCode = this.formData.employeeCode || this.generateEmployeeCode();
+    const cleanPhone = normalizePhoneForSubmit(this.formData.phone);
 
     const employeeData: any = {
       employeeCode: employeeCode,
@@ -122,13 +130,14 @@ export class AddEmployeeComponent implements OnInit {
       department: this.formData.department,
       position: this.formData.position || null,
       email: this.formData.email || null,
-      phone: this.formData.phone || null,
+      phone: cleanPhone || null,
       hireDate: this.formData.joinDate ? new Date(this.formData.joinDate).toISOString() : null,
     };
 
     this.employeesService.createEmployee(employeeData).subscribe({
       next: (response: any) => {
         if (response.success) {
+          this.signalRService.notifyLocalChange('Employee', 'created', String(response.data ?? ''));
           alert('Employee created!');
           this.router.navigate(['/admin/users/employees']);
         } else {
