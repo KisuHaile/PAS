@@ -27,7 +27,7 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
         var query = _context.InventoryStocks
             .Include(i => i.Item)
                 .ThenInclude(i => i.Category)
-            .Include(i => i.Shelf)
+            .Include(i => i.ShelfLocation)
                 .ThenInclude(s => s.Warehouse)
             .Where(i => !i.IsDeleted && i.Item != null && !i.Item.IsDeleted)
             .AsNoTracking();
@@ -40,7 +40,7 @@ public class InventoryValuationReportQueryHandler : IRequestHandler<InventoryVal
 
         if (request.WarehouseId.HasValue)
         {
-            query = query.Where(i => i.Shelf.WarehouseId == request.WarehouseId);
+            query = query.Where(i => i.ShelfLocation.WarehouseId == request.WarehouseId);
         }
 
         if (!request.IncludeZeroStock)
