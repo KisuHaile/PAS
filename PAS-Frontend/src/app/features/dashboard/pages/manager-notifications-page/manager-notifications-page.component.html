@@ -33,7 +33,7 @@
           </div>
           <p class="notification-message">{{ notification.message }}</p>
           <div class="notification-actions">
-            <button class="btn btn-sm btn-primary" (click)="viewRequestDetails()">View Details</button>
+            <button class="btn btn-sm btn-primary" (click)="viewRequestDetails(notification)">View Details</button>
             <button class="btn btn-sm btn-outline" (click)="dismiss(notification.id)">Dismiss</button>
           </div>
         </div>
@@ -49,7 +49,7 @@
     <h2>✅ APPROVAL REQUESTS ({{ approvalRequests.length }}) <button class="btn btn-link" (click)="viewAllApprovalRequests()">View All Approval Requests →</button></h2>
     <div class="approval-requests-list">
       @for (request of approvalRequests; track request.srNumber) {
-        <div class="approval-request-item">
+        <div class="approval-request-item" (click)="viewRequestBySr(request.srNumber)" style="cursor: pointer;">
           <span class="priority-icon">{{ getPriorityIcon(request.priority) }}</span>
           <span class="sr-number">{{ request.srNumber }}</span>
           <span class="requester">{{ request.requester }}</span>

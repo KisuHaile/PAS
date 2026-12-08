@@ -74,7 +74,7 @@
 
             <div class="popover-list">
               @for (item of quickNotifications(); track item.title + item.time; let i = $index) {
-                <article class="popover-item">
+                <article class="popover-item" (click)="openNotification(item)" style="cursor: pointer;">
                   <div class="popover-item-icon" [class]="'popover-item-icon--' + (item.type || 'info')">
                     <i class="bi" [class.bi-check-circle-fill]="item.type === 'approved' || item.type === 'completed'"
                                   [class.bi-x-circle-fill]="item.type === 'rejected'"

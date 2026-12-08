@@ -449,6 +449,25 @@ export class MainLayoutComponent implements OnInit {
     return 'View all notifications';
   }
 
+  protected openNotification(item: { id?: string; message?: string; title?: string }): void {
+    this.notificationsOpen = false;
+    if (item.id) {
+      this.markWorkflowNotificationAsRead(item.id);
+    }
+
+    const text = `${item.title ?? ''} ${item.message ?? ''}`;
+    const srMatch = /SR-[A-Z0-9-]+/i.exec(text);
+
+    if (this.isManagerRoute() && srMatch) {
+      void this.router.navigate(['/manager/approvals/pending'], {
+        queryParams: { sr: srMatch[0].toUpperCase() },
+      });
+      return;
+    }
+
+    void this.router.navigate([this.notificationsRoute()]);
+  }
+
   protected isManagerRoute(): boolean {
     return this.router.url.startsWith('/manager');
   }

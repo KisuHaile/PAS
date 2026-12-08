@@ -1,6 +1,7 @@
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription, take } from 'rxjs';
 import {
   ManagerDataService,
@@ -22,6 +23,8 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
   private readonly workflowService = inject(WorkflowService);
   private readonly currentUserService = inject(CurrentUserService);
   private readonly serviceRequestService = inject(ServiceRequestService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
 
   protected readonly pendingRequests = signal<ManagerRequestRow[]>([]);
@@ -41,6 +44,19 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.loadRequests();
     this.subs.push(this.workflowService.getRequestUpdates().subscribe(() => this.loadRequests()));
+    this.subs.push(
+      this.route.queryParamMap.subscribe((params) => {
+        const sr = params.get('sr');
+        if (sr) {
+          const match = this.pendingRequests().find(
+            (r) => r.requestNumber.toUpperCase() === sr.toUpperCase(),
+          );
+          if (match) {
+            this.selectedRequest.set(match);
+          }
+        }
+      }),
+    );
   }
 
   ngOnDestroy(): void {
@@ -65,10 +81,14 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.setFeedback('Request approved successfully!', 'success');
+          if (this.selectedRequest()?.id === id) {
+            this.selectedRequest.set(null);
+          }
           this.loadRequests();
         },
-        error: () => {
-          this.setFeedback('Request approved in local workflow.', 'success');
+        error: (err) => {
+          console.error('Approve failed:', err);
+          this.setFeedback('Failed to approve request on server.', 'error');
           this.loadRequests();
         },
       });
@@ -106,11 +126,15 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.setFeedback('Request rejected.', 'error');
+          if (this.selectedRequest()?.id === request.id) {
+            this.selectedRequest.set(null);
+          }
           this.closeRejectModal();
           this.loadRequests();
         },
-        error: () => {
-          this.setFeedback('Request rejected in local workflow.', 'error');
+        error: (err) => {
+          console.error('Reject failed:', err);
+          this.setFeedback('Failed to reject request on server.', 'error');
           this.closeRejectModal();
           this.loadRequests();
         },
@@ -126,6 +150,14 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
 
   protected closeDetails(): void {
     this.selectedRequest.set(null);
+    if (this.route.snapshot.queryParamMap.has('sr')) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { sr: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
   }
 
   private setFeedback(text: string, type: 'success' | 'error'): void {
@@ -137,7 +169,17 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
 
   private loadRequests(): void {
     this.managerData.syncServiceRequests().subscribe(() => {
-      this.pendingRequests.set(this.managerData.requestRows('pending'));
+      const rows = this.managerData.requestRows('pending');
+      this.pendingRequests.set(rows);
+      const targetSr = this.route.snapshot.queryParamMap.get('sr');
+      if (targetSr && !this.selectedRequest()) {
+        const match = rows.find(
+          (r) => r.requestNumber.toUpperCase() === targetSr.toUpperCase(),
+        );
+        if (match) {
+          this.selectedRequest.set(match);
+        }
+      }
     });
   }
 }

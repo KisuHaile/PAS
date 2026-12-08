@@ -4,7 +4,7 @@ import {
   downloadReportPdf,
   ReportDetailRow,
 } from '../compliance-reports/report-actions.util';
-import { ManagerDataService } from '../../../../core/services/manager-data.service';
+import { ManagerDataService, ManagerRequestRow } from '../../../../core/services/manager-data.service';
 import { CurrentUserService } from '../../../../core/services/current-user.service';
 
 interface ApprovalReport {
@@ -33,17 +33,50 @@ export class ApprovalReportsComponent implements OnInit {
   private readonly currentUserService = inject(CurrentUserService);
 
   protected readonly reports = signal<ApprovalReport[]>([]);
+  protected periodMode: 'day' | 'week' | 'month' = 'month';
+  private loadedApproved: ReturnType<ManagerDataService['requestRows']> = [];
+  private loadedRejected: ReturnType<ManagerDataService['requestRows']> = [];
 
   protected selectedReport = signal<ApprovalReport | null>(null);
   protected showDetailsModal = signal(false);
 
   ngOnInit(): void {
     this.managerData.syncServiceRequests().subscribe(() => {
-      const approved = this.managerData.requestRows('approved');
-      const rejected = this.managerData.requestRows('rejected');
-      const user = this.currentUserService.getCurrentUserValue();
-      const generatedBy = user?.fullName || user?.username || 'Eleni Grefie (Manager)';
+      this.loadedApproved = this.managerData.requestRows('approved');
+      this.loadedRejected = this.managerData.requestRows('rejected');
+      this.buildReports();
+    });
+  }
 
+  protected setPeriodMode(mode: 'day' | 'week' | 'month'): void {
+    this.periodMode = mode;
+    this.buildReports();
+  }
+
+  private buildReports(): void {
+    const user = this.currentUserService.getCurrentUserValue();
+    const generatedBy = user?.fullName || user?.username || 'Eleni Grefie (Manager)';
+    const generatedDate = new Date().toLocaleDateString();
+
+    const groups = new Map<string, { approved: ManagerRequestRow[]; rejected: ManagerRequestRow[] }>();
+    for (const row of this.loadedApproved) {
+      const date = new Date(row.approvedDate || row.requestedDate);
+      if (Number.isNaN(date.getTime())) continue;
+      const period = this.periodKey(date);
+      const entry = groups.get(period) ?? { approved: [], rejected: [] };
+      entry.approved.push(row);
+      groups.set(period, entry);
+    }
+    for (const row of this.loadedRejected) {
+      const date = new Date(row.rejectedDate || row.requestedDate);
+      if (Number.isNaN(date.getTime())) continue;
+      const period = this.periodKey(date);
+      const entry = groups.get(period) ?? { approved: [], rejected: [] };
+      entry.rejected.push(row);
+      groups.set(period, entry);
+    }
+
+    const reports = Array.from(groups.entries()).map(([period, { approved, rejected }]) => {
       let totalHours = 0;
       let validCount = 0;
       for (const row of [...approved, ...rejected]) {
@@ -57,33 +90,49 @@ export class ApprovalReportsComponent implements OnInit {
       const avgHours = validCount > 0 ? totalHours / validCount : 3.5;
       const avgResponseTime = avgHours < 24 ? `${avgHours.toFixed(1)} hours` : `${(avgHours / 24).toFixed(1)} days`;
 
-      this.reports.set([
-        {
-          id: 'approval-current',
-          reportName: `Approval Decision Report - ${new Date().toLocaleDateString()}`,
-          generatedBy,
-          generatedDate: new Date().toLocaleDateString(),
-          totalApprovals: approved.length,
-          totalRejections: rejected.length,
-          avgResponseTime,
-          details: {
-            approvedRequests: approved.map((row) => ({
-              requestNumber: row.requestNumber,
-              requester: row.requesterName,
-              amount: row.estimatedValue,
-              date: row.approvedDate || row.requestedDate,
-            })),
-            rejectedRequests: rejected.map((row) => ({
-              requestNumber: row.requestNumber,
-              requester: row.requesterName,
-              amount: row.estimatedValue,
-              date: row.rejectedDate || row.requestedDate,
-              reason: row.rejectionReason || 'No reason provided',
-            })),
-          },
+      return {
+        id: `${this.periodMode}-${period}`,
+        reportName: `Approval Decision Report - ${period}`,
+        generatedBy,
+        generatedDate,
+        totalApprovals: approved.length,
+        totalRejections: rejected.length,
+        avgResponseTime,
+        details: {
+          approvedRequests: approved.map((row) => ({
+            requestNumber: row.requestNumber,
+            requester: row.requesterName,
+            amount: row.estimatedValue,
+            date: row.approvedDate || row.requestedDate,
+          })),
+          rejectedRequests: rejected.map((row) => ({
+            requestNumber: row.requestNumber,
+            requester: row.requesterName,
+            amount: row.estimatedValue,
+            date: row.rejectedDate || row.requestedDate,
+            reason: row.rejectionReason || 'No reason provided',
+          })),
         },
-      ]);
+      };
     });
+
+    this.reports.set(reports);
+  }
+
+  private periodKey(date: Date): string {
+    if (this.periodMode === 'day') {
+      return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    if (this.periodMode === 'week') {
+      const monday = new Date(date);
+      monday.setHours(0, 0, 0, 0);
+      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      const monthDay = (v: Date) => v.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      return `${monthDay(monday)} – ${monthDay(sunday)}${monday.getFullYear() !== sunday.getFullYear() ? ` ${sunday.getFullYear()}` : ''}`;
+    }
+    return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
   }
 
   viewReport(report: ApprovalReport): void {

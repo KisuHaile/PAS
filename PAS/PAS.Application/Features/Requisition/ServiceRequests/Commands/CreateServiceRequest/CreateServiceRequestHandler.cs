@@ -1,4 +1,6 @@
-﻿using MediatR;
+using MediatR;
+using Microsoft.AspNetCore.Identity;
+using Persistence.Identity;
 
 namespace Application.Features.Requisition.ServiceRequests.Commands;
 
@@ -7,15 +9,18 @@ public class CreateServiceRequestCommandHandler : IRequestHandler<CreateServiceR
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUser;
     private readonly IMediator _mediator;
+    private readonly UserManager<ApplicationUser> _userManager;
 
     public CreateServiceRequestCommandHandler(
         IApplicationDbContext context,
         ICurrentUserService currentUser,
-        IMediator mediator)
+        IMediator mediator,
+        UserManager<ApplicationUser> userManager)
     {
         _context = context;
         _currentUser = currentUser;
         _mediator = mediator;
+        _userManager = userManager;
     }
 
     public async Task<Result<Guid>> Handle(CreateServiceRequestCommand request, CancellationToken cancellationToken)
@@ -91,8 +96,32 @@ public class CreateServiceRequestCommandHandler : IRequestHandler<CreateServiceR
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        await NotifyManagersAsync(serviceRequest, cancellationToken);
+
         await _mediator.Publish(new EntityCreatedEvent<Domain.Requisition.ServiceRequest>(serviceRequest, _currentUser.UserGuid), cancellationToken);
 
         return Result<Guid>.Success(serviceRequest.Id);
+    }
+
+    private async Task NotifyManagersAsync(
+        Domain.Requisition.ServiceRequest serviceRequest,
+        CancellationToken cancellationToken)
+    {
+        var managers = await _userManager.GetUsersInRoleAsync("Manager");
+        if (managers.Count == 0)
+        {
+            return;
+        }
+
+        var message = $"New service request {serviceRequest.SRNumber} submitted for approval.";
+        foreach (var manager in managers)
+        {
+            if (Guid.TryParse(manager.Id, out var managerGuid))
+            {
+                _context.Notifications.Add(new Notification(managerGuid, message));
+            }
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
     }
 }

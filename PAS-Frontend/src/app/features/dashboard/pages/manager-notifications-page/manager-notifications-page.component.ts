@@ -201,8 +201,26 @@ export class ManagerNotificationsPageComponent {
     }
   }
 
-  viewRequestDetails(srNumber?: string): void {
+  viewRequestDetails(notification?: Notification): void {
+    if (notification) {
+      if (!notification.isRead) {
+        this.markAsRead(notification.id);
+      }
+      const match = /SR-[A-Z0-9-]+/i.exec(notification.message);
+      if (match) {
+        void this.router.navigate(['/manager/approvals/pending'], {
+          queryParams: { sr: match[0].toUpperCase() },
+        });
+        return;
+      }
+    }
     void this.router.navigate(['/manager/approvals/pending']);
+  }
+
+  viewRequestBySr(srNumber: string): void {
+    void this.router.navigate(['/manager/approvals/pending'], {
+      queryParams: { sr: srNumber },
+    });
   }
 
   viewDepartmentRequest(): void {

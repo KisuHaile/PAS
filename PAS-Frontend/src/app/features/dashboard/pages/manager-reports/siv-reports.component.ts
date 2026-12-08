@@ -39,37 +39,76 @@ export class SIVReportsComponent implements OnInit {
   private readonly currentUserService = inject(CurrentUserService);
 
   protected readonly reports = signal<SIVReport[]>([]);
+  protected periodMode: 'day' | 'week' | 'month' = 'month';
+  private loadedSivs: Awaited<ReturnType<ManagerDataService['getSivs']>> extends import('rxjs').Observable<infer T> ? T : never = [];
 
   protected selectedReport = signal<SIVReport | null>(null);
   protected showDetailsModal = signal(false);
 
   ngOnInit(): void {
     this.managerData.getSivs().subscribe((sivs) => {
-      const user = this.currentUserService.getCurrentUserValue();
-      const generatedBy = user?.fullName || user?.username || 'Eleni Grefie (Manager)';
-
-      this.reports.set([
-        {
-          id: 'sivs-current',
-          reportName: `SIV Report - ${new Date().toLocaleDateString()}`,
-          generatedBy,
-          generatedDate: new Date().toLocaleDateString(),
-          totalSIVs: sivs.length,
-          totalItemsIssued: sivs.reduce((sum, siv) => sum + siv.totalItems, 0),
-          totalValue: sivs.reduce((sum, siv) => sum + siv.totalValue, 0),
-          details: {
-            sivs: sivs.map((siv) => ({
-              sivNumber: siv.sivNumber,
-              requester: siv.requesterName,
-              department: siv.department,
-              itemsCount: siv.totalItems,
-              value: siv.totalValue,
-              date: siv.issueDate,
-            })),
-          },
-        },
-      ]);
+      this.loadedSivs = sivs;
+      this.buildReports();
     });
+  }
+
+  protected setPeriodMode(mode: 'day' | 'week' | 'month'): void {
+    this.periodMode = mode;
+    this.buildReports();
+  }
+
+  private buildReports(): void {
+    const user = this.currentUserService.getCurrentUserValue();
+    const generatedBy = user?.fullName || user?.username || 'Eleni Grefie (Manager)';
+    const generatedDate = new Date().toLocaleDateString();
+
+    const groups = new Map<string, typeof this.loadedSivs>();
+    for (const siv of this.loadedSivs) {
+      const date = new Date(siv.issueDate);
+      if (Number.isNaN(date.getTime())) continue;
+      const period = this.periodKey(date);
+      const list = groups.get(period) ?? [];
+      list.push(siv);
+      groups.set(period, list);
+    }
+
+    const reports = Array.from(groups.entries()).map(([period, sivs]) => ({
+      id: `${this.periodMode}-${period}`,
+      reportName: `SIV Report - ${period}`,
+      generatedBy,
+      generatedDate,
+      totalSIVs: sivs.length,
+      totalItemsIssued: sivs.reduce((sum, siv) => sum + siv.totalItems, 0),
+      totalValue: sivs.reduce((sum, siv) => sum + siv.totalValue, 0),
+      details: {
+        sivs: sivs.map((siv) => ({
+          sivNumber: siv.sivNumber,
+          requester: siv.requesterName,
+          department: siv.department,
+          itemsCount: siv.totalItems,
+          value: siv.totalValue,
+          date: siv.issueDate,
+        })),
+      },
+    }));
+
+    this.reports.set(reports);
+  }
+
+  private periodKey(date: Date): string {
+    if (this.periodMode === 'day') {
+      return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    if (this.periodMode === 'week') {
+      const monday = new Date(date);
+      monday.setHours(0, 0, 0, 0);
+      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      const monthDay = (v: Date) => v.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      return `${monthDay(monday)} – ${monthDay(sunday)}${monday.getFullYear() !== sunday.getFullYear() ? ` ${sunday.getFullYear()}` : ''}`;
+    }
+    return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
   }
 
   viewReport(report: SIVReport): void {

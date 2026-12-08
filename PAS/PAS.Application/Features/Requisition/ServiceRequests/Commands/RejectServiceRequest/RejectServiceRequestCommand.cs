@@ -30,6 +30,14 @@ public class RejectServiceRequestCommandHandler : IRequestHandler<RejectServiceR
         sr.MarkUpdated();
 
         _context.AuditTrails.Add(new Domain.Common.AuditTrail(_currentUser.UserId ?? Guid.Empty, "REJECT", nameof(Domain.Requisition.ServiceRequest), sr.Id));
+
+        var message = $"Your service request {sr.SRNumber} has been rejected.";
+        if (!string.IsNullOrWhiteSpace(request.Remarks))
+        {
+            message += $" Remarks: {request.Remarks}";
+        }
+        _context.Notifications.Add(new Domain.Common.Notification(sr.RequesterId, message));
+
         await _context.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }

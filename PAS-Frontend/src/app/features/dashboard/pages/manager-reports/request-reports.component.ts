@@ -42,7 +42,7 @@ export class RequestReportsComponent implements OnInit {
 
   protected readonly reports = signal<RequestReport[]>([]);
   protected readonly departments = signal<string[]>([]);
-  protected periodMode: 'week' | 'month' = 'month';
+  protected periodMode: 'day' | 'week' | 'month' = 'month';
   protected selectedDepartment = 'All';
 
   private loadedRequests: Array<{
@@ -73,7 +73,7 @@ export class RequestReportsComponent implements OnInit {
     });
   }
 
-  protected setPeriodMode(mode: 'week' | 'month'): void {
+  protected setPeriodMode(mode: 'day' | 'week' | 'month'): void {
     this.periodMode = mode;
     this.buildReports();
   }
@@ -126,7 +126,12 @@ export class RequestReportsComponent implements OnInit {
     for (const row of filtered) {
       const date = new Date(row.date);
       if (Number.isNaN(date.getTime())) continue;
-      const period = this.periodMode === 'week' ? this.weekKey(date) : this.monthKey(date);
+      const period =
+        this.periodMode === 'day'
+          ? this.dayKey(date)
+          : this.periodMode === 'week'
+            ? this.weekKey(date)
+            : this.monthKey(date);
       const periodRows = groups.get(period) ?? [];
       periodRows.push(row);
       groups.set(period, periodRows);
@@ -147,6 +152,10 @@ export class RequestReportsComponent implements OnInit {
       }));
 
     this.reports.set(reports);
+  }
+
+  private dayKey(date: Date): string {
+    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
   private weekKey(date: Date): string {

@@ -6,6 +6,7 @@
 
   <div class="report-controls">
     <div class="period-toggle" aria-label="Group requests by period">
+      <button type="button" [class.active]="periodMode === 'day'" (click)="setPeriodMode('day')">Day</button>
       <button type="button" [class.active]="periodMode === 'week'" (click)="setPeriodMode('week')">Week</button>
       <button type="button" [class.active]="periodMode === 'month'" (click)="setPeriodMode('month')">Month</button>
     </div>
