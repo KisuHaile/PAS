@@ -32,7 +32,14 @@ export class DecisionProfilePageComponent implements OnInit, OnDestroy {
   private readonly faceDetectionService = inject(FaceDetectionService);
 
   ngOnInit(): void {
-    // Check current 2FA status when component loads
+    const user: any = this.authService.getCurrentUser();
+    if (user) {
+      this.profile.name = user.fullName || user.username || '';
+      this.profile.email = user.email || '';
+      this.profile.employeeCode = user.employeeCode || '';
+      this.profile.department = user.department || '';
+      this.profile.title = Array.isArray(user.roles) && user.roles.length ? user.roles.join(', ') : (user.role || '');
+    }
     this.checkTwoFactorStatus();
   }
 
@@ -58,13 +65,13 @@ export class DecisionProfilePageComponent implements OnInit, OnDestroy {
   }
 
   profile = {
-    name: 'Sarah Smith',
-    title: 'IT Department Manager',
-    employeeCode: 'EMP-002',
-    department: 'IT Department',
-    email: 'sarah.smith@afrocom.com',
-    phone: '+251-912-345678',
-    joinDate: 'Mar 01, 2019',
+    name: '',
+    title: '',
+    employeeCode: '',
+    department: '',
+    email: '',
+    phone: '',
+    joinDate: '',
   };
 
   twoFactorEnabled = signal(false);
@@ -79,15 +86,15 @@ export class DecisionProfilePageComponent implements OnInit, OnDestroy {
   isSendingCode = signal(false);
 
   approvalLimits = {
-    singleRequestLimit: '$10,000',
-    monthlyDepartmentLimit: '$50,000',
-    requireEscalationAbove: '$10,000',
-    escalationApprover: 'Director of Operations',
+    singleRequestLimit: '—',
+    monthlyDepartmentLimit: '—',
+    requireEscalationAbove: '—',
+    escalationApprover: '—',
   };
 
   departmentScope = {
-    department: 'IT Department',
-    staffCount: 12,
+    department: '—',
+    staffCount: 0,
     subDepartments: 'None',
     approvalAuthority: 'All requests from IT Department',
   };

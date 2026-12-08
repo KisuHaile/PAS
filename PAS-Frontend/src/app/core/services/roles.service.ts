@@ -4,8 +4,10 @@ import { Observable } from 'rxjs';
 
 export interface Role {
   id: string;
-  name: string;
+  name?: string;
+  roleName?: string;
   description?: string;
+  userCount?: number;
   permissions?: string[];
   isActive?: boolean;
 }
@@ -43,5 +45,13 @@ export class RolesService {
 
   deleteRole(id: string): Observable<RolesApiResponse> {
     return this.http.delete<RolesApiResponse>(`${this.baseUrl}/${id}`);
+  }
+
+  updateRolePermissions(id: string, permissions: string[]): Observable<any> {
+    return this.http.put<any>(`${this.baseUrl}/${id}/permissions`, { permissions });
+  }
+
+  resetRolePermissions(id: string): Observable<any> {
+    return this.http.post<any>(`${this.baseUrl}/${id}/permissions/reset`, {});
   }
 }

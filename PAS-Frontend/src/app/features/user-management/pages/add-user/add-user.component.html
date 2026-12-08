@@ -9,7 +9,7 @@
 
     <!-- Stepper -->
     <div class="stepper">
-      <div class="step-info">Step {{ currentStep() }} of 4: {{ steps[currentStep() - 1].title }}</div>
+      <div class="step-info">Step {{ currentStep() }} of {{ totalSteps }}: {{ steps[currentStep() - 1].title }}</div>
       <div class="step-dots">
         @for (step of steps; track step.number) {
           <div class="step-dot {{ currentStep() === step.number ? 'active' : '' }} {{ currentStep() > step.number ? 'completed' : '' }}">
@@ -73,7 +73,7 @@
             </div>
             <div class="form-field">
               <label>Role <span class="required">*</span></label>
-              <select [(ngModel)]="formData.role">
+              <select [(ngModel)]="formData.role" (ngModelChange)="onRoleChange($event)">
                 <option value="">Select Role</option>
                 @for (role of roles(); track role.value) {
                   <option [value]="role.value">{{ role.label }}</option>
@@ -105,18 +105,21 @@
         <h3><i class="bi bi-key"></i> Permissions (Based on Role)</h3>
         <div class="role-display">
           <span class="role-label">Role:</span>
-          <span class="role-value">{{ formData.role || 'Not selected' }}</span>
+          <span class="role-value">{{ getSelectedRoleLabel() }}</span>
         </div>
         <div class="permissions-grid">
           @for (perm of permissions; track perm.category) {
             <div class="permission-card">
-              <h4>{{ perm.category }}</h4>
-              @for (item of perm.items; track item.name) {
+              <h4><i [class]="perm.icon"></i> {{ perm.category }}</h4>
+              @for (item of perm.items; track item.code) {
                 <label class="checkbox-item">
                   <input type="checkbox" [(ngModel)]="item.checked">
                   <span class="checkmark"></span>
                   <span class="label-text">{{ item.name }}</span>
                 </label>
+              }
+              @if (perm.note) {
+                <p class="permission-note" style="margin: 8px 0 0; font-size: 0.78rem; color: #64748b;">{{ perm.note }}</p>
               }
             </div>
           }

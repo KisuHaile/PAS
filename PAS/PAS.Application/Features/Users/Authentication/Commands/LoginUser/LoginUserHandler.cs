@@ -19,19 +19,22 @@ public class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, Result<
     private readonly IConfiguration _configuration;
     private readonly ILogger<LoginUserCommandHandler> _logger;
     private readonly IApplicationDbContext _context;
+    private readonly RoleManager<ApplicationRole>? _roleManager;
 
     public LoginUserCommandHandler(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         IConfiguration configuration,
         ILogger<LoginUserCommandHandler> logger,
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        RoleManager<ApplicationRole>? roleManager = null)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _configuration = configuration;
         _logger = logger;
         _context = context;
+        _roleManager = roleManager;
     }
 
     public async Task<Result<AuthResultDto>> Handle(LoginUserCommand request, CancellationToken cancellationToken)
@@ -100,7 +103,7 @@ public class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, Result<
                 Position = user.Position ?? employee?.Position ?? string.Empty,
                 JoinDate = employee != null ? employee.CreatedAt.ToString("yyyy-MM-dd") : DateTime.UtcNow.ToString("yyyy-MM-dd"),
                 Roles = roles.ToArray(),
-                Permissions = GetPermissionsForRole(primaryRole)
+                Permissions = await GetPermissionsForRoleAsync(primaryRole)
             }
         };
 
@@ -142,17 +145,24 @@ public class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, Result<
         return user.Id;
     }
 
-    private string[] GetPermissionsForRole(string role)
+    private async Task<string[]> GetPermissionsForRoleAsync(string role)
     {
-        return role switch
+        if (_roleManager != null && !string.IsNullOrWhiteSpace(role))
         {
-            SystemRoles.Admin => SystemRoles.RolePermissions.AdminPermissions,
-            SystemRoles.StoreOfficer => SystemRoles.RolePermissions.StoreOfficerPermissions,
-            SystemRoles.Staff => SystemRoles.RolePermissions.StaffPermissions,
-            SystemRoles.Inspector => SystemRoles.RolePermissions.InspectorPermissions,
-            SystemRoles.Approver => SystemRoles.RolePermissions.ApproverPermissions,
-            SystemRoles.Manager => SystemRoles.RolePermissions.ManagerPermissions,
-            _ => Array.Empty<string>()
-        };
+            var appRole = await _roleManager.FindByNameAsync(role);
+            if (appRole != null)
+            {
+                var custom = (await _roleManager.GetClaimsAsync(appRole))
+                    .Where(c => c.Type == "Permission" && !string.IsNullOrWhiteSpace(c.Value))
+                    .Select(c => c.Value)
+                    .Distinct()
+                    .ToArray();
+                if (custom.Length > 0)
+                {
+                    return custom;
+                }
+            }
+        }
+        return Application.Constants.SystemRoles.RolePermissions.GetForRole(role);
     }
 }

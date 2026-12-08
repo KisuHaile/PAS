@@ -6,6 +6,13 @@ import { UsersService } from '../../../../core/services/users.service';
 import { RolesService } from '../../../../core/services/roles.service';
 import { SignalRService } from '../../../../core/services/signalr.service';
 import { DEFAULT_COUNTRY_CODE, ensureCountryCode, normalizePhoneForSubmit } from '../../../../core/utils/phone-number.util';
+import {
+  PermissionCategoryGroup,
+  PERMISSIONS,
+  buildCorePermissionMatrix,
+  getRoleNotificationPreset,
+  getRolePermissionPreset,
+} from '../../../../core/constants/permissions.const';
 
 @Component({
   selector: 'app-add-user',
@@ -45,37 +52,14 @@ export class AddUserComponent implements OnInit {
     confirmPassword: '',
     autoGeneratePassword: false,
     sendWelcomeEmail: true,
-    sendApprovalEmails: true,
+    sendApprovalEmails: false,
     sendLowStockAlerts: false,
     sendSystemAnnouncements: true
   };
 
   departments = ['IT', 'HR', 'Finance', 'Operations', 'Warehouse', 'Sales', 'Marketing'];
 
-  permissions = [
-    { category: 'Dashboard', items: [
-      { name: 'View Dashboard', checked: true },
-      { name: 'Export Dashboard', checked: false }
-    ]},
-    { category: 'Property Management', items: [
-      { name: 'View Properties', checked: true },
-      { name: 'Create Properties', checked: false },
-      { name: 'Edit Properties', checked: false },
-      { name: 'Delete Properties', checked: false }
-    ]},
-    { category: 'Inventory', items: [
-      { name: 'View Stock', checked: true },
-      { name: 'Adjust Stock', checked: false },
-      { name: 'Transfer Stock', checked: false },
-      { name: 'Export Inventory', checked: false }
-    ]},
-    { category: 'User Management', items: [
-      { name: 'View Users', checked: false },
-      { name: 'Create Users', checked: false },
-      { name: 'Edit Users', checked: false },
-      { name: 'Delete Users', checked: false }
-    ]}
-  ];
+  permissions: PermissionCategoryGroup[] = buildCorePermissionMatrix();
 
   ngOnInit(): void {
     this.loadRoles();
@@ -90,12 +74,56 @@ export class AddUserComponent implements OnInit {
             label: role.roleName || 'Role',
             permissions: role.permissions || []
           })));
+          if (this.formData.role) {
+            this.onRoleChange(this.formData.role);
+          }
         }
       },
       error: (err: any) => {
         console.error('Error loading roles:', err);
       }
     });
+  }
+
+  onRoleChange(roleValue: string): void {
+    this.formData.role = roleValue;
+    const selected = this.roles().find((r) => r.value === roleValue);
+    const roleLabel = selected?.label || roleValue;
+    const preset = getRolePermissionPreset(roleLabel);
+    const rolePerms = Array.isArray(selected?.permissions) && selected.permissions.length > 0
+      ? selected.permissions
+      : preset;
+    const permSet = new Set<string>(rolePerms);
+
+    for (const group of this.permissions) {
+      for (const item of group.items) {
+        item.checked = permSet.has(item.code);
+      }
+    }
+
+    const notifDefaults = getRoleNotificationPreset(roleLabel);
+    const hasNotificationClaims =
+      permSet.has(PERMISSIONS.NOTIFY_WELCOME_EMAIL) ||
+      permSet.has(PERMISSIONS.NOTIFY_APPROVAL_EMAILS) ||
+      permSet.has(PERMISSIONS.NOTIFY_LOW_STOCK_ALERTS) ||
+      permSet.has(PERMISSIONS.NOTIFY_SYSTEM_ANNOUNCEMENTS);
+
+    if (hasNotificationClaims) {
+      this.formData.sendWelcomeEmail = permSet.has(PERMISSIONS.NOTIFY_WELCOME_EMAIL);
+      this.formData.sendApprovalEmails = permSet.has(PERMISSIONS.NOTIFY_APPROVAL_EMAILS);
+      this.formData.sendLowStockAlerts = permSet.has(PERMISSIONS.NOTIFY_LOW_STOCK_ALERTS);
+      this.formData.sendSystemAnnouncements = permSet.has(PERMISSIONS.NOTIFY_SYSTEM_ANNOUNCEMENTS);
+    } else {
+      this.formData.sendWelcomeEmail = notifDefaults.sendWelcomeEmail;
+      this.formData.sendApprovalEmails = notifDefaults.sendApprovalEmails;
+      this.formData.sendLowStockAlerts = notifDefaults.sendLowStockAlerts;
+      this.formData.sendSystemAnnouncements = notifDefaults.sendSystemAnnouncements;
+    }
+  }
+
+  getSelectedRoleLabel(): string {
+    const selected = this.roles().find((r) => r.value === this.formData.role);
+    return selected?.label || this.formData.role || 'Not selected';
   }
 
   goToStep(step: number): void {

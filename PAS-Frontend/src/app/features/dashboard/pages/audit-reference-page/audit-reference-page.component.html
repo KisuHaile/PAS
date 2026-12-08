@@ -93,16 +93,13 @@
     <h2>🔍 AUDIT TRAIL SUMMARY</h2>
     <div class="summary-card">
       <div class="summary-item">
-        <strong>Total Approval Events:</strong> 156
+        <strong>Total Approval Events:</strong> {{ totalEvents }}
       </div>
       <div class="summary-item">
-        <strong>Approved:</strong> 124 (79.5%) <strong>Rejected:</strong> 18 (11.5%) <strong>Pending:</strong> 14 (9%)
+        <strong>Approved:</strong> {{ approvedCount }} ({{ pct(approvedCount) }}) <strong>Rejected:</strong> {{ rejectedCount }} ({{ pct(rejectedCount) }}) <strong>Pending:</strong> {{ pendingCount }} ({{ pct(pendingCount) }})
       </div>
       <div class="summary-item">
-        <strong>Average Response Time:</strong> 1.2 days
-      </div>
-      <div class="summary-item">
-        <strong>Most Active Approver:</strong> Sarah Smith (45 approvals)
+        <strong>Most Active Approver:</strong> {{ mostActiveApprover }}
       </div>
     </div>
   </div>

@@ -49,18 +49,18 @@
       </div>
       <div class="search-permissions">
         <i class="bi bi-search"></i>
-        <input type="text" placeholder="Search permissions...">
+        <input type="text" placeholder="Search permissions..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)">
       </div>
       @if (selectedRole()) {
         <div class="permissions-list">
-          @for (perm of permissions; track perm.category) {
+          @for (perm of filteredPermissions(); track perm.category) {
             <div class="permission-category">
               <div class="category-header">
                 <i [class]="perm.icon"></i>
                 <span>{{ perm.category }}</span>
               </div>
               <div class="permission-items">
-                @for (item of perm.items; track item.name) {
+                @for (item of perm.items; track item.code) {
                   <label class="permission-item">
                     <input type="checkbox" [(ngModel)]="item.checked">
                     <span class="checkmark"></span>
@@ -68,17 +68,20 @@
                   </label>
                 }
               </div>
+              @if (perm.note) {
+                <p style="margin: 6px 0 0; font-size: 0.78rem; color: #64748b;">{{ perm.note }}</p>
+              }
             </div>
           }
         </div>
         <div class="panel-footer">
-          <button type="button" class="btn btn-secondary" (click)="resetPermissions()">
+          <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="resetPermissions()">
             <i class="bi bi-arrow-counterclockwise"></i>
             Reset
           </button>
-          <button type="button" class="btn btn-primary" (click)="saveChanges()">
+          <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveChanges()">
             <i class="bi bi-check-lg"></i>
-            Save Changes
+            {{ saving() ? 'Saving...' : 'Save Changes' }}
           </button>
         </div>
       } @else {

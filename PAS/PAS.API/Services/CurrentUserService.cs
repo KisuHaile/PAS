@@ -119,18 +119,16 @@ WHERE [IsDeleted] = 0
             if (string.IsNullOrWhiteSpace(Role))
                 return Enumerable.Empty<string>();
 
-            return Role switch
-            {
-                SystemRoles.Admin => SystemRoles.RolePermissions.AdminPermissions,
-                SystemRoles.StoreOfficer => SystemRoles.RolePermissions.StoreOfficerPermissions,
-                SystemRoles.Staff => SystemRoles.RolePermissions.StaffPermissions,
-                SystemRoles.Inspector => SystemRoles.RolePermissions.InspectorPermissions,
-                SystemRoles.Approver => SystemRoles.RolePermissions.ApproverPermissions,
-                SystemRoles.Manager => SystemRoles.RolePermissions.ManagerPermissions,
-                SystemRoles.StoreManager => SystemRoles.RolePermissions.ManagerPermissions,
-                SystemRoles.PropertyManager => SystemRoles.RolePermissions.ManagerPermissions,
-                _ => Enumerable.Empty<string>()
-            };
+            var custom = _db.RoleClaims
+                .Join(_db.Roles, rc => rc.RoleId, r => r.Id, (rc, r) => new { rc, r })
+                .Where(x => x.r.Name == Role && x.rc.ClaimType == "Permission" && x.rc.ClaimValue != null)
+                .Select(x => x.rc.ClaimValue!)
+                .Distinct()
+                .ToList();
+
+            return custom.Count > 0
+                ? custom
+                : SystemRoles.RolePermissions.GetForRole(Role);
         }
     }
 

@@ -32,24 +32,11 @@ export interface ApprovalLimit {
   styleUrl: './approver-matrix-page.component.scss',
 })
 export class ApproverMatrixPageComponent {
-  approvalLevels: ApprovalLevel[] = [
-    { level: 1, role: 'Team Lead', approvalLimit: '$5,000', escalationTo: 'IT Manager', sla: '24 hours' },
-    { level: 2, role: 'IT Manager', approvalLimit: '$10,000', escalationTo: 'IT Director', sla: '48 hours' },
-    { level: 3, role: 'IT Director', approvalLimit: '$25,000', escalationTo: 'VP Operations', sla: '72 hours' },
-    { level: 4, role: 'VP Operations', approvalLimit: '$50,000', escalationTo: 'CEO', sla: '5 days' },
-  ];
+  approvalLevels: ApprovalLevel[] = [];
 
-  substituteApprovers: SubstituteApprover[] = [
-    { role: 'IT Manager', primaryApprover: 'Sarah Smith', substituteApprover: 'John Doe', status: '🟢' },
-    { role: 'Team Lead', primaryApprover: 'John Doe', substituteApprover: 'Lisa Wong', status: '🟢' },
-  ];
+  substituteApprovers: SubstituteApprover[] = [];
 
-  approvalLimits: ApprovalLimit[] = [
-    { role: 'Team Lead', perRequest: '$5,000', monthlyLimit: '$20,000', annualLimit: '$100,000', requiresJustification: '>$1,000' },
-    { role: 'Manager', perRequest: '$10,000', monthlyLimit: '$50,000', annualLimit: '$250,000', requiresJustification: '>$2,500' },
-    { role: 'Director', perRequest: '$25,000', monthlyLimit: '$100,000', annualLimit: '$500,000', requiresJustification: '>$5,000' },
-    { role: 'VP', perRequest: '$50,000', monthlyLimit: '$200,000', annualLimit: '$1,000,000', requiresJustification: '>$10,000' },
-  ];
+  approvalLimits: ApprovalLimit[] = [];
 
   addSubstitute(): void {
     console.log('Adding substitute approver');

@@ -37,30 +37,25 @@ public class GetRolesQueryHandler : IRequestHandler<GetRolesQuery, Result<List<R
                 ? new List<ApplicationUser>()
                 : (await _userManager.GetUsersInRoleAsync(role.Name)).ToList();
 
+            var roleClaims = await _roleManager.GetClaimsAsync(role);
+            var customPermissions = roleClaims
+                .Where(c => c.Type == "Permission" && !string.IsNullOrWhiteSpace(c.Value))
+                .Select(c => c.Value)
+                .Distinct()
+                .ToList();
+
             roleDtos.Add(new RoleDto
             {
                 Id = Guid.TryParse(role.Id, out var parsedRoleId) ? parsedRoleId : Guid.Empty,
                 RoleName = role.Name ?? string.Empty,
                 Description = role.Description,
                 UserCount = request.IncludeUserCount ? roleUsers.Count : 0,
-                Permissions = GetPermissionsForRole(role.Name ?? string.Empty)
+                Permissions = customPermissions.Count > 0
+                    ? customPermissions
+                    : SystemRoles.RolePermissions.GetForRole(role.Name).ToList()
             });
         }
 
         return Result<List<RoleDto>>.Success(roleDtos);
-    }
-
-    private List<string> GetPermissionsForRole(string roleName)
-    {
-        return roleName switch
-        {
-            SystemRoles.Admin => SystemRoles.RolePermissions.AdminPermissions.ToList(),
-            SystemRoles.StoreOfficer => SystemRoles.RolePermissions.StoreOfficerPermissions.ToList(),
-            SystemRoles.Staff => SystemRoles.RolePermissions.StaffPermissions.ToList(),
-            SystemRoles.Inspector => SystemRoles.RolePermissions.InspectorPermissions.ToList(),
-            SystemRoles.Approver => SystemRoles.RolePermissions.ApproverPermissions.ToList(),
-            SystemRoles.Manager => SystemRoles.RolePermissions.ManagerPermissions.ToList(),
-            _ => new List<string>()
-        };
     }
 }

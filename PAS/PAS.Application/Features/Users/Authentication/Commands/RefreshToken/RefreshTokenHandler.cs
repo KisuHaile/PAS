@@ -87,17 +87,6 @@ public class RefreshTokenCommandHandler : IRequestHandler<RefreshTokenCommand, R
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    private string[] GetPermissionsForRole(string role)
-    {
-        return role switch
-        {
-            SystemRoles.Admin => SystemRoles.RolePermissions.AdminPermissions,
-            SystemRoles.StoreOfficer => SystemRoles.RolePermissions.StoreOfficerPermissions,
-            SystemRoles.Staff => SystemRoles.RolePermissions.StaffPermissions,
-            SystemRoles.Inspector => SystemRoles.RolePermissions.InspectorPermissions,
-            SystemRoles.Approver => SystemRoles.RolePermissions.ApproverPermissions,
-            SystemRoles.Manager => SystemRoles.RolePermissions.ManagerPermissions,
-            _ => Array.Empty<string>()
-        };
-    }
+    private string[] GetPermissionsForRole(string role) =>
+        Application.Constants.SystemRoles.RolePermissions.GetForRole(role);
 }

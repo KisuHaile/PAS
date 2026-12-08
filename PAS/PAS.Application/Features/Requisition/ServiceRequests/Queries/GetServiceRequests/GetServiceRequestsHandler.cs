@@ -27,8 +27,13 @@ public class GetServiceRequestsQueryHandler : IRequestHandler<GetServiceRequests
             .Where(s => !s.IsDeleted)
             .AsNoTracking();
 
-        // Apply filters
-        if (request.MyRequests == true && _currentUser.UserGuid.HasValue)
+        // Apply filters — employees always see only their own requisitions
+        var isEmployeeOnly = (_currentUser.IsInRole("Employee") || _currentUser.IsInRole("Staff"))
+            && !_currentUser.IsInRole("Admin")
+            && !_currentUser.IsInRole("Manager")
+            && !_currentUser.IsInRole("StoreKeeper");
+
+        if ((request.MyRequests == true || isEmployeeOnly) && _currentUser.UserGuid.HasValue)
         {
             query = query.Where(s => s.RequesterId == _currentUser.UserGuid);
         }

@@ -413,8 +413,6 @@ export class PropertyFormComponent implements OnInit {
   }
 
   employees = [
-    { value: 'john-doe', label: 'John Doe (IT Manager)' },
-    { value: 'sarah-smith', label: 'Sarah Smith (Store Officer)' },
     { value: 'unassigned', label: 'Unassigned' }
   ];
 

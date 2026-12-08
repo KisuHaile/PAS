@@ -33,6 +33,7 @@
             public const string ViewInventory = "Storage.Inventory.View";
             public const string AdjustStock = "Storage.Inventory.Adjust";
             public const string TransferStock = "Storage.Inventory.Transfer";
+            public const string ExportInventory = "Storage.Inventory.Export";
             public const string CountStock = "Storage.Inventory.Count";
             public const string ViewStockLedger = "Storage.Inventory.ViewLedger";
         }
@@ -44,6 +45,11 @@
             public const string CreateProperty = "Property.Properties.Create";
             public const string EditProperty = "Property.Properties.Edit";
             public const string DeleteProperty = "Property.Properties.Delete";
+            public const string ViewAssignedProperties = "Property.Properties.ViewAssigned";
+            public const string ReturnProperty = "Property.Properties.Return";
+            public const string RequestPropertyReturn = "Property.Properties.RequestReturn";
+            public const string ReportDamagedProperty = "Property.Properties.ReportDamaged";
+            public const string ReportLostProperty = "Property.Properties.ReportLost";
             public const string TransferProperty = "Property.Properties.Transfer";
             public const string AssignProperty = "Property.Properties.Assign";
             public const string DisposeProperty = "Property.Properties.Dispose";
@@ -146,6 +152,7 @@
             public const string ExportReports = "Reports.Export";
             public const string ScheduleReports = "Reports.Schedule";
             public const string ViewDashboard = "Reports.Dashboard.View";
+            public const string ExportDashboard = "Reports.Dashboard.Export";
 
             public const string ViewPropertyValuation = "Reports.PropertyValuation.View";
             public const string ViewRequisitionHistory = "Reports.RequisitionHistory.View";
@@ -194,6 +201,10 @@
             public const string SendNotifications = "Notification.Send";
             public const string ManageNotificationTemplates = "Notification.Templates.Manage";
             public const string ConfigureNotificationChannels = "Notification.Channels.Configure";
+            public const string ReceiveWelcomeEmail = "Notification.WelcomeEmail";
+            public const string ReceiveApprovalEmails = "Notification.ApprovalEmails";
+            public const string ReceiveLowStockAlerts = "Notification.LowStockAlerts";
+            public const string ReceiveSystemAnnouncements = "Notification.SystemAnnouncements";
         }
 
         // ========== IMPORT/EXPORT PERMISSIONS ==========

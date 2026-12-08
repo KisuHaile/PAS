@@ -25,6 +25,7 @@ export class AddEmployeeComponent implements OnInit {
   loading = signal(false);
   error = signal<string | null>(null);
   roles = signal<any[]>([]);
+  existingEmployees = signal<string[]>([]);
   showMapPicker = signal(false);
   mapLat = signal('');
   mapLng = signal('');
@@ -75,6 +76,16 @@ export class AddEmployeeComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadRoles();
+    this.employeesService.getAll({ pageNumber: 1, pageSize: 200 }).subscribe({
+      next: (res: any) => {
+        const rows = Array.isArray(res?.data) ? res.data : (res?.data?.items ?? []);
+        const names = (rows || [])
+          .map((e: any) => String(e.fullName || e.employeeName || '').trim())
+          .filter(Boolean);
+        this.existingEmployees.set(Array.from(new Set(names)));
+      },
+      error: () => this.existingEmployees.set([]),
+    });
     if (!this.formData.employeeCode) {
       this.formData.employeeCode = this.generateEmployeeCode();
     }

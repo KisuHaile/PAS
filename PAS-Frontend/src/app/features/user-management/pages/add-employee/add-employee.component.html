@@ -95,18 +95,18 @@
             <label>Manager/Supervisor</label>
             <select [(ngModel)]="formData.manager">
               <option value="">Select Employee</option>
-              <option>John Doe</option>
-              <option>Sarah Smith</option>
-              <option>Lisa Wong</option>
+              @for (emp of existingEmployees(); track emp) {
+                <option [value]="emp">{{ emp }}</option>
+              }
             </select>
           </div>
           <div class="form-field">
             <label>Reports To</label>
             <select [(ngModel)]="formData.reportsTo">
               <option value="">Select Employee</option>
-              <option>John Doe</option>
-              <option>Sarah Smith</option>
-              <option>Lisa Wong</option>
+              @for (emp of existingEmployees(); track emp) {
+                <option [value]="emp">{{ emp }}</option>
+              }
             </select>
           </div>
         </div>

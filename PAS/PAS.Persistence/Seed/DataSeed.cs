@@ -16,13 +16,9 @@ namespace Persistence.Seed
             if (context.Database.IsRelational())
                 await context.Database.MigrateAsync();
 
-            await CategorySeed.SeedAsync(context);
-
             await RoleSeed.SeedAsync(roleManager);
 
             await DefaultUserSeed.SeedAsync(userManager);
-
-            await BusinessDataSeed.SeedAsync(context);
         }
     }
 }

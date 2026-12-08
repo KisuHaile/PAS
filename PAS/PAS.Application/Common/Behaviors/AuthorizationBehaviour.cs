@@ -90,6 +90,11 @@ namespace Application.Common.Behaviours
         {
             "Requisition.Approve",
             "Requisition.Reject",
+            "Property.Properties.Delete",
+            "Storage.Inventory.Adjust",
+            "Users.Create",
+            "Users.Edit",
+            "Users.Delete",
             "Workflow.Create",
             "Workflow.Edit",
             "Workflow.Delete",

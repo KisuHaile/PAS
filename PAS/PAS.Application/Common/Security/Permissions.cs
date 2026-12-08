@@ -42,8 +42,14 @@ namespace Application.Common.Security
         {
             public const string Create = "Property.Properties.Create";
             public const string Edit = "Property.Properties.Edit";
+            public const string Delete = "Property.Properties.Delete";
             public const string View = "Property.Properties.View";
             public const string ViewDetails = "Property.Properties.View";
+            public const string ViewAssigned = "Property.Properties.ViewAssigned";
+            public const string Return = "Property.Properties.Return";
+            public const string RequestReturn = "Property.Properties.RequestReturn";
+            public const string ReportDamaged = "Property.Properties.ReportDamaged";
+            public const string ReportLost = "Property.Properties.ReportLost";
             public const string Transfer = "Property.Properties.Transfer";
         }
 
@@ -93,6 +99,8 @@ namespace Application.Common.Security
             public const string View = "Requisition.View";
             public const string Create = "Requisition.Create";
             public const string Approve = "Requisition.Approve";
+            public const string Reject = "Requisition.Reject";
+            public const string Cancel = "Requisition.Cancel";
             public const string Edit = "Requisition.Edit";
             public const string Issue = "Requisition.Issue";
             public const string Delete = "Requisition.Delete";
@@ -125,6 +133,8 @@ namespace Application.Common.Security
         {
             public const string View = "Storage.Inventory.View";
             public const string Adjust = "Storage.Inventory.Adjust";
+            public const string Transfer = "Storage.Inventory.Transfer";
+            public const string Export = "Storage.Inventory.Export";
             public const string Reserve = "Storage.Inventory.Transfer";
             public const string Release = "Storage.Inventory.Transfer";
         }
@@ -185,6 +195,7 @@ namespace Application.Common.Security
         public static class Dashboard
         {
             public const string View = "Reports.Dashboard.View";
+            public const string Export = "Reports.Dashboard.Export";
         }
     }
 }

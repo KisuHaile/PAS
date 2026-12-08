@@ -4,11 +4,14 @@ using Application.Features.Users.Roles.Commands.UpdateRole;
 using Application.Features.Users.Roles.Dtos;
 using Application.Features.Users.Roles.Queries;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using PAS.API.Hubs;
 using PAS.API.Models.Responses;
+using Persistence.Identity;
 using Swashbuckle.AspNetCore.Annotations;
+using System.Security.Claims;
 
 namespace PAS.API.Controllers;
 
@@ -17,11 +20,16 @@ public class RolesController : BaseApiController
 {
     private readonly ILogger<RolesController> _logger;
     private readonly IHubContext<NotificationHub> _hubContext;
+    private readonly RoleManager<ApplicationRole> _roleManager;
 
-    public RolesController(ILogger<RolesController> logger, IHubContext<NotificationHub> hubContext)
+    public RolesController(
+        ILogger<RolesController> logger,
+        IHubContext<NotificationHub> hubContext,
+        RoleManager<ApplicationRole> roleManager)
     {
         _logger = logger;
         _hubContext = hubContext;
+        _roleManager = roleManager;
     }
 
     private Task BroadcastRoleChange(string action, Guid entityId) =>
@@ -99,6 +107,72 @@ public class RolesController : BaseApiController
         if (result.Succeeded) await BroadcastRoleChange("updated", id);
         return HandleResult(result);
     }
+
+    /// <summary>
+    /// Update permissions assigned to a role
+    /// </summary>
+    [HttpPut("{id}/permissions")]
+    [Authorize(Roles = "Admin")]
+    [SwaggerOperation(Summary = "Update role permissions")]
+    public async Task<IActionResult> UpdateRolePermissions(Guid id, [FromBody] UpdateRolePermissionsRequest request)
+    {
+        var role = await _roleManager.FindByIdAsync(id.ToString());
+        if (role == null)
+        {
+            return NotFound(ApiResponse<object>.ErrorResponse("Role not found.", 404));
+        }
+
+        var existingClaims = (await _roleManager.GetClaimsAsync(role))
+            .Where(c => c.Type == "Permission")
+            .ToList();
+        foreach (var claim in existingClaims)
+        {
+            await _roleManager.RemoveClaimAsync(role, claim);
+        }
+
+        var nextPerms = (request.Permissions ?? new List<string>())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var perm in nextPerms)
+        {
+            await _roleManager.AddClaimAsync(role, new Claim("Permission", perm));
+        }
+
+        await BroadcastRoleChange("updated", id);
+        return Ok(ApiResponse<List<string>>.SuccessResponse(nextPerms, "Role permissions updated successfully."));
+    }
+
+    /// <summary>
+    /// Reset a role's permissions back to default matrix
+    /// </summary>
+    [HttpPost("{id}/permissions/reset")]
+    [Authorize(Roles = "Admin")]
+    [SwaggerOperation(Summary = "Reset role permissions to default")]
+    public async Task<IActionResult> ResetRolePermissions(Guid id)
+    {
+        var role = await _roleManager.FindByIdAsync(id.ToString());
+        if (role == null)
+        {
+            return NotFound(ApiResponse<object>.ErrorResponse("Role not found.", 404));
+        }
+
+        var existingClaims = (await _roleManager.GetClaimsAsync(role))
+            .Where(c => c.Type == "Permission")
+            .ToList();
+        foreach (var claim in existingClaims)
+        {
+            await _roleManager.RemoveClaimAsync(role, claim);
+        }
+
+        var defaults = global::Application.Constants.SystemRoles.RolePermissions.GetForRole(role.Name).ToList();
+        await BroadcastRoleChange("updated", id);
+        return Ok(ApiResponse<List<string>>.SuccessResponse(defaults, "Role permissions reset to defaults."));
+    }
+
+    public record UpdateRolePermissionsRequest(List<string> Permissions);
 
     /// <summary>
     /// Delete a role
