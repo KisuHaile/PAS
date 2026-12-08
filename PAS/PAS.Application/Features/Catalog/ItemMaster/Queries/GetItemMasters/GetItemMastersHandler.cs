@@ -57,10 +57,12 @@ public class GetItemMastersHandler : IRequestHandler<GetItemMastersQuery, Result
             item.CurrentStock = totalStock;
             item.ReservedStock = reservedStock;
             item.AvailableStock = totalStock - reservedStock;
+            item.StockQuantity = totalStock;
 
             var dbItem = await _context.ItemMasters
                 .FirstOrDefaultAsync(i => i.Id == item.Id, cancellationToken);
-            item.IsLowStock = item.AvailableStock <= (dbItem?.MinStockLevel ?? 10);
+            item.MinStockLevel = dbItem?.MinStockLevel ?? 10;
+            item.IsLowStock = item.AvailableStock <= item.MinStockLevel;
         }
 
         if (request.LowStockOnly == true)

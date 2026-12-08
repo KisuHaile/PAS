@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, ActivatedRoute } from '@angular/router';
 import { forkJoin, Observable, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 import { PasApiService } from '../../../../shared/services/pas-api.service';
@@ -60,6 +60,7 @@ interface SelectedItem {
 })
 export class CreateRequestComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly pasApi = inject(PasApiService);
   private readonly apiService = inject(ApiService);
   private readonly inventoryService = inject(InventoryService);
@@ -190,8 +191,16 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
             const rawName = item.itemName ?? item.ItemName ?? item.name ?? item.Name;
             const itemName = typeof rawName === 'string' ? rawName : String(rawName ?? '');
 
-            const rawSku = item.sku ?? item.Sku;
+            const rawSku = item.sku ?? item.Sku ?? item.SKU;
             const sku = typeof rawSku === 'string' ? rawSku : String(rawSku ?? '');
+
+            const rawStatus = item.status ?? item.Status ?? '';
+            const isActive =
+              item.isActive !== undefined
+                ? Boolean(item.isActive)
+                : typeof rawStatus === 'string' && rawStatus.trim() !== ''
+                  ? rawStatus.trim().toLowerCase() === 'active'
+                  : true;
 
             return {
               id: item.id ?? item.itemId ?? '',
@@ -206,7 +215,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
                 item.availableStock ?? item.AvailableStock ?? item.available ?? item.quantity ?? 0,
               reservedStock: item.reservedStock ?? 0,
               isLowStock: item.isLowStock ?? false,
-              isActive: item.isActive ?? true,
+              isActive,
               description: item.description ?? '',
               minStockLevel: item.minStockLevel ?? 0,
               requiresInspection: item.requiresInspection ?? false,
@@ -214,7 +223,23 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
             };
           });
         }),
-        catchError(() => of([] as ItemMasterListDto[])),
+        catchError((err: any) => {
+          const status = err?.status ?? 0;
+          if (status === 401 || status === 403) {
+            this.itemLoadError =
+              'You do not have permission to view the item catalog. Please contact your administrator.';
+          } else if (status === 0 || status === 503) {
+            this.itemLoadError =
+              'Cannot reach the server. Please make sure the backend is running and try again.';
+          } else if (status >= 500) {
+            this.itemLoadError = `Server error (${status}). Please try again later or contact support.`;
+          } else {
+            this.itemLoadError =
+              'Failed to load item catalog. Please check your connection and refresh the page.';
+          }
+          this.cdr.markForCheck();
+          return of([] as ItemMasterListDto[]);
+        }),
       ),
       shelves: this.inventoryService.getAllShelves().pipe(
         map((res) => res.data ?? []),
@@ -235,12 +260,37 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
         this.availableItems = items.filter((item) => item.isActive !== false && item.id);
         this.fallbackShelves = shelves;
         this.isLoadingItems = false;
+
+        if (this.availableItems.length === 0 && !this.itemLoadError) {
+          this.itemLoadError =
+            'No items are available in the catalog right now. An admin needs to add items via the Item Catalog management page first.';
+        }
+
+        const skuParam = this.route.snapshot.queryParamMap.get('sku');
+        if (skuParam) {
+          const match = this.availableItems.find((i) => i.sku?.toLowerCase() === skuParam.toLowerCase());
+          if (match && !this.isItemSelected(match)) {
+            this.addItem(match);
+            this.currentStep = 2;
+          }
+        }
+
         this.cdr.markForCheck();
       },
-      error: () => {
+      error: (err: any) => {
         this.isLoadingItems = false;
         this.availableItems = [];
-        this.itemLoadError = 'Could not load catalog items from server.';
+        const status = err?.status ?? 0;
+        if (status === 401 || status === 403) {
+          this.itemLoadError =
+            'You do not have permission to view the item catalog. Please contact your administrator.';
+        } else if (status === 0 || status === 503) {
+          this.itemLoadError =
+            'Cannot reach the server. Please make sure the backend is running and try again.';
+        } else {
+          this.itemLoadError =
+            'Failed to load item catalog. Please check your connection and refresh the page.';
+        }
         this.cdr.markForCheck();
       },
     });
@@ -252,15 +302,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
     selected.loadingShelves = true;
     this.cdr.markForCheck();
 
-    const numericId = Number(selected.itemId);
-    const request$: Observable<any> =
-      typeof this.itemMasterService.getItemMaster === 'function' && !Number.isNaN(numericId)
-        ? this.itemMasterService.getItemMaster(numericId).pipe(
-            catchError(() => of(null)),
-          )
-        : of(null);
-
-    request$.subscribe({
+    this.itemMasterService.getById(selected.itemId).pipe(catchError(() => of(null))).subscribe({
       next: (res: any) => {
         const detail = res?.data;
         const locations: any[] = detail?.stockLocations ?? [];
@@ -363,7 +405,7 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
       name: item.itemName?.trim() || 'Unknown Item',
       sku: item.sku?.trim() || String(item.id),
       uom,
-      available: item.stockQuantity,
+      available: item.availableStock ?? item.stockQuantity ?? 0,
       quantity: 1,
       preferredShelfId: null,
       preferredShelfLabel: 'Loading locations...',
@@ -662,9 +704,18 @@ export class CreateRequestComponent implements OnInit, OnDestroy {
         const created = this.extractCreatedRequestMeta(response);
         submitLocally(created.id);
       },
-      error: () => {
-        // Fallback gracefully so sample/offline requests are never blocked
-        submitLocally();
+      error: (err: { status?: number; error?: { message?: string; detail?: string } }) => {
+        this.isSubmitting = false;
+        const status = err.status ?? 0;
+        let msg = 'Failed to submit the request. Please try again.';
+        if (status === 0) msg = 'Network error — check your connection.';
+        else if (status === 400) msg = `Validation error: ${err.error?.message ?? 'Invalid data.'}`;
+        else if (status === 401) msg = 'Your session has expired. Please log in again.';
+        else if (status === 403) msg = 'You do not have permission to submit requests.';
+        else if (status === 500)
+          msg = `Server error: ${err.error?.message ?? err.error?.detail ?? 'Please try again later.'}`;
+        this.submitError = msg;
+        this.cdr.markForCheck();
       },
     });
   }

@@ -166,12 +166,12 @@
                       <td class="sku-cell">{{ item.sku }}</td>
                       <td>{{ item.categoryName || '—' }}</td>
                       <td>
-                        @if (item.availableStock  > 0) {
-                          <span class="stock-ok">{{
-                            item.availableStock 
-                          }}</span>
+                        @if (item.availableStock > 0) {
+                          <span class="stock-ok">{{ item.availableStock }}</span>
+                        } @else if (item.currentStock > 0) {
+                          <span class="stock-warn">⚠️ {{ item.currentStock }} (reserved)</span>
                         } @else {
-                          <span class="stock-low">Out of stock</span>
+                          <span class="stock-low">⚠️ No stock recorded</span>
                         }
                       </td>
                       <td>{{ item.unitOfMeasure || 'PCS' }}</td>
