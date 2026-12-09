@@ -111,15 +111,16 @@ export class MainLayoutComponent implements OnInit {
   );
 
   protected readonly quickNotifications = computed<PopoverNotificationItem[]>(() => {
+    this.workflowNotificationTick();
     const workflowItems = this.getWorkflowPopoverItems();
     if (workflowItems.length > 0) {
-      return workflowItems;
+      return workflowItems.filter((n) => !n.id || !this.readStaticNotificationIds.has(n.id));
     }
 
     const notifications = this.notifications();
 
     if (notifications.length > 0) {
-      return notifications;
+      return notifications.filter((n) => !n.id || !this.readStaticNotificationIds.has(n.id));
     }
 
     // Admin-specific notifications
@@ -449,9 +450,12 @@ export class MainLayoutComponent implements OnInit {
     return 'View all notifications';
   }
 
+  private readonly readStaticNotificationIds = new Set<string>();
+
   protected openNotification(item: { id?: string; message?: string; title?: string }): void {
     this.notificationsOpen = false;
     if (item.id) {
+      this.readStaticNotificationIds.add(item.id);
       this.markWorkflowNotificationAsRead(item.id);
     }
 
@@ -463,6 +467,18 @@ export class MainLayoutComponent implements OnInit {
         queryParams: { sr: srMatch[0].toUpperCase() },
       });
       return;
+    }
+
+    const lower = text.toLowerCase();
+    if (this.router.url.startsWith('/admin')) {
+      if (lower.includes('property')) {
+        void this.router.navigate(['/admin/properties']);
+        return;
+      }
+      if (lower.includes('user')) {
+        void this.router.navigate(['/admin/users']);
+        return;
+      }
     }
 
     void this.router.navigate([this.notificationsRoute()]);
@@ -704,7 +720,18 @@ export class MainLayoutComponent implements OnInit {
     const counts = this.managerBadgeCounts;
 
     this.menuItems = this.menuItems.map((item) => {
-      if (item.label === 'Service Requests') {
+      if (item.label === 'Approvals') {
+        const pendingBadge = this.shouldShowBadge('/manager/approvals/pending', counts.pendingRequests);
+        return {
+          ...item,
+          badge: pendingBadge,
+          children: item.children?.map((child) =>
+            child.route === '/manager/approvals/pending' ? { ...child, badge: pendingBadge } : child,
+          ),
+        };
+      }
+
+      if (item.label === 'Requests' || item.label === 'Service Requests') {
         const pendingBadge = this.shouldShowBadge('/manager/requests/pending', counts.pendingRequests);
         const approvedBadge = this.shouldShowBadge('/manager/requests/approved', counts.approvedRequests);
         const rejectedBadge = this.shouldShowBadge('/manager/requests/rejected', counts.rejectedRequests);
